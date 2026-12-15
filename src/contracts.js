@@ -1,0 +1,112 @@
+// 모듈 사이 약속 — 타입 설명만 있고 실행 코드는 없다.
+// 정본 설계서: ~/.claude/projects/miriview/docs/SPEC.md
+// 고쳐야 하면 혼자 바꾸지 말고 보고에 적는다(통합 단계에서 3D·UI 양쪽을 같이 맞춘다).
+
+/**
+ * 좌석 등급(가격 단위)
+ * @typedef {Object} Zone
+ * @property {string} id
+ * @property {string} name                              '블루석'
+ * @property {string} color                             의자 색(등급 색) '#2f6fed'
+ * @property {{weekday:number, weekend:number}} price   원
+ * @property {boolean} [estimated]                      가격이 공식 확인 값이 아니면 true
+ */
+
+/**
+ * 예매 단위 구역
+ * @typedef {Object} Section
+ * @property {string} id                 '112'
+ * @property {string} label              화면에 보이는 번호·이름
+ * @property {'seats'|'area'} kind       seats = 지정 좌석 구역, area = 서서 보는 구역(페스티벌)
+ * @property {string} zoneId
+ * @property {string} area               '1루 내야' · '중앙 내야' · '좌측 외야' · '메인 무대 앞'
+ * @property {string} tierLabel          '1층' · '2층' · '외야' (area 구역은 '')
+ * @property {number[]} rows             열마다 좌석 수, rows[0] 이 맨 앞 열 (area 구역은 [])
+ * @property {number} seatCount          좌석 수 (area 구역은 수용 인원)
+ * @property {number} firstSeatIndex     전체 좌석 일련번호의 시작 (area 구역은 -1)
+ * @property {[number,number,number]} center   구역 중심 좌표
+ * @property {[number,number][]} outline       위에서 본 구역 윤곽 다각형 [x,z] — 좌석 구역은 좌석이 놓인 자리의 테두리, area 구역은 바닥 다각형.
+ *                                             2D 대체 화면(WebGL 이 안 될 때)과 목록 미리보기가 이것으로 그린다
+ * @property {boolean} [viewable]        area 구역: 눌러서 시야를 볼 수 있는가
+ * @property {boolean} [ticketed]        area 구역: 이 구역 표를 따로 파는가
+ */
+
+/**
+ * 3D 없이 쓰는 경기장·행사장 모델. buildVenueModel(data) 가 만든다(결정적).
+ * @typedef {Object} VenueModel
+ * @property {string} id
+ * @property {'ballpark'|'festival'} kind
+ * @property {Object} data                         src/data 의 원본
+ * @property {Zone[]} zones
+ * @property {Section[]} sections
+ * @property {Object<string, Section>} sectionById
+ * @property {number} seatCount
+ * @property {[number,number,number]} focus        시야가 바라보는 점
+ * @property {{min:[number,number,number], max:[number,number,number]}} bounds
+ * @property {(sectionId:string,row:number,seat:number)=>[number,number,number]} seatPosition  의자 바닥 중심
+ * @property {(sectionId:string,row:number,seat:number)=>[number,number]} seatFacing          그라운드를 향한 단위 벡터 [x,z]
+ */
+
+/**
+ * 전광판·띠 전광판 글자
+ * @typedef {Object} Signage
+ * @property {string} title       'LG 트윈스 vs 두산 베어스'
+ * @property {string[]} lines     ['4.3(토) 17:00', '잠실야구장']
+ */
+
+/**
+ * 3D 화면. createStage(canvas, {quality:'high'|'low', reducedMotion:boolean}) 가 만든다.
+ * Stage 는 상태를 정하지 않는다 — 클릭을 알리기만 하고 모드는 앱이 바꾼다.
+ * @typedef {Object} Stage
+ * @property {(model:VenueModel, opts?:{signage?:Signage})=>Promise<void>} setVenue
+ * @property {(mode:'preview'|'overview'|'section'|'seat', payload?:{sectionId?:string,row?:number,seat?:number,point?:[number,number]})=>void} setMode
+ * @property {(sectionId:string, states:Uint8Array)=>void} setSeatStates   좌석 일련 순서. 0 빈 좌석 · 1 판매됨 · 2 내가 담음
+ * @property {(hover:{sectionId?:string,row?:number,seat?:number}|null)=>void} setHover
+ * @property {(zoneId:string|null)=>void} setZoneFilter
+ * @property {(signage:Signage)=>void} setSignage
+ * @property {(p:[number,number,number])=>{x:number,y:number,visible:boolean}} project   CSS px
+ * @property {()=>void} resetLook
+ * @property {(type:StageEventType, cb:Function)=>(()=>void)} on            해제 함수를 돌려준다
+ * @property {()=>void} dispose
+ */
+
+/**
+ * @typedef {'progress'|'ready'|'sectionhover'|'sectionclick'|'seathover'|'seatclick'|'groundclick'|'modechange'|'frame'|'contextlost'} StageEventType
+ *
+ * progress      (ratio:number 0~1)
+ * ready         ()
+ * sectionhover  ({sectionId:string}|null)
+ * sectionclick  ({sectionId:string})
+ * seathover     ({sectionId:string,row:number,seat:number}|null)
+ * seatclick     ({sectionId:string,row:number,seat:number})
+ * groundclick   ({sectionId:string,point:[number,number]})   area 구역 안 바닥을 누름
+ * modechange    ({mode:string, settled:boolean})             카메라 이동이 끝나면 settled:true
+ * frame         ()                                           매 프레임(라벨 위치 갱신용)
+ * contextlost   ()
+ */
+
+/**
+ * 장바구니 항목 — 지정 좌석
+ * @typedef {Object} SeatItem
+ * @property {'seat'} type
+ * @property {string} venueId
+ * @property {string} eventId
+ * @property {string} sectionId
+ * @property {number} row
+ * @property {number} seat
+ * @property {string} zoneId
+ * @property {number} price
+ */
+
+/**
+ * 장바구니 항목 — 자유 입장 표(페스티벌)
+ * @typedef {Object} PassItem
+ * @property {'pass'} type
+ * @property {string} venueId
+ * @property {string} ticketId
+ * @property {string[]} dayIds
+ * @property {number} qty
+ * @property {number} unitPrice
+ */
+
+export {};
