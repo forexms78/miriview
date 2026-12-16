@@ -119,8 +119,18 @@ const FACES = {
   pentaport: { A: 'main', B: 'second', C: 'third', P1: 'main', P2: 'second', W1: 'main', W2: 'second' },
   seouljazz: { S: 'main', PL: 'main', PR: 'main', PB: 'main', SG: 'garden' },
   jarasum: { J1: 'main', J2: 'lounge', C: 'main' },
-  wdjf: { GA: 'main', VF1: 'main', VS4b: 'main', WS: 'welcome', PS: 'platform', DS: 'dream' },
+  wdjf: { GA: 'main', GB: 'main', MVIP: 'main', VVIP: 'main', WS: 'welcome', PS: 'platform', DS: 'dream' },
+  s2o: { GA: 'main', GB: 'main', DL: 'main', DR: 'main', WS: 'welcome' },
+  edck: { GA: 'kinetic', VIP: 'kinetic', SKY: 'kinetic', BJ: 'bionic', DF: 'boombox', CV: 'circuit', CG: 'circuit', BV: 'bloom', SB: 'bloom' },
 };
+
+test('페스티벌 목록: 날짜순, 갈래, 요일 지정 표', () => {
+  assert.deepEqual(FESTIVALS.map((f) => f.id), ['seouljazz', 'wdjf', 's2o', 'pentaport', 'edck', 'jarasum']);
+  for (const f of FESTIVALS) {
+    assert.ok(['록', '재즈', 'EDM'].includes(f.genre), `${f.id} genre`);
+    for (const t of f.tickets) if (t.dayIds) assert.ok(t.dayIds.length === t.dayCount && t.dayIds.every((d) => f.days.some((x) => x.id === d)), `${f.id} ${t.id}`);
+  }
+});
 
 for (const f of FESTIVALS) {
   test(`페스티벌 ${f.id}`, () => {

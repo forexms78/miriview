@@ -32,7 +32,6 @@ export function drawGround(model, size) {
     ctx.moveTo(c.x[0], c.z[0]);
     for (let i = 1; i < c.x.length; i++) ctx.lineTo(c.x[i], c.z[i]);
   };
-  const circle = (x, z, r, fill) => { ctx.beginPath(); ctx.arc(x, z, r, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); };
   const dir = (deg, r) => [Math.sin(deg * D2R) * r, -Math.cos(deg * D2R) * r];
 
   // 초록(인조 잔디는 조금 더 푸르다), 탁한 붉은 갈색 흙, 또렷한 흰 선 — 조명이 밝기를 만든다
@@ -85,6 +84,70 @@ export function drawGround(model, size) {
   polyline(io);
   ctx.stroke();
 
+  // 흙의 결: 원 안을 깔고 0.3~1.6m 얼룩(밝고 어두운)과 잔 알갱이를 얹는다. 밟힌 자국은 wear 가 뒤에 덮는다
+  const rd = random(31);
+  const [gc, gx] = canvas2d(64, 64), gimg = gx.createImageData(64, 64);
+  for (let i = 0; i < gimg.data.length; i += 4) { gimg.data[i] = gimg.data[i + 1] = gimg.data[i + 2] = rd() * 255; gimg.data[i + 3] = 110; }
+  gx.putImageData(gimg, 0, 0);
+  const grit = ctx.createPattern(gc, 'repeat');
+  grit.setTransform(new DOMMatrix().scale(0.12)); // 알갱이 한 칸 12cm
+  const dirt = (x, z, r) => {
+    // 둘레: 흙이 잔디로 0.35m 에 걸쳐 풀린다(칼로 자른 원판이 아니라 흙이 잔디 뿌리 사이로 번진 가장자리)
+    const edge = ctx.createRadialGradient(x, z, Math.max(0, r - 0.1), x, z, r + 0.35);
+    edge.addColorStop(0, 'rgba(67,41,31,0.75)');
+    edge.addColorStop(1, 'rgba(67,41,31,0)');
+    ctx.fillStyle = edge;
+    ctx.beginPath();
+    ctx.arc(x, z, r + 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, z, r, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = DIRT;
+    ctx.fillRect(x - r, z - r, 2 * r, 2 * r);
+    for (let i = Math.round(r * r * 1.6); i > 0; i--) {
+      const a = rd() * Math.PI * 2, d = r * Math.sqrt(rd()), e = 0.3 + rd() * 1.3;
+      ctx.fillStyle = rd() < 0.5 ? `rgba(150,104,72,${0.05 + rd() * 0.07})` : `rgba(10,5,3,${0.08 + rd() * 0.12})`;
+      ctx.beginPath();
+      ctx.ellipse(x + Math.cos(a) * d, z + Math.sin(a) * d, e, e * (0.5 + rd() * 0.5), rd() * 3.14, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = grit;
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.fillRect(x - r, z - r, 2 * r, 2 * r);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
+  };
+  // 밟힌 자국: 마르고 다져져 둘레 흙보다 15~20% 밝고 덜 붉은 흙(가운데가 진하고 가장자리로 풀린다). 크기는 받은 값의 1.5배
+  const wear = (x, z, rx, rz, a, rot = 0) => {
+    rx *= 1.5;
+    rz *= 1.5;
+    ctx.save();
+    ctx.translate(x, z);
+    ctx.rotate(rot);
+    ctx.scale(1, rz / rx);
+    const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    const b = Math.min(0.75, a * 1.4); // 둘레 흙보다 30% 남짓 밝게, 경계는 넓게 흐린다
+    gr.addColorStop(0, `rgba(122,96,78,${b})`);
+    gr.addColorStop(0.35, `rgba(122,96,78,${b * 0.8})`);
+    gr.addColorStop(1, 'rgba(122,96,78,0)');
+    ctx.fillStyle = gr;
+    ctx.fillRect(-rx, -rx, 2 * rx, 2 * rx);
+    ctx.restore();
+  };
+
+  // 워닝 트랙·관중석 앞 흙 띠에도 같은 알갱이
+  ctx.globalCompositeOperation = 'overlay';
+  ctx.strokeStyle = grit;
+  ctx.lineWidth = 9.4;
+  polyline(oo);
+  ctx.stroke();
+  ctx.lineWidth = 4.4;
+  polyline(io);
+  ctx.stroke();
+  ctx.globalCompositeOperation = 'source-over';
+
   // 내야 흙: 투수판 중심 반지름 28.96m 호(파울라인 조금 바깥까지)
   ctx.save();
   ctx.beginPath();
@@ -94,7 +157,9 @@ export function drawGround(model, size) {
   ctx.lineTo(...dir(47.5, 48));
   ctx.closePath();
   ctx.clip();
-  circle(0, -18.44, 28.96, DIRT);
+  dirt(0, -18.44, 28.96);
+  // 내야수가 서는 자리(유격수 · 2루수 · 1·3루수 뒤)
+  for (const [deg, r] of [[-19, 42], [19, 42], [-38, 33], [38, 33]]) wear(...dir(deg, r), 2.4, 1.8, 0.22, deg * D2R);
   // 갈퀴질 결: 마운드를 도는 가는 고랑(밝고 어두운 줄이 번갈아)
   ctx.lineWidth = 0.22;
   for (let r = 3.2, k = 0; r < 29; r += 0.45, k++) {
@@ -112,22 +177,43 @@ export function drawGround(model, size) {
   ctx.clip();
   mow();
   ctx.restore();
-  circle(0, 0, 3.96, DIRT); // 홈 둘레
-  circle(0, -18.44, 2.74, DIRT); // 마운드
-  for (const deg of [45, -45]) circle(...dir(deg, 27.432), 2.2, DIRT);
-  // 홈~1·3루 주로
+  // 홈~1·3루 주로(원보다 먼저 — 원의 결이 주로 끝을 덮는다)
   ctx.strokeStyle = DIRT;
   ctx.lineWidth = 1.2;
   ctx.beginPath();
   ctx.moveTo(...dir(-45, 27.4)); ctx.lineTo(0, 0); ctx.lineTo(...dir(45, 27.4));
   ctx.stroke();
+  dirt(0, 0, 3.96); // 홈 둘레
+  dirt(0, -18.44, 2.74); // 마운드(높이는 장면이 따로 올린다)
+  // 마운드: 다져 올린 흙이라 내야 흙보다 조금 밝고, 가장자리에 마운드보다 30% 밝은 마른 흙 고리(폭 0.4m) — 멀리서 마운드 윤곽이 읽힌다
+  ctx.fillStyle = 'rgba(140,104,80,0.14)';
+  ctx.beginPath();
+  ctx.arc(0, -18.44, 2.74, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(160,122,94,0.45)';
+  ctx.lineWidth = 0.4;
+  ctx.beginPath();
+  ctx.arc(0, -18.44, 2.55, 0, Math.PI * 2);
+  ctx.stroke();
+  for (const deg of [45, -45]) dirt(...dir(deg, 27.432), 2.2);
+  // 밟힌 자국: 타석 둘(타자 발자리), 포수석, 마운드 투수판 앞 디딤발 자리와 뒤, 베이스 둘레(주자·수비가 밟는 쪽)
+  for (const sx of [-1, 1]) wear(sx * 0.85, -0.1, 0.75, 1.1, 0.4);
+  wear(0, 1.6, 0.9, 0.6, 0.3);
+  wear(0, -18.44 + 1.5, 0.55, 0.85, 0.45);
+  wear(0, -18.44 - 0.6, 0.8, 0.45, 0.25);
+  for (const p of [dir(45, 27.432), [0, -38.795], dir(-45, 27.432)]) wear(p[0], p[1], 1.5, 1.5, 0.28);
+  for (const deg of [45, -45]) wear(...dir(deg, 24), 0.5, 2.2, 0.18, deg * D2R); // 1·3루 앞 주로
 
   // 불펜(파울 지역, 폴 가까이): 작은 마운드
   for (const deg of [-45, 45]) {
     const k = deg > 0 ? 1 : -1;
     for (const along of [62, 70]) {
       const [x, z] = dir(deg, along);
-      circle(x + k * 3.2 * Math.SQRT1_2, z + 3.2 * Math.SQRT1_2, 1.6, TRACK);
+      dirt(x + k * 3.2 * Math.SQRT1_2, z + 3.2 * Math.SQRT1_2, 1.6); // 결 있는 흙(맨 칠은 좌석 시야에서 검은 원반으로 보였다)
+      ctx.fillStyle = 'rgba(140,104,80,0.14)'; // 본 마운드처럼 다져 올린 밝은 흙
+      ctx.beginPath();
+      ctx.arc(x + k * 3.2 * Math.SQRT1_2, z + 3.2 * Math.SQRT1_2, 1.6, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -240,11 +326,13 @@ export function drawWord(word) {
   x.fillStyle = '#fff';
   x.textAlign = 'center';
   x.textBaseline = 'alphabetic';
-  x.font = `700 78px ${NUM}`;
-  x.letterSpacing = '6px';
-  const w = x.measureText(word).width;
-  x.setTransform(Math.min(1.5, (W * 0.94) / w), 0, 0, 1, W / 2, 0);
-  x.fillText(word, 5, 60);
+  // 좌석 한 줄이 글자 높이의 10% 안팎(외야 10~11열)이라 획과 틈이 두 줄씩은 되어야 읽힌다 — 굵고 넓은 글꼴의 대문자 높이를 판 높이에 꼭 맞추고,
+  // 글자 사이를 넓혀 E 의 열린 쪽이 옆 글자에 붙어 B 처럼 닫히지 않게 한다
+  x.font = `900 100px "Arial Black", "Helvetica Neue", ${NUM}`;
+  x.letterSpacing = '28px';
+  const m = x.measureText(word), h = m.actualBoundingBoxAscent + Math.max(0, m.actualBoundingBoxDescent), sy = H / h;
+  x.setTransform(Math.min(1.5, (W * 0.96) / m.width), 0, 0, sy, W / 2, m.actualBoundingBoxAscent * sy);
+  x.fillText(word, 14, 0);
   x.setTransform(1, 0, 0, 1, 0, 0);
   return c;
 }
@@ -258,21 +346,65 @@ export function paint(w, h, draw, repeat = true) {
 }
 
 
-// 담장·앞벽 패드: 어두운 청록 패드와 이음매, 색 판 몇 장(상표 없는 청록·호박색 면)
-export const padTexture = () => paint(1024, 64, (x) => {
+// 담장·앞벽 패드: 어두운 청록 패드와 이음매(2.4m 마다 어두운 골 + 옆의 밝은 턱). 48m 를 한 장으로 되풀이한다.
+// plain: 외야 담장용 — 패드와 이음매만(광고는 adAtlas 판을 따로 붙인다). 아니면(내야 앞벽) 광고 다섯 장을 패드 위에 그린다(2048×128 — 광고 글자가 읽히게)
+export const padTexture = (plain = false) => paint(plain ? 1024 : 2048, plain ? 64 : 128, (x) => {
+  if (!plain) x.scale(2, 2);
   x.fillStyle = '#081a26';
   x.fillRect(0, 0, 1024, 64);
-  x.fillStyle = 'rgba(0,0,0,0.45)';
-  for (let i = 0; i < 20; i++) x.fillRect(i * 51.2, 0, 2, 64);
-  const m = 1024 / 48;
-  for (const [at, w, c, d] of [[3, 6, '#0f8f96', '#5fd3d6'], [13.5, 5, '#b9802a', '#f0c36a'], [24, 7, '#0c6f8f', '#56b9dc'], [36.5, 5, '#0f8f96', '#5fd3d6'], [43, 3.6, '#b9802a', '#f0c36a']]) {
-    x.fillStyle = c;
-    x.fillRect(at * m, 10, w * m, 46);
-    x.fillStyle = d;
-    x.fillRect(at * m + w * m * 0.18, 27, w * m * 0.64, 6);
-    x.fillRect(at * m + w * m * 0.3, 38, w * m * 0.4, 3);
+  for (let i = 0; i < 20; i++) {
+    x.fillStyle = 'rgba(0,0,0,0.5)';
+    x.fillRect(i * 51.2, 0, 2, 64);
+    x.fillStyle = 'rgba(150,200,210,0.08)';
+    x.fillRect(i * 51.2 + 2, 0, 1.5, 64);
   }
+  if (plain) return;
+  const m = 1024 / 48, ads = adCanvas();
+  [[2.5, 0], [12.5, 3], [22.5, 5], [32.5, 6], [42, 1]].forEach(([at, k]) => x.drawImage(ads, (k % 2) * 1024, Math.floor(k / 2) * 256, 1024, 256, at * m, 9, 5.2 * m, 46));
 });
+
+// 외야 광고판 8종(지어낸 이름 · 도형 로고 · 굵은 글자, 실제 상표 없음) — 2048×1024 한 장에 2열 4줄, 한 칸 1024×256(가로세로 4:1 = 담장 판 6m × 1.5m).
+// k 번 칸의 uv 는 [k % 2 / 2, 1 - (floor(k / 2) + 1) / 4] 부터 [1/2, 1/4] 크기(캔버스 위가 v 1)
+export const AD_COUNT = 8;
+let adCache = null; // 캔버스는 한 번만 그린다(내야 앞벽 패드가 같은 그림을 옮겨 쓴다)
+function adCanvas() {
+  if (adCache) return adCache;
+  const W = 1024, H = 256, [c, x] = canvas2d(2048, 1024);
+  const ads = [
+    { bg: '#f2f4f6', fg: '#1d4fa8', name: '다솜우유', sub: '아침마다 한 잔', logo: (cx, cy) => { x.beginPath(); x.moveTo(cx, cy - 70); x.bezierCurveTo(cx + 62, cy + 5, cx + 50, cy + 70, cx, cy + 70); x.bezierCurveTo(cx - 50, cy + 70, cx - 62, cy + 5, cx, cy - 70); x.fill(); } },
+    { bg: '#0b2a6b', fg: '#ffffff', name: 'VIOLINK', sub: '5G 데이터 무제한', logo: (cx, cy) => { x.lineWidth = 16; x.strokeStyle = '#4fd1ff'; for (let k = 0; k < 3; k++) { x.beginPath(); x.arc(cx - 40, cy + 40, 30 + k * 34, -Math.PI / 2, 0); x.stroke(); } } },
+    { bg: '#f07a1a', fg: '#2a1204', name: '바삭골 치킨', sub: '배달 1588-0000', logo: (cx, cy) => { x.beginPath(); x.arc(cx, cy, 72, 0, Math.PI * 2); x.fill(); x.fillStyle = '#f07a1a'; x.beginPath(); x.arc(cx + 18, cy - 14, 26, 0, Math.PI * 2); x.fill(); } },
+    { bg: '#111317', fg: '#ffd21f', name: 'STRIKO', sub: 'SPORTS GEAR', logo: (cx, cy) => { x.beginPath(); x.moveTo(cx - 80, cy + 60); x.lineTo(cx - 20, cy - 70); x.lineTo(cx + 20, cy - 70); x.lineTo(cx - 40, cy + 60); x.fill(); x.beginPath(); x.moveTo(cx - 5, cy + 60); x.lineTo(cx + 55, cy - 70); x.lineTo(cx + 85, cy - 70); x.lineTo(cx + 25, cy + 60); x.fill(); } },
+    { bg: '#0f7a4a', fg: '#ffffff', name: '솔모은행', sub: '함께 자라는 저축', logo: (cx, cy) => { x.beginPath(); x.moveTo(cx, cy - 75); x.lineTo(cx + 70, cy + 55); x.lineTo(cx - 70, cy + 55); x.closePath(); x.fill(); x.fillStyle = '#0f7a4a'; x.fillRect(cx - 8, cy - 10, 16, 66); } },
+    { bg: '#c8202e', fg: '#ffffff', name: '모아카드', sub: '쓸 때마다 쌓이는 적립', logo: (cx, cy) => { x.save(); x.translate(cx, cy); x.rotate(-0.25); x.fillRect(-80, -50, 160, 100); x.fillStyle = '#c8202e'; x.fillRect(-80, -22, 160, 18); x.restore(); } },
+    { bg: '#0c8c8c', fg: '#ffffff', name: 'RUNNA', sub: '이온 음료', logo: (cx, cy) => { x.beginPath(); x.moveTo(cx + 20, cy - 80); x.lineTo(cx - 45, cy + 10); x.lineTo(cx - 2, cy + 10); x.lineTo(cx - 22, cy + 80); x.lineTo(cx + 48, cy - 12); x.lineTo(cx + 6, cy - 12); x.closePath(); x.fill(); } },
+    { bg: '#e9e2d0', fg: '#14234a', name: '하늘결 항공', sub: '제주 매일 40편', logo: (cx, cy) => { x.beginPath(); x.moveTo(cx - 85, cy + 10); x.lineTo(cx + 85, cy - 40); x.lineTo(cx - 10, cy + 25); x.lineTo(cx - 30, cy + 70); x.lineTo(cx - 45, cy + 22); x.closePath(); x.fill(); } },
+  ];
+  ads.forEach((ad, k) => {
+    const ox = (k % 2) * W, oy = Math.floor(k / 2) * H;
+    x.save();
+    x.translate(ox, oy);
+    x.beginPath();
+    x.rect(0, 0, W, H);
+    x.clip();
+    x.fillStyle = ad.bg;
+    x.fillRect(0, 0, W, H);
+    x.fillStyle = ad.fg;
+    ad.logo(150, H / 2);
+    x.fillStyle = ad.fg;
+    x.textBaseline = 'middle';
+    x.textAlign = 'left';
+    x.font = `800 112px ${FONT}`;
+    x.fillText(ad.name, 270, H * 0.44, W - 310);
+    x.globalAlpha = 0.8;
+    x.font = `600 40px ${FONT}`;
+    x.fillText(ad.sub, 274, H * 0.8, W - 310);
+    x.restore();
+  });
+  if (document.fonts?.status === 'loaded') adCache = c; // 글꼴이 실리기 전에 그린 것은 남기지 않는다(다음 장면에서 제 글꼴로 다시 그린다)
+  return c;
+}
+export const adAtlas = () => texture(adCanvas());
 
 // 층 사이 방의 안쪽 벽(발광 면): 천장 등이 위에서 비춘다 — 위가 밝고 아래로 가라앉는다. 길게 보면 밝기가 조금씩 다르고 꺼진 칸이 섞인다
 export const roomTexture = () => paint(512, 64, (x) => {

@@ -10,11 +10,15 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FONT, canvas2d, texture, random, disposeTree } from './util.js';
+import { buildFx } from './festival-fx.js';
 
 const D2R = Math.PI / 180;
 const col = (h) => new THREE.Color(h);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+// 화면 모양(가운데가 원점, 폭 w · 높이 h): 양끝이 둥근 길쭉한 판, 위가 뾰족한 탑
+const pill = (w, h) => { const s = new THREE.Shape(); s.absarc(w / 2 - h / 2, 0, h / 2, -Math.PI / 2, Math.PI / 2); s.absarc(h / 2 - w / 2, 0, h / 2, Math.PI / 2, Math.PI * 1.5); return new THREE.ShapeGeometry(s, 10); };
+const spire = (w, h) => new THREE.ShapeGeometry(new THREE.Shape([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2 - w * 0.8], [0, h / 2], [-w / 2, h / 2 - w * 0.8]].map(([x, y]) => new THREE.Vector2(x, y))));
 const ICE = new THREE.Color(0.32, 0.72, 1.0);
 const WHITE = new THREE.Color(1, 0.96, 0.9);
 const WARM = new THREE.Color(1, 0.6, 0.26);
@@ -453,7 +457,7 @@ function strip(ax, az, bx, bz, y, t) {
 
 // ---- 장면 ----
 
-export async function buildScene(model, { quality, signage, step }) {
+export async function buildScene(model, { quality, signage, step, reducedMotion = false }) {
   const g = model.geo;
   const low = quality === 'low';
   const group = new THREE.Group();
@@ -491,8 +495,10 @@ export async function buildScene(model, { quality, signage, step }) {
     const r = st.facingDeg * D2R, f = [Math.sin(r), Math.cos(r)], s = [Math.cos(r), -Math.sin(r)];
     const deckH = Math.min(2.2, 1.1 + st.width * 0.018);
     const [hue, hue2] = HUES[i % HUES.length];
+    // EDM 무대의 장치(자료의 fx — 없으면 주 무대는 전부, 다른 무대는 레이저만). delay 는 딜레이 타워 자리 [옆으로, 무대에서]
+    const fx = dj ? st.fx ?? (st.role === 'main' ? 'laser fire co2 strobe firework tower' : 'laser') : '';
     return {
-      ...st, i, f, s, deckH, hue, hue2, T: st.width > 30 ? 1.0 : 0.6, power: st.role === 'main' ? 1 : 0.7,
+      ...st, i, f, s, deckH, hue, hue2, fx, cat: dj && st.role === 'main' && (st.form ?? 'wings') === 'wings' ? Math.min(16, st.width * 0.22) : 0, delay: fx.includes('tower') ? [st.width * 0.3, Math.min(45, st.width * 0.75) + st.width * 0.45] : null, T: st.width > 30 ? 1.0 : 0.6, power: st.role === 'main' ? 1 : 0.7,
       M: new THREE.Matrix4().makeRotationY(r).setPosition(st.pos[0], 0, st.pos[1]),
       at: (u, v) => [st.pos[0] + s[0] * u + f[0] * v, st.pos[1] + s[1] * u + f[1] * v],
       // 시야가 바라보는 점: 가운데 화면
@@ -502,6 +508,18 @@ export async function buildScene(model, { quality, signage, step }) {
   });
   const stageById = Object.fromEntries(stages.map((s) => [s.id, s]));
   const areas = model.sections.map((s) => ({ s, a: g.areas[s.id], poly: s.outline, st: stageById[g.areas[s.id]?.stage] }));
+  // 음향·조명 탑 자리: 그 무대의 조종대(FOH) 구역이 있으면 그 가운데 거리, 없으면 정한 거리에서 데크(VIP 등)와 겹치지 않게 앞뒤로 민다
+  // ponytail: 옆으로는 늘 무대 가운데(u=0) — 지금 자료의 FOH 는 모두 가운데다. 옆으로 비낀 FOH 가 생기면 fohU 를 더한다
+  const decks = areas.filter(({ a }) => a?.deck > 0).map(({ poly }) => poly);
+  for (const st of stages) {
+    const fa = areas.find(({ s, st: o }) => o === st && s.id === 'FOH');
+    if (fa) st.foh = (fa.s.center[0] - st.pos[0]) * st.f[0] + (fa.s.center[2] - st.pos[1]) * st.f[1];
+    else if (st.foh) {
+      const hit = (v) => decks.some((p) => [-3.8, 0, 3.8].some((u) => [-3.4, 0, 3.4].some((w) => inPoly(...st.at(u, v + w), p))));
+      const v0 = st.foh;
+      for (let d = 1; d < 60 && hit(st.foh); d++) st.foh = v0 - d > 8 && !hit(v0 - d) ? v0 - d : v0 + d;
+    }
+  }
 
   // 무대 불빛이 닿는 정도 → [r,g,b]. 바닥 빛 그림과 사람 색을 같은 식으로 굽는다(무대 앞이 밝고 뒤·옆·멀리는 어둡다, 두 색이 줄무늬로 섞인다)
   const sl = [0, 0, 0];
@@ -527,6 +545,8 @@ export async function buildScene(model, { quality, signage, step }) {
     const dx = x - st.pos[0], dz = z - st.pos[1];
     const v = dx * st.f[0] + dz * st.f[1], u = dx * st.s[0] + dz * st.s[1];
     if (Math.abs(u) < st.width / 2 + 7 && v > -st.depth - 2 && v < 3.8) return true;
+    if (st.cat && Math.abs(u) < 2.4 && v < st.cat + 0.8) return true; // 관객 사이로 뻗은 캣워크
+    if (st.delay && Math.abs(Math.abs(u) - st.delay[0]) < 2.4 && Math.abs(v - st.delay[1]) < 2.4) return true;
     return st.foh && Math.abs(u) < 3.8 && Math.abs(v - st.foh) < 3.4;
   });
 
@@ -612,12 +632,26 @@ export async function buildScene(model, { quality, signage, step }) {
   const parts = { solid: [], lit: [], cloth: [], truss: [], screen: [] }; // cloth: 천막 지붕 — 눈높이는 칠한 색, 전체 보기는 달빛을 받는 흰 천
   const shades = []; // low 에서 바닥에 그려 넣을 어둠 [x, z, 반지름]
   const add = (bucket, geo, c, M) => { const p = paint(geo, c); if (M) p.applyMatrix4(M); parts[bucket].push(p); };
-  const pts = { fix: [[], []], warm: [[], []], haze: [[], []], wash: [[], []], phone: [[], []], city: [[], []], festoon: [[], []] }; // [자리, 색]
+  const pts = { fix: [[], []], warm: [[], []], haze: [[], []], wash: [[], []], phone: [[], []], band: [[], []], city: [[], []], festoon: [[], []], flare: [[], []] }; // [자리, 색]
   const glow = (name, x, y, z, c, k = 1) => { pts[name][0].push(x, y, z); pts[name][1].push(c.r * k, c.g * k, c.b * k); };
   const pools = []; // 바닥 빛 웅덩이 [x, z, 반지름, 색, 세기]
-  const masts = []; // 전체 보기에서 바닥에 넓은 빛웅덩이를 내는 등 [x, z, 반지름]
+  const masts = []; // 관객이 받는 등 빛 [x, z, 반지름] — 아래 lamps 와 같은 등
+  // 전체 보기 바닥의 빛 웅덩이를 내는 등: [머리 x, z, 높이, 색(선형), 세기, 비추는 쪽 x, z, 늘임].
+  // 웅덩이는 그 높이에서 바닥으로 떨어진 빛(거리 제곱·기운 정도)이라 높은 등은 넓고 옅게, 낮은 등은 좁고 진하게 떨어진다. 기운 등(조명 탑)은 비추는 쪽으로 길게 늘어난다
+  const lamps = [];
+  const hash = (x, z) => Math.abs((Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1); // 자리마다 정해진 값(본 흐름의 난수를 건드리지 않는다)
   const festoons = []; // 전구 줄이 걸린 자리 [ax, az, bx, bz]
   const beams = []; // {o:[x,y,z], st, kind, ph, u, c}
+  // 순간 효과(EDM): 늘 만들어 두고 박자표(update)가 켜고 끈다 — 조작 중에 새로 만들지 않는다
+  const fxq = { position: [], off: [], uv: [], inf: [] }; // 판: 밑 가운데, 거기서 벗어난 만큼, uv, [종류(0 불기둥·1 CO2·2 번쩍임 등·3 물대포), 어긋남, 물줄기가 닿는 곳 x, z]
+  const fxQuad = (b, ax, w, h, kind, ph) => {
+    for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
+      fxq.position.push(b.x, b.y, b.z); fxq.off.push(ax[0] * (u - 0.5) * w, v * h, ax[1] * (u - 0.5) * w); fxq.uv.push(u, v); fxq.inf.push(kind, ph, 0, 0);
+    }
+  };
+  const sparks = { position: [], dir: [], color: [], ph: [] }; // 불꽃놀이 불티: 터지는 자리, 날아가는 쪽 × 거리, 색, 터지는 박
+  const fxP = new THREE.Vector4(0, 1e6, 0, 1), fxC = new THREE.Color(0, 0, 0); // 순간 효과가 내는 빛: 자리(w 는 닿는 거리)와 색 — 관객·바닥이 같은 값을 받는다
+  let fxLight = null;
   const crowd = []; // 사람마다 [x,y,z, 크기, 그림 칸, 박자, 들썩임, 빛 r,g,b, 무대 쪽 x,z, 옷 밝기]
   const mats = [];  // 돗자리 [x, z, w, d, yaw, r, g, b]
   const V = new THREE.Vector3();
@@ -635,19 +669,22 @@ export async function buildScene(model, { quality, signage, step }) {
     crowd.push(x, y, z, 0.9 + rnd() * 0.2, cell, rnd() * 6.283, kind === 'stand' ? (st ? 0.25 + e : -0.25) : 0, // 들썩임이 음수면 무대 없이 오가는 사람(전체 보기에서 밝히지 않는다)
       l[0] + (extra?.r ?? 0), l[1] + (extra?.g ?? 0), l[2] + (extra?.b ?? 0), fx / fl, fz / fl, 0.5 + rnd() * 1.1);
     if (kind === 'stand' && rnd() < (cell === 5 ? 0.25 : 0.006)) glow('phone', x, y + 1.98, z, ICE, 0.5 + rnd() * 0.7);
+    // EDM: 다섯에 하나는 무대 색으로 켜지는 손목 밴드 — 든 팔이면 머리 위, 아니면 가슴께. 박자에 맞춰 같이 숨 쉰다(show)
+    if (dj && st && kind === 'stand' && rnd() < 0.2) glow('band', x + (rnd() - 0.5) * 0.3, y + (STAND_UP.includes(cell) ? 2.0 : 1.5), z, rnd() < 0.5 ? st.hue : st.hue2, 1.3);
   };
 
   // ---- 무대 ----
   const aspects = [];
-  // LED 화면 한 장: uv 글자 묶음의 칸, aux (화면 안 가로, 세로, 무늬 번호, 가로/세로), color·tint2 무대 색 둘
-  const screen = (w, h, rect, st, style, M) => {
-    const geo = new THREE.PlaneGeometry(w, h).toNonIndexed(), uv = geo.attributes.uv, n = uv.count;
+  // LED 화면 한 장: uv 글자 묶음의 칸, aux (화면 안 가로, 세로, 무늬 번호, 가로/세로), color·tint2 무대 색 둘. face 는 네모가 아닌 화면 모양. span [가로 시작, 폭, 세로 시작, 높이, 벽 가로/세로] 을 주면 화면 안 자리 대신 벽 전체 안의 자리를 든다(여러 장에 한 영상이 이어진다)
+  const screen = (w, h, rect, st, style, M, span, face) => {
+    const geo = (face ?? new THREE.PlaneGeometry(w, h)).toNonIndexed(), uv = geo.attributes.uv, pos = geo.attributes.position, n = uv.count;
     const aux = new Float32Array(n * 4), c1 = new Float32Array(n * 3), c2 = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
-      aux.set([uv.getX(i), uv.getY(i), style, w / h], i * 4);
+      const u = pos.getX(i) / w + 0.5, v = pos.getY(i) / h + 0.5;
+      aux.set(span ? [span[0] + u * span[1], span[2] + v * span[3], style, span[4]] : [u, v, style, w / h], i * 4);
       c1.set([st.hue.r, st.hue.g, st.hue.b], i * 3);
       c2.set([st.hue2.r, st.hue2.g, st.hue2.b], i * 3);
-      uv.setXY(i, rect[0] + uv.getX(i) * (rect[2] - rect[0]), rect[1] + uv.getY(i) * (rect[3] - rect[1]));
+      uv.setXY(i, rect[0] + u * (rect[2] - rect[0]), rect[1] + v * (rect[3] - rect[1]));
     }
     geo.setAttribute('aux', new THREE.BufferAttribute(aux, 4));
     geo.setAttribute('color', new THREE.BufferAttribute(c1, 3));
@@ -656,78 +693,209 @@ export async function buildScene(model, { quality, signage, step }) {
   };
   const rows = stages.length + 1;
   const rect = (row, right) => [right ? 0.75 : 0, 1 - (row + 1) / rows, right ? 1 : 0.75, 1 - row / rows];
-  const T4 = new THREE.Matrix4();
+  const T4 = new THREE.Matrix4(), I4 = new THREE.Matrix4(), K = new THREE.Color();
   const local = (M, x, y, z, ry = 0) => T4.makeRotationY(ry).setPosition(x, y, z).premultiply(M).clone();
 
   for (const st of stages) {
-    const { width: W, depth: D, height: H, deckH, M, hue, hue2, T } = st;
+    const { width: W, depth: D, height: H, deckH, M, hue, hue2, T, fx } = st;
+    const RH = clamp(H * 0.15, 2.4, 3.6); // 디제이 단 높이
     const P = (x, y, z) => V.set(x, y, z).applyMatrix4(M);
     // 바닥(단)·앞 띠·무대 위(화면 쪽이 밝다)·뒷벽·옆 가림막
     add('solid', box(W + T * 2, deckH, D).translate(0, deckH / 2, -D / 2), C.deck, M);
     add('lit', box(W, 0.14, 0.06).translate(0, deckH - 0.12, 0.04), hue.clone().multiplyScalar(1.3), M);
     add('lit', new THREE.PlaneGeometry(W - 1, D - 1, 1, 4).rotateX(-Math.PI / 2).translate(0, deckH + 0.03, -D / 2),
       (x, y, z) => hue.clone().multiplyScalar(0.03 + 0.3 * clamp(-z / D, 0, 1) ** 2), M);
-    add('solid', box(W, H - deckH, 0.4).translate(0, (H + deckH) / 2, -D + 0.2), C.black, M);
+    if (!dj) add('solid', box(W, H - deckH, 0.4).translate(0, (H + deckH) / 2, -D + 0.2), C.black, M);
     // 무대 뒤: 비계와 작업등 — 뒤에서 봐도 검은 상자가 아니라 무대 뒷면으로 읽힌다
-    add('lit', new THREE.PlaneGeometry(W, H - deckH, 1, 6).rotateY(Math.PI).translate(0, (H + deckH) / 2, -D - 0.05), (x, y) => WARM.clone().lerp(ICE, 0.5).multiplyScalar(0.012 + 0.1 * clamp(1 - y / (H * 0.7), 0, 1) ** 2), M);
-    add('truss', trussBox(W + 2 * T, H, 1.6).translate(0, H / 2, -D - 0.8), C.metal, M);
+    if (!dj) add('lit', new THREE.PlaneGeometry(W, H - deckH, 1, 6).rotateY(Math.PI).translate(0, (H + deckH) / 2, -D - 0.05), (x, y) => WARM.clone().lerp(ICE, 0.5).multiplyScalar(0.012 + 0.1 * clamp(1 - y / (H * 0.7), 0, 1) ** 2), M);
+    if (!dj) add('truss', trussBox(W + 2 * T, H, 1.6).translate(0, H / 2, -D - 0.8), C.metal, M);
     for (let i = 0; i < 3; i++) {
       P((i - 1) * W * 0.32, 3.2, -D - 2);
       glow('warm', V.x, V.y, V.z, WARM, 1.6);
       pools.push([V.x, V.z, 11, WARM, 0.45]);
     }
-    for (const sx of [-1, 1]) add('solid', box(0.3, H - deckH, D * 0.55).translate(sx * (W / 2 - 0.15), (H + deckH) / 2, -D * 0.72), C.black, M);
-    // 뼈대: 기둥 넷 + 지붕 테두리(앞 보는 두껍다) + 세로보 + 덮개(앞이 높다)
-    for (const sx of [-1, 1]) {
-      for (const z of [-T / 2, -D + T / 2]) add('truss', trussBox(T, H + T, T).translate(sx * (W / 2 + T / 2), (H + T) / 2, z), C.metal, M);
-      add('truss', trussBox(T, T, D).translate(sx * (W / 2 + T / 2), H + T / 2, -D / 2), C.metal, M);
-    }
-    add('truss', trussBox(W + 2 * T, T * 1.5, T).translate(0, H + T * 0.75, -T / 2), C.metal, M);
-    add('truss', trussBox(W + 2 * T, T, T).translate(0, H + T / 2, -D + T / 2), C.metal, M);
-    const nb = Math.max(2, Math.round(W / 9));
-    for (let i = 1; i < nb; i++) add('truss', trussBox(T * 0.7, T * 0.7, D).translate((i / nb - 0.5) * W, H + T * 0.5, -D / 2), C.metal, M);
-    add('solid', box(W + 2 * T + 1.2, 0.3, D + 1.6).rotateX(-0.05).translate(0, H + T * 1.5 + 0.45, -D / 2), C.roof, M);
-
-    // 조명 줄 셋(앞 보 밑, 가운데, 뒤): 기구 몸통 + 빛나는 렌즈 + 번짐. 앞줄은 관객 쪽으로, 지붕 위에서는 하늘로 빛줄기
-    [[-T / 2, H - 0.45], [-D * 0.42, H - 1.5], [-D * 0.74, H - 1.0]].forEach(([z, y], ri) => {
-      if (ri) add('truss', trussBox(W - 2, T * 0.6, T * 0.6).translate(0, y + T * 0.3 + 0.28, z), C.metal, M);
-      const n = Math.max(4, Math.round(W / (ri ? 2.6 : 1.9)));
-      for (let i = 0; i < n; i++) {
-        const u = (i / (n - 1) - 0.5) * (W - 3);
-        const c = (i + ri) % 4 === 0 ? WHITE : (i + ri) % 2 ? hue : hue2;
-        add('solid', box(0.42, 0.5, 0.42).translate(u, y, z), C.black, M);
-        add('lit', new THREE.CircleGeometry(0.17, 8).rotateX(0.5).translate(u, y - 0.12, z + 0.23), c.clone().multiplyScalar(2.2), M);
-        P(u, y - 0.1, z + 0.3);
-        glow('fix', V.x, V.y, V.z, c, 0.9);
-        if (ri === 0 && i % 3 === 1) beams.push({ o: V.toArray(), st, kind: 1, ph: rnd() * 6.28, u: u / W, c });
-        if (ri === 0 && i % 3 === 0) { P(u, H + T * 1.5 + 0.8, -T); beams.push({ o: V.toArray(), st, kind: 0, ph: rnd() * 6.28, u: u / W, c: i % 6 === 0 ? WHITE : i % 4 ? hue : hue2 }); }
+    if (!dj) for (const sx of [-1, 1]) add('solid', box(0.3, H - deckH, D * 0.55).translate(sx * (W / 2 - 0.15), (H + deckH) / 2, -D * 0.72), C.black, M);
+    let ca; // 가운데 화면 가로/세로(글자 비율용)
+    if (dj) {
+      // EDM 무대: 지붕이 없고 전면이 LED 화면이다. 영상은 벽 전체에 한 장으로 이어진다. 생김새(자료의 form)는 셋 —
+      // wings 가운데가 가장 높고 양옆으로 계단처럼 낮아지며 오므린 날개 · ring 가운데 둥근 화면과 양옆 길쭉한 화면 · spires 높낮이 다른 뾰족한 탑 무리와 둥근 화면 둘
+      const form = st.form ?? 'wings', y0 = deckH + 0.5, zb = -D * 0.62, cols = []; // 화면 [x, z, 돌림, 폭, 높이, 모양(0 네모·1 뾰족·2 원·3 길쭉), 밑 높이, 제목을 얹는 가운데 화면인가]
+      if (form === 'ring') {
+        const r = Math.min(W * 0.1, (H - y0 - RH) * 0.36), pw = W * 0.29, ph = Math.min((H - y0) * 0.5, pw * 0.5);
+        cols.push([0, zb, 0, r * 2, r * 2, 2, H - 1.8 - r * 2, true]);
+        for (const sx of [-1, 1]) cols.push([sx * (r + 1.4 + pw / 2), zb + 0.6, -sx * 0.16, pw, ph, 3, y0 + (H - y0) * 0.5 - ph / 2], [sx * W * 0.465, zb + D * 0.3, -sx * 0.3, W * 0.07, (H - y0) * 0.92, 0, y0]);
+      } else if (form === 'spires') {
+        const n = W > 60 ? 11 : 9, mid = (n - 1) / 2, tw = W / n, r = Math.min(W * 0.075, (H - y0) * 0.2);
+        for (let i = 0; i < n; i++) {
+          const k = Math.abs(i - mid);
+          cols.push([(i - mid) * tw, zb - (k % 2) * 1.2, 0, tw * (k % 2 ? 0.7 : 0.92), (H - y0) * [1, 0.6, 0.84, 0.52, 0.72, 0.46][k], 1, y0]);
+        }
+        for (const sx of [-1, 1]) cols.push([sx * W * 0.15, zb + 1.2, 0, r * 2, r * 2, 2, y0 + (H - y0) * 0.34]);
+      } else {
+        const n = W > 40 ? 9 : W > 26 ? 7 : 5, mid = (n - 1) / 2, wc = W * 0.3, ws = (W - wc) / (n - 1);
+        for (let i = 0; i < n; i++) {
+          const t = (i - mid) / mid, a = Math.abs(t), c = i === mid;
+          cols.push([Math.sign(t) * (wc / 2 + ws * (Math.abs(i - mid) - 0.5)), zb + a ** 1.5 * D * 0.42, -t * 0.32, (c ? wc : ws) - 0.6, (H - y0) * (c ? 1 : 0.9 - 0.4 * a), 0, y0, c]);
+        }
       }
-    });
-    // 눈부심 등(따뜻한 흰빛 두 줄 묶음)
-    for (const sx of [-0.3, -0.1, 0.1, 0.3]) {
-      add('lit', box(0.9, 0.45, 0.1).translate(sx * W, H + T * 0.75, 0.06), WHITE.clone().lerp(WARM, 0.35).multiplyScalar(4.5), M);
-      P(sx * W, H + T * 0.75, 0.2);
-      glow('fix', V.x, V.y, V.z, WARM, 0.7);
-    }
-    // 무대 바닥 뒤쪽에서 위로 퍼지는 빛줄기
-    const nf = Math.max(3, Math.round(W / 6));
-    for (let i = 0; i < nf; i++) {
-      const u = (i / (nf - 1) - 0.5) * W * 0.8;
-      add('lit', new THREE.CircleGeometry(0.2, 8).rotateX(-Math.PI / 2).translate(u, deckH + 0.5, -D + 2.2), hue.clone().multiplyScalar(2), M);
-      P(u, deckH + 0.5, -D + 2.2);
-      beams.push({ o: V.toArray(), st, kind: 2, ph: rnd() * 6.28, u: u / W, c: i % 2 ? hue : hue2 });
-    }
+      // 꼭대기 조명 하나: 받침 상자, 렌즈, 하늘로 또는 관객 쪽으로 빛줄기
+      const fixture = (Mc, u, yt, i, k, x) => {
+        const col = [hue, hue2, WHITE, hue2, hue][(k * 2 + i) % 5];
+        add('solid', box(0.42, 0.5, 0.42).translate(u, yt, 0), C.black, Mc);
+        add('lit', new THREE.CircleGeometry(0.17, 8).translate(u, yt + 0.05, 0.23), col.clone().multiplyScalar(2.2), Mc);
+        V.set(u, yt + 0.1, 0.3).applyMatrix4(Mc);
+        glow('fix', V.x, V.y, V.z, col, 0.9);
+        if ((k + i) % 2 === 0) beams.push({ o: V.toArray(), st, kind: 0, ph: rnd() * 6.28, u: (x + u) / W, c: col });
+        else if (Math.abs(x) < W * 0.4) beams.push({ o: V.toArray(), st, kind: 1, ph: rnd() * 6.28, u: (x + u) / W, c: col });
+      };
+      // 화면마다: 뒤 비계, 바탕(원은 금속 테), 화면, 가장자리 빛 띠, 꼭대기 조명
+      cols.forEach(([x, z, ry, w, h, shape, yb, c], i) => {
+        const Mc = local(M, x, 0, z, ry), top = yb + h, th = shape > 1 ? yb + h * 0.75 : top + 0.8;
+        const face = shape === 2 ? new THREE.CircleGeometry(w / 2, 40) : shape === 3 ? pill(w, h) : shape === 1 ? spire(w, h) : null;
+        add('truss', trussBox(shape > 1 ? w * 0.5 : w + 0.5, th, 1.6).translate(0, th / 2, -1), C.metal, Mc);
+        if (face) add('solid', face.clone().scale(1 + 1.0 / w, 1 + 1.0 / h, 1).translate(0, yb + h / 2, -0.06), shape === 2 ? C.metal : C.black, Mc);
+        else add('solid', box(w + 0.3, h + 0.3, 0.3).translate(0, yb + h / 2, -0.16), C.black, Mc);
+        const hb = c && !shape ? Math.min(RH + 2.4, h * 0.6) : 0; // 가운데 네모 화면 아래쪽은 디제이 뒤 — 영상 대신 고른 빛 판(그 앞에 디제이가 윤곽으로 선다). 글자는 그 위에만 얹는다
+        screen(w, h - hb, c ? rect(st.i, false) : [0, 0, 0, 0], st, 4, local(Mc, 0, yb + hb + (h - hb) / 2, 0), [(x - w / 2) / W + 0.5, w / W, (yb + hb) / H, (h - hb) / H, W / H], face);
+        if (c) ca = w / (h - hb);
+        if (hb) add('lit', new THREE.PlaneGeometry(w, hb).translate(0, yb + hb / 2, 0.02), (px, py) => hue2.clone().lerp(WHITE, 0.4).multiplyScalar(0.12 + 0.5 * clamp(1 - (py - yb) / hb, 0, 1) ** 2), Mc);
+        if (shape > 1) return;
+        const eh = shape ? h - w * 0.8 : h, nt = shape ? 1 : Math.max(2, Math.round(w / 1.7)), yt = top + 0.55;
+        for (const sx of [-1, 1]) add('lit', box(0.14, eh, 0.14).translate(sx * (w / 2 + 0.2), yb + eh / 2, 0.05), (i % 2 ? hue : hue2).clone().multiplyScalar(1.6), Mc);
+        for (let k = 0; k < nt; k++) fixture(Mc, nt > 1 ? (k / (nt - 1) - 0.5) * (w - 0.8) : 0, yt, i, k, x);
+        if (shape) add('lit', box(0.1, h * 0.12, 0.1).translate(0, yt + 0.3 + h * 0.06, 0), hue2.clone().multiplyScalar(1.2), Mc); // 탑 꼭대기 첨탑
+        V.set(0, yt + 0.45, 0.3).applyMatrix4(Mc);
+        if (!shape && fx.includes('strobe')) fxQuad(V, st.s, w * 0.8, 0.35, 2, i);
+      });
+      ca ??= 1;
+      if (form === 'ring') {
+        // 위를 가로지르는 조명 보, 디제이 단 위의 반원 아치
+        const nt = Math.round(W / 3.2), Mt = local(M, 0, 0, zb);
+        add('truss', trussBox(W * 0.86, 1.2, 1.2).translate(0, H - 0.6, -0.8), C.metal, Mt);
+        for (let k = 0; k < nt; k++) fixture(Mt, (k / (nt - 1) - 0.5) * W * 0.82, H + 0.3, 1, k, 0);
+        add('solid', new THREE.TorusGeometry(Math.min(9, W * 0.2) / 2 + 2.2, 0.22, 6, 24, Math.PI).translate(0, deckH + RH, 2.6), C.metal, Mt);
+      }
+      // 월디페꼴 주 무대: 앞 가운데에서 관객 사이로 뻗은 캣워크
+      if (st.cat) {
+        add('solid', box(3.2, deckH, st.cat).translate(0, deckH / 2, st.cat / 2), C.deck, M);
+        for (const sx of [-1, 1]) add('lit', box(0.08, 0.08, st.cat).translate(sx * 1.6, deckH + 0.02, st.cat / 2), hue.clone().multiplyScalar(0.9), M);
+      }
+      if (fx.includes('laser')) for (const sx of [-1, 1]) for (let k = 0; k < 6; k++) {
+        P(sx * W * 0.09, H + 1.0, zb + 0.4);
+        beams.push({ o: V.toArray(), st, kind: 3, ph: k, u: sx, c: hue2 });
+      }
+      // 장치: 무대 앞에서 솟는 불기둥·CO2, 기둥 꼭대기의 번쩍임 등, 무대 위 하늘의 불꽃놀이
+      if (fx.includes('fire')) for (let i = 0; i < 6; i++) {
+        P((i / 5 - 0.5) * W * 0.84, deckH + 0.2, -1.2);
+        for (const ax of [st.s, st.f]) fxQuad(V, ax, 4.4, 10, 0, i * 1.7);
+        glow('flare', V.x, V.y + 5, V.z, WARM);
+      }
+      if (fx.includes('co2')) for (let i = 0; i < 5; i++) {
+        P((i / 4 - 0.5) * W * 0.68, deckH + 0.2, -0.5);
+        for (const ax of [st.s, st.f]) fxQuad(V, ax, 5, 13, 1, i * 2.3);
+      }
+      // 물대포: 무대 앞에서 관객 위로 부채꼴 포물선 — 여섯 마디로 꺾은 띠(휘는 것은 셰이더가)
+      if (fx.includes('water')) for (let i = 0; i < 7; i++) {
+        const a = (i / 6 - 0.5) * 1.3, R = W * 0.55, dx = (st.f[0] * Math.cos(a) + st.s[0] * Math.sin(a)) * R, dz = (st.f[1] * Math.cos(a) + st.s[1] * Math.sin(a)) * R;
+        P((i / 6 - 0.5) * W * 0.5, deckH + 0.6, 0.5);
+        for (let k = 0; k < 6; k++) for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
+          fxq.position.push(V.x, V.y, V.z); fxq.off.push(st.s[0] * (u - 0.5) * 2.4, 0, st.s[1] * (u - 0.5) * 2.4); fxq.uv.push(u, (k + v) / 6); fxq.inf.push(3, i * 1.3, dx, dz);
+        }
+      }
+      if (fx.includes('firework')) for (let k = 0; k < 4; k++) {
+        const R = 20 + rnd() * 12, tint = [WHITE, hue2, WARM, hue][k].clone().lerp(WHITE, 0.3);
+        P((k / 3 - 0.5) * W * 0.9, H + 26 + rnd() * 16, -D * 1.6);
+        for (let i = 0; i < (low ? 60 : 130); i++) {
+          const a = rnd() * 6.283, y = rnd() * 2 - 1, r = Math.sqrt(1 - y * y) * R * (0.86 + 0.14 * rnd());
+          sparks.position.push(V.x, V.y, V.z); sparks.dir.push(Math.cos(a) * r, y * R, Math.sin(a) * r); sparks.color.push(tint.r, tint.g, tint.b); sparks.ph.push(k * 1.5);
+        }
+      }
+      if (st === main && fx.includes('fire')) {
+        P(0, H * 0.7, 2);
+        fxP.set(V.x, V.y, V.z, W);
+        fxLight = new THREE.PointLight(0xffffff, 0, W * 4, 1.6);
+        fxLight.position.copy(V);
+        group.add(fxLight);
+      }
+      // 딜레이 타워: 관객 한가운데 선 뼈대 탑 둘 — 뒤쪽 관객을 향한 스피커 줄, 기둥을 따라 빛 띠, 꼭대기에서 하늘로 빛줄기
+      // 그 무대를 보는 서는 구역 안에 드는 쪽만 세운다(관객 없는 잔디에는 세우지 않는다). 안 세운 쪽도 난수는 같은 수만큼 쓴다 — 뒤의 관객·나무 자리가 밀리지 않게
+      if (st.delay) st.towerSides = [-1, 1].filter((sx) => areas.some(({ s, st: o, poly }) => o === st && s.zoneId === 'standing' && inPoly(...st.at(sx * st.delay[0], st.delay[1]), poly)));
+      if (st.delay) for (const sx of [-1, 1]) {
+        if (!st.towerSides.includes(sx)) { rnd(); rnd(); continue; }
+        const Mt = local(M, sx * st.delay[0], 0, st.delay[1]), th = H * 0.55;
+        add('truss', trussBox(1.8, th, 1.8).translate(0, th / 2, 0), C.metal, Mt);
+        add('solid', box(2.8, 0.25, 2.8).translate(0, th + 0.12, 0), C.deck, Mt);
+        for (let b = 0; b < 6; b++) add('solid', box(1.25, 0.38, 0.8).rotateX(-b * 0.05).translate(0, th - 0.5 - b * 0.42, 1.45 - b * b * 0.014), C.speaker, Mt);
+        for (const lx of [-1, 1]) {
+          add('lit', box(0.12, th - 0.6, 0.12).translate(lx * 0.98, th / 2, -0.98), hue2.clone().multiplyScalar(1.4), Mt);
+          add('solid', box(0.42, 0.5, 0.42).translate(lx * 0.8, th + 0.5, 0), C.black, Mt);
+          V.set(lx * 0.8, th + 0.8, 0).applyMatrix4(Mt);
+          glow('fix', V.x, V.y, V.z, lx * sx > 0 ? hue : WHITE, 0.9);
+          beams.push({ o: V.toArray(), st, kind: 0, ph: rnd() * 6.28, u: sx * 0.12 + lx * 0.1, c: lx * sx > 0 ? hue : WHITE });
+        }
+      }
+      // 무대 바닥 앞쪽에서 벽 앞으로 솟는 빛줄기
+      const nf = Math.max(3, Math.round(W / 6));
+      for (let i = 0; i < nf; i++) {
+        const u = (i / (nf - 1) - 0.5) * W * 0.8;
+        add('lit', new THREE.CircleGeometry(0.2, 8).rotateX(-Math.PI / 2).translate(u, deckH + 0.5, -2), hue.clone().multiplyScalar(2), M);
+        P(u, deckH + 0.5, -2);
+        beams.push({ o: V.toArray(), st, kind: 2, ph: rnd() * 6.28, u: u / W, c: i % 2 ? hue : hue2 });
+      }
+    } else {
+      // 뼈대: 기둥 넷 + 지붕 테두리(앞 보는 두껍다) + 세로보 + 덮개(앞이 높다)
+      for (const sx of [-1, 1]) {
+        for (const z of [-T / 2, -D + T / 2]) add('truss', trussBox(T, H + T, T).translate(sx * (W / 2 + T / 2), (H + T) / 2, z), C.metal, M);
+        add('truss', trussBox(T, T, D).translate(sx * (W / 2 + T / 2), H + T / 2, -D / 2), C.metal, M);
+      }
+      add('truss', trussBox(W + 2 * T, T * 1.5, T).translate(0, H + T * 0.75, -T / 2), C.metal, M);
+      add('truss', trussBox(W + 2 * T, T, T).translate(0, H + T / 2, -D + T / 2), C.metal, M);
+      const nb = Math.max(2, Math.round(W / 9));
+      for (let i = 1; i < nb; i++) add('truss', trussBox(T * 0.7, T * 0.7, D).translate((i / nb - 0.5) * W, H + T * 0.5, -D / 2), C.metal, M);
+      add('solid', box(W + 2 * T + 1.2, 0.3, D + 1.6).rotateX(-0.05).translate(0, H + T * 1.5 + 0.45, -D / 2), C.roof, M);
 
-    // LED 화면: 가운데 큰 화면 + 양옆 세로 기둥 화면(둘씩) + 바깥 옆 화면
-    const sh = (H - deckH) * 0.74, sw = Math.min(W * 0.52, sh * 2.5), sy = deckH + (H - deckH) * 0.5 + 0.2;
-    const cw = Math.min(W * 0.075, 3), gap = W * 0.03;
-    screen(sw, sh, rect(st.i, false), st, 0, local(M, 0, sy, -D + 0.5));
-    for (const sx of [-1, 1]) for (const k of [0, 1]) {
-      const cx = sw / 2 + gap + cw / 2 + k * (cw + gap);
-      if (cx + cw / 2 < W / 2 - 0.6) screen(cw, sh * (k ? 0.82 : 1), [0, 0, 0, 0], st, 1, local(M, sx * cx, sy, -D + 0.5));
+      // 조명 줄 셋(앞 보 밑, 가운데, 뒤): 기구 몸통 + 빛나는 렌즈 + 번짐. 앞줄은 관객 쪽으로, 지붕 위에서는 하늘로 빛줄기
+      [[-T / 2, H - 0.45], [-D * 0.42, H - 1.5], [-D * 0.74, H - 1.0]].forEach(([z, y], ri) => {
+        if (ri) add('truss', trussBox(W - 2, T * 0.6, T * 0.6).translate(0, y + T * 0.3 + 0.28, z), C.metal, M);
+        const n = Math.max(4, Math.round(W / (ri ? 2.6 : 1.9)));
+        for (let i = 0; i < n; i++) {
+          const u = (i / (n - 1) - 0.5) * (W - 3);
+          const c = (i + ri) % 4 === 0 ? WHITE : (i + ri) % 2 ? hue : hue2;
+          add('solid', box(0.42, 0.5, 0.42).translate(u, y, z), C.black, M);
+          add('lit', new THREE.CircleGeometry(0.17, 8).rotateX(0.5).translate(u, y - 0.12, z + 0.23), c.clone().multiplyScalar(2.2), M);
+          P(u, y - 0.1, z + 0.3);
+          glow('fix', V.x, V.y, V.z, c, 0.9);
+          if (ri === 0 && i % 3 === 1) beams.push({ o: V.toArray(), st, kind: 1, ph: rnd() * 6.28, u: u / W, c });
+          if (ri === 0 && i % 3 === 0) { P(u, H + T * 1.5 + 0.8, -T); beams.push({ o: V.toArray(), st, kind: 0, ph: rnd() * 6.28, u: u / W, c: i % 6 === 0 ? WHITE : i % 4 ? hue : hue2 }); }
+        }
+      });
+      // 눈부심 등(따뜻한 흰빛 두 줄 묶음)
+      for (const sx of [-0.3, -0.1, 0.1, 0.3]) {
+        add('lit', box(0.9, 0.45, 0.1).translate(sx * W, H + T * 0.75, 0.06), WHITE.clone().lerp(WARM, 0.35).multiplyScalar(4.5), M);
+        P(sx * W, H + T * 0.75, 0.2);
+        glow('fix', V.x, V.y, V.z, WARM, 0.7);
+      }
+      // 무대 바닥 뒤쪽에서 위로 퍼지는 빛줄기
+      const nf = Math.max(3, Math.round(W / 6));
+      for (let i = 0; i < nf; i++) {
+        const u = (i / (nf - 1) - 0.5) * W * 0.8;
+        add('lit', new THREE.CircleGeometry(0.2, 8).rotateX(-Math.PI / 2).translate(u, deckH + 0.5, -D + 2.2), hue.clone().multiplyScalar(2), M);
+        P(u, deckH + 0.5, -D + 2.2);
+        beams.push({ o: V.toArray(), st, kind: 2, ph: rnd() * 6.28, u: u / W, c: i % 2 ? hue : hue2 });
+      }
+
+      // LED 화면: 가운데 큰 화면 + 양옆 세로 기둥 화면(둘씩) + 바깥 옆 화면
+      const sh = (H - deckH) * 0.74, sw = Math.min(W * 0.52, sh * 2.5), sy = deckH + (H - deckH) * 0.5 + 0.2;
+      const cw = Math.min(W * 0.075, 3), gap = W * 0.03;
+      screen(sw, sh, rect(st.i, false), st, 0, local(M, 0, sy, -D + 0.5));
+      for (const sx of [-1, 1]) for (const k of [0, 1]) {
+        const cx = sw / 2 + gap + cw / 2 + k * (cw + gap);
+        if (cx + cw / 2 < W / 2 - 0.6) screen(cw, sh * (k ? 0.82 : 1), [0, 0, 0, 0], st, 1, local(M, sx * cx, sy, -D + 0.5));
+      }
+      ca = sw / sh;
     }
     const ww = Math.max(3.4, W * 0.17), wh = ww * 1.25, wy = Math.max(deckH + wh / 2 + 0.8, H * 0.52);
-    aspects[st.i] = [sw / sh, ww / wh];
+    aspects[st.i] = [ca, ww / wh];
     for (const sx of [-1, 1]) {
       const wx = sx * (W / 2 + T + 2.4 + ww / 2);
       screen(ww, wh, rect(st.i, true), st, 2, local(M, wx, wy, -0.5, -sx * 0.2));
@@ -736,6 +904,7 @@ export async function buildScene(model, { quality, signage, step }) {
       // 줄지어 매단 스피커(아래로 갈수록 안으로 굽는다)와 받침 보, 바닥 우퍼
       const px = sx * (W / 2 + T + 0.95), nBox = Math.round(clamp(H * 0.55, 5, 12));
       add('truss', trussBox(T * 0.6, T * 0.6, 3.2).translate(px, H + T * 0.3, 0.4), C.metal, M);
+      if (dj) add('truss', trussBox(T * 0.6, H + T * 0.3, T * 0.6).translate(px, (H + T * 0.3) / 2, -0.9), C.metal, M); // 지붕 없는 EDM 무대: 받침 보를 땅에서 받치는 기둥(스피커 줄 뒤)
       for (let b = 0; b < nBox; b++) add('solid', box(1.25, 0.38, 0.8).rotateX(b * 0.05).translate(px, H - 0.5 - b * 0.42, 1.2 - b * b * 0.014), C.speaker, M);
     }
     const ns = Math.round(W / 3.4);
@@ -746,17 +915,20 @@ export async function buildScene(model, { quality, signage, step }) {
 
     // 무대 위: 밴드면 드럼 단·앰프·모니터, 디제이면 부스. 연주자 윤곽 몇
     const actLight = WHITE.clone().multiplyScalar(0.9).add(hue.clone().multiplyScalar(0.5));
-    const onStage = (u, v, cell) => {
+    const onStage = (u, v, cell, dy = 0) => {
       const [x, z] = st.at(u, v), n = crowd.length;
-      person(x, deckH + (cell === 8 ? 0.6 : 0), z, 'stand', null, null, cell);
+      person(x, deckH + dy + (cell === 8 ? 0.6 : 0), z, 'stand', null, null, cell);
       crowd.splice(n + 6, 6, 0.15, actLight.r, actLight.g, actLight.b, st.f[0], st.f[1]); // 관객 쪽을 보고 선다, 무대 조명을 정면으로 받는다
     };
     if (dj) {
-      const bw = Math.min(9, W * 0.2);
-      add('solid', box(bw, 1.15, 1.7).translate(0, deckH + 0.58, -D * 0.42), C.black, M);
-      screen(bw, 1.1, [0, 0, 0, 0], st, 1, local(M, 0, deckH + 0.58, -D * 0.42 + 0.87));
-      add('lit', box(bw * 0.7, 0.05, 0.6).translate(0, deckH + 1.18, -D * 0.42), hue.clone().multiplyScalar(0.8), M);
-      onStage(0, -D * 0.42 - 1.2, 4);
+      // 부스는 가운데 화면 앞 단 위에 올린다(앞면도 화면) — 뒤쪽 관객에게도 디제이가 보인다
+      const bw = Math.min(9, W * 0.2), bz = -D * 0.62 + 2.6, by = deckH + RH;
+      add('solid', box(bw + 3, RH, 3.4).translate(0, deckH + RH / 2, bz - 0.4), C.black, M);
+      screen(bw + 3, RH - 0.2, [0, 0, 0, 0], st, 1, local(M, 0, deckH + RH / 2, bz + 1.32));
+      add('solid', box(bw, 1.1, 1.4).translate(0, by + 0.55, bz), C.black, M);
+      add('lit', box(bw * 0.7, 0.05, 0.6).translate(0, by + 1.13, bz), hue.clone().multiplyScalar(0.8), M);
+      onStage(0, bz - 1.1, 4, RH);
+      for (let k = 7; k < 10; k++) crowd[crowd.length - 13 + k] *= 0.2; // 디제이는 뒤 빛 판 앞의 윤곽 — 정면 빛은 조금만
     } else {
       add('solid', box(3.2, 0.5, 2.6).translate(0, deckH + 0.25, -D * 0.6), C.black, M);
       add('solid', new THREE.CylinderGeometry(0.32, 0.32, 0.45, 10).rotateX(Math.PI / 2).translate(0, deckH + 0.85, -D * 0.6 + 0.9), C.rail, M);
@@ -839,6 +1011,26 @@ export async function buildScene(model, { quality, signage, step }) {
     // sag 가 음수면 처지지 않고 끝으로 갈수록 낮아진다(가운데 기둥에서 내려오는 줄)
     for (let i = 0; i <= n; i++) { const t = i / n; glow('warm', ax + (bx - ax) * t, y - (sag < 0 ? -sag * 4 * t : sag * 4 * t * (1 - t)), az + (bz - az) * t, BULB, 0.8 + rnd() * 0.5); }
   };
+  // 고를 수 있는 구역의 둘레: 낮은 바리케이드(어두운 금속 판 1.1m)와 윗모서리의 옅은 청록 띠 등 — 가리키기가 없는 화면에서도 '여기가 구역'이 읽히게.
+  // 단 위 구역은 이미 난간이 있어 난간 위에 띠 등만 얹는다. 띠 등은 아래 '구역 집기·강조'에서 구역별로 한 덩어리에 모아 그린다(가리키거나 고르면 밝아진다)
+  const LED = new THREE.Color(0.25, 0.62, 0.78), ledSeg = new Map(); // 구역 id → [ax, az, bx, bz, 높이][]
+  for (const { s, a, poly } of areas) {
+    if (!s.viewable) continue;
+    const deck = a?.deck ?? 0;
+    ledSeg.set(s.id, poly.map(([ax, az], i) => {
+      const [bx, bz] = poly[(i + 1) % poly.length];
+      if (!deck) add('solid', box(Math.hypot(bx - ax, bz - az), 1.04, 0.06).rotateY(Math.atan2(-(bz - az), bx - ax)).translate((ax + bx) / 2, 0.52, (az + bz) / 2), C.rail);
+      return [ax, az, bx, bz, deck + 1.1];
+    }));
+  }
+  const ledFloor = (cx) => {
+    cx.lineCap = 'butt';
+    for (const [w, k] of [[5, 0.03], [2.4, 0.055], [1, 0.085]]) {
+      cx.lineWidth = w;
+      cx.strokeStyle = css(LED.clone().multiplyScalar(k));
+      for (const segs of ledSeg.values()) for (const [ax, az, bx, bz] of segs) { cx.beginPath(); cx.moveTo(ax, az); cx.lineTo(bx, bz); cx.stroke(); }
+    }
+  };
   const MAT = ['#3d5a8a', '#8a6a3a', '#7a3a3f', '#2f6a66', '#9a9484', '#4b4270', '#465a3a'].map((h) => col(h).lerp(col('#3a4048'), 0.65));
 
   for (const { s, a, poly, st } of areas) {
@@ -893,24 +1085,89 @@ export async function buildScene(model, { quality, signage, step }) {
         person(px, 0, pz, rnd() < 0.72 ? 'chair' : 'empty', st);
       }
     } else if (type === 'vip' || type === 'wheelchair') {
-      // 단: 다각형을 올리고 가장자리에 LED 띠, VIP 는 탁자마다 작은 등
+      // 단: 다각형을 올리고 가장자리에 LED 띠와 난간(기둥, 가로대 둘). 윗면은 그 자리에 닿는 무대 빛으로 굽고, 등 밑에는 따뜻한 빛웅덩이를 얹는다
       const shape = new THREE.Shape(poly.map(([px, pz]) => new THREE.Vector2(px, pz)));
-      const edge = type === 'vip' ? WARM : ICE;
-      add('solid', new THREE.ExtrudeGeometry(shape, { depth: deck, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, deck, 0), C.vipDeck);
-      poly.forEach(([ax, az], i) => {
-        const [bx, bz] = poly[(i + 1) % poly.length];
-        add('lit', strip(ax, az, bx, bz, deck + 0.03, 0.08), edge.clone().multiplyScalar(0.9));
-        add('solid', strip(ax, az, bx, bz, deck + 1.05, 0.05), C.rail);
+      const edge = type === 'vip' ? WARM : ICE, area = polyArea(poly);
+      const top = (x, y, z) => { const l = stageLight(x, z); return K.setRGB(0.012 + l[0] * 0.1, 0.012 + l[1] * 0.1, 0.017 + l[2] * 0.1); };
+      const lamp = (px, pz, r, k) => add('lit', new THREE.CircleGeometry(r, 14).rotateX(-Math.PI / 2).translate(px, deck + 0.04, pz), (x, y, z) => {
+        const a = k * Math.max(0, 1 - Math.hypot(x - px, z - pz) / r) ** 2;
+        top(x, y, z);
+        return K.setRGB(K.r + WARM.r * a, K.g + WARM.g * a, K.b + WARM.b * a);
       });
-      pools.push([s.center[0], s.center[2], Math.sqrt(polyArea(poly)) * 0.9, edge, 0.25]);
+      add('solid', new THREE.ExtrudeGeometry(shape, { depth: deck, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, deck - 0.06, 0), C.vipDeck);
+      add('lit', new THREE.ShapeGeometry(shape).rotateX(Math.PI / 2).translate(0, deck, 0), top);
+      poly.forEach(([ax, az], i) => {
+        const [bx, bz] = poly[(i + 1) % poly.length], np = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 2.2));
+        add('lit', strip(ax, az, bx, bz, deck + 0.03, 0.08), (x, y, z) => edge.clone().multiplyScalar(0.16 * (st ? clamp(1.3 - Math.hypot(x - st.look[0], z - st.look[2]) / 80, 0.5, 1) : 0.75))); // 단 가장자리 LED — 낮게, 무대에서 멀수록 더 옅게(고르게 밝으면 무대 빛과 상관없는 베이지 띠로 읽힌다)
+        for (const h of [1.05, 0.55]) add('solid', strip(ax, az, bx, bz, deck + h, 0.05), C.rail);
+        for (let j = 0; j < np; j++) add('solid', box(0.06, 1.05, 0.06).translate(ax + ((bx - ax) * j) / np, deck + 0.52, az + ((bz - az) * j) / np), C.rail);
+      });
+      pools.push([s.center[0], s.center[2], Math.sqrt(area) * 0.9, edge, 0.25]);
+      let bar = null; // 바 [x, z, 돌린 각, 길이, 안쪽 부호] — 그 자리엔 탁자·사람을 두지 않는다
+      const inBar = (px, pz) => {
+        if (!bar) return false;
+        const dx = px - bar[0], dz = pz - bar[1], lz = (dx * Math.sin(bar[2]) + dz * Math.cos(bar[2])) * bar[4];
+        return Math.abs(dx * Math.cos(bar[2]) - dz * Math.sin(bar[2])) < bar[3] / 2 + 0.4 && lz > -1.3 && lz < 0.9;
+      };
       if (type === 'vip') {
-        for (const [px, pz] of scatter(poly, Math.max(2, polyArea(poly) / 22))) {
-          add('solid', new THREE.CylinderGeometry(0.36, 0.36, 0.05, 10).translate(px, deck + 1.05, pz), C.table);
-          add('solid', new THREE.CylinderGeometry(0.04, 0.04, 1.05, 5).translate(px, deck + 0.52, pz), C.metal);
-          glow('warm', px, deck + 1.18, pz, WARM, 1.4);
+        // 넓은 단은 무대에서 가장 먼 변에 바: 불 켠 진열장 앞 카운터와 바텐더, 위에 얕은 지붕
+        if (area > 200 && st) {
+          let far = null;
+          poly.forEach(([ax, az], i) => {
+            const [bx, bz] = poly[(i + 1) % poly.length], d = Math.hypot((ax + bx) / 2 - st.look[0], (az + bz) / 2 - st.look[2]);
+            if (Math.hypot(bx - ax, bz - az) >= 6 && Math.hypot((ax + bx) / 2 - s.center[0], (az + bz) / 2 - s.center[2]) > 6 && (!far || d > far[0])) far = [d, ax, az, bx, bz];
+          });
+          if (far) {
+            const [, ax, az, bx, bz] = far, len = Math.min(10, Math.hypot(bx - ax, bz - az) - 2), mx = (ax + bx) / 2, mz = (az + bz) / 2;
+            const ang = Math.atan2(-(bz - az), bx - ax), nx = Math.sin(ang), nz = Math.cos(ang), sg = Math.sign(nx * (s.center[0] - mx) + nz * (s.center[2] - mz)) || 1;
+            bar = [mx + nx * sg * 1.3, mz + nz * sg * 1.3, ang, len, sg];
+            const Mb = local(I4, bar[0], deck, bar[1], ang);
+            add('solid', box(len, 1.1, 0.6).translate(0, 0.55, 0), C.counter, Mb);
+            add('lit', box(len, 0.05, 0.05).translate(0, 1.0, sg * 0.31), WARM.clone().multiplyScalar(0.9), Mb);
+            add('lit', box(len, 1.3, 0.1).translate(0, 1.45, -sg * 1.1), WARM.clone().multiplyScalar(0.12), Mb);
+            for (let j = 0; j < len * 3; j++) {
+              V.set((j / (len * 3) - 0.5) * len + 0.15, 1.05 + (j % 3) * 0.38, -sg * 1.0).applyMatrix4(Mb);
+              glow('warm', V.x, V.y, V.z, [WARM, WHITE, edge][j % 3], 0.5);
+            }
+            add('solid', box(len + 1.2, 0.1, 2.6).translate(0, 2.9, -sg * 0.3), C.vipDeck, Mb);
+            for (const px of [-1, 1]) for (const pz of [-1.2, 1.2]) add('solid', box(0.08, 2.9, 0.08).translate(px * (len / 2 + 0.5), 1.45, -sg * 0.3 + pz), C.metal, Mb);
+            V.set(0, 0, sg * 0.8).applyMatrix4(Mb);
+            lamp(V.x, V.z, 4.5, 0.16);
+            V.set(len * 0.2, 0, -sg * 0.55).applyMatrix4(Mb);
+            person(V.x, deck, V.z, 'stand', st, WARM.clone().multiplyScalar(0.2));
+          }
+        }
+        for (let [px, pz] of scatter(poly, Math.max(2, area / 22))) {
+          if (inBar(px, pz)) continue;
+          // 눈높이 카메라는 단 가운데에 선다 — 그 바로 앞(무대 쪽 8m, 옆 3.5m)의 소파·탁자는 카메라 뒤쪽으로 접는다(앞을 가리는 검은 덩어리가 된다)
+          if (st) {
+            const fx = st.look[0] - s.center[0], fz = st.look[2] - s.center[2], fl = Math.hypot(fx, fz) || 1, dx = px - s.center[0], dz = pz - s.center[2];
+            const a = (dx * fx + dz * fz) / fl, qx = px - (2 * a * fx) / fl, qz = pz - (2 * a * fz) / fl;
+            if (a > 0 && a < 8 && Math.abs(dx * fz - dz * fx) / fl < 3.5 && inPoly(qx, qz, poly)) { px = qx; pz = qz; }
+          }
+          if (area > 80 && rnd() < 0.35) {
+            // 소파 자리: 무대를 보는 낮은 소파와 탁자, 앉은 두 사람
+            const Ms = local(I4, px, deck, pz, st ? Math.atan2(st.look[0] - px, st.look[2] - pz) : 0);
+            const seat = (x, y, z) => K.copy(WARM).lerp(WHITE, 0.55).multiplyScalar(0.01 + 0.035 * clamp(y / 0.8, 0, 1) * clamp(1.2 + z, 0, 1)); // 탁자 등 쪽(앞·위)이 밝다
+            add('lit', box(2.1, 0.42, 0.8).translate(0, 0.21, 0), seat, Ms);
+            add('lit', box(2.1, 0.5, 0.18).translate(0, 0.62, -0.42), seat, Ms);
+            add('lit', box(1.0, 0.38, 0.5).translate(0, 0.19, 1.0), seat, Ms);
+            V.set(0, 0.5, 1.0).applyMatrix4(Ms);
+            glow('warm', V.x, V.y, V.z, WARM, 1.4);
+            lamp(V.x, V.z, 1.9, 0.2);
+            for (const sx of [-0.5, 0.5]) {
+              V.set(sx, 0, 0.1).applyMatrix4(Ms);
+              person(V.x, deck, V.z, 'chair', st, WARM.clone().multiplyScalar(0.12));
+            }
+          } else {
+            add('solid', new THREE.CylinderGeometry(0.36, 0.36, 0.05, 16).translate(px, deck + 1.05, pz), C.table);
+            add('solid', new THREE.CylinderGeometry(0.04, 0.04, 1.05, 5).translate(px, deck + 0.52, pz), C.metal);
+            glow('warm', px, deck + 1.18, pz, WARM, 1.4);
+            lamp(px, pz, 1.6, 0.14);
+          }
         }
       }
-      for (const [px, pz] of scatter(poly, Math.max(n, 6))) person(px, deck, pz, type === 'vip' ? 'stand' : 'chair', st, edge.clone().multiplyScalar(0.1));
+      for (const [px, pz] of scatter(poly, Math.max(n, 6))) if (!inBar(px, pz)) person(px, deck, pz, type === 'vip' ? 'stand' : 'chair', st, edge.clone().multiplyScalar(0.1));
     } else if (type === 'food' || type === 'md' || type === 'camping') {
       // 천막 줄: 긴 변을 따라 마주 보는 두 줄 사이가 골목. 안에서 불이 새어 나오는 흰 천막, 처마의 줄 전구, 골목 위로 건너가는 전구 줄, 앞에 선 사람
       const fr = frame(poly), { cu, cv } = fr;
@@ -970,7 +1227,7 @@ export async function buildScene(model, { quality, signage, step }) {
       }
       glow('fix', s.center[0], 4.5, s.center[2], WHITE, 0.5);
       pools.push([s.center[0], s.center[2], 9, WHITE, 0.4]);
-    } else {
+    } else if (s.id !== 'FOH') { // 조종대 구역은 음향·조명 탑이 차지한다(무대 짓기에서 세운다)
       // 쉼터·라운지: 머리 위로 건너가는 전구 줄, 파라솔 탁자, 앉아 쉬는 사람
       const fr = frame(poly), { cu, cv } = fr;
       add('solid', new THREE.CylinderGeometry(0.1, 0.14, 7, 6).translate(s.center[0], 3.5, s.center[2]), C.metal);
@@ -1009,10 +1266,12 @@ export async function buildScene(model, { quality, signage, step }) {
         // 입구·먹거리·굿즈 가까이는 촘촘하고 밝게, 그 밖은 띄엄띄엄(고른 점선 고리로 보이지 않게)
         busy = areas.some(({ s }) => ['gate', 'food', 'md'].includes(s.zoneId) && Math.hypot(s.center[0] - px, s.center[2] - pz) < 55);
         const cx = center[0] - px, cz = center[2] - pz, cl = Math.hypot(cx, cz) || 1, in0 = 5 + rnd() * 9, k = (busy ? 1.1 : 0.45) + rnd() * 0.9;
-        const lx = px + (cx / cl) * in0, lz = pz + (cz / cl) * in0;
+        const lx = px + (cx / cl) * in0, lz = pz + (cz / cl) * in0, hx = lx + (cx / cl) * 0.7, hz = lz + (cz / cl) * 0.7; // 팔이 행사장 안쪽으로
         add('solid', new THREE.CylinderGeometry(0.07, 0.1, 5, 5).translate(lx, 2.5, lz), C.metal);
-        glow('warm', lx, 5.1, lz, ICE.clone().lerp(WHITE, 0.6), 1.5 * k);
-        pools.push([lx, lz, 10, ICE.clone().lerp(WHITE, 0.5), 0.3 * k]);
+        add('solid', strip(lx, lz, hx, hz, 5.0, 0.08), C.metal);
+        glow('warm', hx, 4.95, hz, ICE.clone().lerp(WHITE, 0.6), 1.5 * k);
+        pools.push([hx, hz, 10, ICE.clone().lerp(WHITE, 0.5), 0.3 * k, true]);
+        lamps.push([hx, hz, 5, ICE.clone().lerp(WHITE, 0.55), 0.07 * k, 0, 0, 1]);
       }
       run -= len;
     });
@@ -1022,6 +1281,8 @@ export async function buildScene(model, { quality, signage, step }) {
   // ---- 둘레 배경 ----
   const RS = Math.max(1600, radius * 7); // 둘레 바닥 반지름
   const trees = []; // [x, z, 크기]
+  const rides = []; // 놀이기구·큰 건물 자리 [x, z, 반지름] — 둘레 나무와 빈 터 채우기가 피한다
+  let hillAt = () => 0; // 둘레 산의 높이(나무를 그 위에 세운다)
   const gates = []; // 입구에서 밖으로 뻗는 길 [x, z, 바깥 방향 x, z] — 길과 주차장 자리에는 나무를 심지 않는다
   const walk = [];  // 둘레길 [x, z][]
   // 입구 길(폭 m)과 그 양옆 주차장 자리인가
@@ -1030,6 +1291,7 @@ export async function buildScene(model, { quality, signage, step }) {
   const gu = [Math.cos(grid), Math.sin(grid)], gv = [-Math.sin(grid), Math.cos(grid)];
   const [scv, sx2] = canvas2d(low ? 1024 : 2048, low ? 1024 : 2048);
   let waterTex = null; // 강이면 물 자리 그림(흰 곳이 물) — 전체 보기에서 물만 어둡고 매끄럽게 비춘다
+  let lake = null; // 리조트 호수 [x, z][] — 나무를 심지 않는다
   {
     const SZ = scv.width, kk = SZ / (2 * RS), x = sx2;
     x.setTransform(kk, 0, 0, kk, (RS - center[0]) * kk, (RS - center[2]) * kk);
@@ -1042,19 +1304,35 @@ export async function buildScene(model, { quality, signage, step }) {
       });
       x.closePath();
     };
-    // 가로등 하나: 불빛 점과 바닥에 번진 빛(둘레 바닥 그림에 바로 얹는다)
-    const lamp = (lx, lz, c, k, r = 9) => {
+    // 가로등 하나: 기둥, 머리의 불빛 점, 그 밑 바닥에 떨어진 빛(둘레 바닥 그림에 바로 얹는다 — 행사장 바닥의 등과 같은 식, 높이 r/1.8).
+    // 등마다 세기가 조금씩 달라 같은 점이 줄지어 찍히지 않는다. pole false 는 기둥 없는 등(바닥 조명·궤도 전구)
+    const lamp = (lx, lz, c, k, r = 9, pole = true) => {
+      k *= 0.65 + 0.7 * hash(lx, lz);
       glow('city', lx, 8, lz, c, k);
+      if (pole) add('solid', new THREE.CylinderGeometry(0.08, 0.12, 8, 5).translate(lx, 4, lz), C.metal);
+      r *= 2.2;
       const gr = x.createRadialGradient(lx, lz, 0, lx, lz, r);
-      gr.addColorStop(0, css(c, 0.45 * k));
-      gr.addColorStop(0.35, css(c, 0.12 * k));
-      gr.addColorStop(1, css(c, 0));
+      for (let q = 0; q <= 4; q += 0.5) gr.addColorStop(q / 4, css(c.clone().multiplyScalar(0.13 * k * (1 + q * q) ** -1.5 * (1 - (q / 4) ** 2) ** 2)));
       x.globalCompositeOperation = 'lighter';
       x.fillStyle = gr;
       x.fillRect(lx - r, lz - r, r * 2, r * 2);
       x.globalCompositeOperation = 'source-over';
     };
-    // 도시 불빛: 격자 블록마다 길가 가로등(푸른 흰빛)과 블록 안 창 불빛 줄. keep(x,z,거리) 가 참인 곳에만
+    // 건물: 창 그림(층 3m · 창 칸 1.4m)을 벽 크기에 맞춰 되풀이한 상자, 지붕은 어둡다. 모두 모아 한 덩어리로 그린다. 높은 것은 꼭대기에 붉은 등
+    const win = windowTexture(random(91)), bs = [];
+    const tower = (bx, bz, w, d, h, yaw, k = 1) => {
+      const geo = box(w, h, d), uv = geo.attributes.uv, colr = new Float32Array(72);
+      const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]], o = rnd();
+      for (let f = 0; f < 6; f++) for (let q = 0; q < 4; q++) {
+        const vi = f * 4 + q, lit = f === 2 || f === 3 ? 0.02 : (0.55 + (f % 2) * 0.3) * k;
+        uv.setXY(vi, (uv.getX(vi) * dims[f][0]) / 44 + o, (uv.getY(vi) * dims[f][1]) / 190 + o * 3);
+        colr.set([lit, lit, lit * 1.05], vi * 3);
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(colr, 3));
+      bs.push(geo.rotateY(yaw).translate(bx, h / 2, bz));
+      if (h > 110) glow('fix', bx, h + 2, bz, col('#ff2a1a'), 1.2);
+    };
+    // 도시 불빛: 격자 블록마다 길가 가로등(푸른 흰빛)과 블록 안 건물(창 불빛이 든 덩어리 — 멀리서 점 줄로 보이지 않게). keep(x,z,거리) 가 참인 곳에만
     const cityDots = (r0, r1, keep, dens = 1) => {
       const B = 96, n = Math.ceil(r1 / B);
       for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
@@ -1067,18 +1345,17 @@ export async function buildScene(model, { quality, signage, step }) {
           if (rnd() < fade) { const [px, pz] = at(t, 0); glow('city', px, 8, pz, ICE.clone().lerp(WHITE, 0.55), 0.3 + 0.3 * fade); }
           if (rnd() < fade) { const [px, pz] = at(0, t); glow('city', px, 8, pz, ICE.clone().lerp(WHITE, 0.55), 0.3 + 0.3 * fade); }
         }
-        // 블록 안: 꺼진 블록, 드문드문 켜진 주택가, 촘촘한 번화가 — 창 불빛이 격자로 줄지어 선다
+        // 블록 안: 빈 블록(공원·공터)도 있다
         if (rnd() > 0.92 * dens * (0.45 + 0.55 * fade)) continue;
-        const alongU = rnd() < 0.5, nr = 8 + Math.floor(rnd() * 5), tone = ICE.clone().lerp(WHITE, 0.15 + rnd() * 0.45);
         x.fillStyle = `rgba(70,110,190,${0.03 + 0.04 * fade})`;
         x.beginPath(); x.moveTo(...at(8, 8)); x.lineTo(...at(B - 8, 8)); x.lineTo(...at(B - 8, B - 8)); x.lineTo(...at(8, B - 8)); x.fill();
-        for (let k = 0; k < nr; k++) {
-          const o = 14 + ((B - 28) * k) / (nr - 1);
-          for (let t = 10 + rnd() * 14; t < B - 10; t += 4 + rnd() * 4) { // 줄 간격과 비슷하게 띄운다 — 촘촘히 이으면 멀리서 점이 아니라 짧은 선으로 보인다
-            if (rnd() < 0.12) { t += 10 + rnd() * 16; continue; } // 건물 사이
-            const q = o + (rnd() - 0.5) * 4, [px, pz] = alongU ? at(t, q) : at(q, t);
-            glow('city', px, 6 + (k % 2) * 8, pz, rnd() < 0.1 ? WARM.clone().lerp(WHITE, 0.3) : tone, (0.35 + rnd() * rnd() * 2.9) * (0.5 + 0.5 * fade));
-          }
+        // 블록마다 판 모양 동 두세 채가 나란히(아파트 단지) 또는 낮은 건물 여럿(상가·주택). 먼 블록일수록 낮고 창이 덜 켜졌다
+        const alongU = rnd() < 0.5, flats = rnd() < 0.55, yaw = -grid + (alongU ? 0 : Math.PI / 2);
+        const n0 = flats ? 2 + Math.floor(rnd() * 2) : 3 + Math.floor(rnd() * 4);
+        for (let k = 0; k < n0; k++) {
+          const q = 14 + ((B - 28) * (k + 0.5)) / n0, t = 22 + rnd() * (B - 44), [px, pz] = alongU ? at(t, q) : at(q, t);
+          if (flats) tower(px, pz, 30 + rnd() * 16, 12 + rnd() * 3, (25 + rnd() * rnd() * 70) * (0.55 + 0.45 * fade), yaw, 0.6 + 0.4 * fade);
+          else tower(px, pz, 10 + rnd() * 14, 8 + rnd() * 8, 6 + rnd() * rnd() * 22, yaw, 0.5 + 0.5 * fade);
         }
       }
     };
@@ -1173,7 +1450,9 @@ export async function buildScene(model, { quality, signage, step }) {
         if (Math.sin(t * 0.011 + bk[0] * 2) < -0.3 && rnd() < 0.8) continue;
         const [bx, bz] = bankAt([bk[0], bk[1] + deep], t);
         const c = rnd() < 0.6 ? WARM.clone().lerp(WHITE, 0.4) : ICE.clone().lerp(WHITE, 0.5);
-        glow('city', bx, 3 + rnd() * 14, bz, c, 0.6 + rnd() * 0.8);
+        // 물가에서 떨어진 자리 셋 중 하나는 낮은 집(창 불빛이 든 덩어리), 나머지는 길가 등
+        if (deep > 25 && hash(bx, bz) < 0.35) tower(bx, bz, 8 + rnd() * 8, 7 + rnd() * 5, 4 + rnd() * rnd() * 9, rnd() * 3.14, 0.9);
+        else glow('city', bx, 3 + rnd() * 14, bz, c, 0.6 + rnd() * 0.8);
         if (deep > 40 || rnd() < 0.5) continue;
         const [sx, sz] = bankAt(bk, t), len = 10 + rnd() * 20, ex = sx - gv[0] * bk[0] * len, ez = sz - gv[1] * bk[0] * len;
         const gr = x.createLinearGradient(sx, sz, ex, ez);
@@ -1249,7 +1528,7 @@ export async function buildScene(model, { quality, signage, step }) {
               for (let u = 84; u < 228; u += 2.9) {
                 const [cx, cz] = at(u, side * v);
                 if (rnd() < 0.4 || nearVenue(cx, cz, 30)) continue;
-                add('solid', box(1.8, 1.35, 4.3).rotateY(Math.atan2(-dz, dx)).translate(cx, 0.6, cz), col(pick1(['#20242c', '#8d939c', '#101216', '#c9ccd2', '#2a2f3a', '#5a5f68', '#b3b7be'])));
+                add('solid', box(1.8, 1.35, 4.3).rotateY(Math.atan2(-dz, dx)).translate(cx, 0.6, cz), col(pick1(['#20242c', '#5c626c', '#101216', '#8a8f98', '#2a2f3a', '#3e434c', '#6a3a36']))); // 밤의 차는 어둡다 — 흰 차가 많으면 위에서 흰 점선 줄로 보인다
               }
             }
           }
@@ -1265,18 +1544,72 @@ export async function buildScene(model, { quality, signage, step }) {
           glow('city', center[0] + Math.sin(a) * r, 9, center[2] + Math.cos(a) * r, WARM.clone().lerp(WHITE, 0.5), 1.2);
         }
         cityDots(0, RS * 0.95, (px, pz) => !nearVenue(px + gu[0] * 48 + gv[0] * 48, pz + gu[1] * 48 + gv[1] * 48, 190)); // 숲 띠 바로 밖부터(중심 거리로 자르면 좁은 쪽에 빈 고리가 남는다)
+      } else if (surround === 'resort') {
+        // 리조트(영종도 인스파이어 쪽): 메인 무대 뒤로 호텔 탑 셋과 낮은 몰, 그 옆 유리 돔, 행사장 앞(아래쪽) 너머에 호수. 둘레는 듬성한 섬 마을.
+        // 안내도에 방위가 없어 자리는 어림이다(사진 구도 — 잔디 언덕 너머로 호텔과 돔이 보인다)
+        const m = stages.find((st) => st.role === 'main') ?? stages[0], bk = [-m.f[0], -m.f[1]], sd = [m.f[1], -m.f[0]];
+        const back = (u, v) => [m.pos[0] + bk[0] * u + sd[0] * v, m.pos[1] + bk[1] * u + sd[1] * v];
+        cityDots(radius + 220, RS * 0.9, (px, pz) => !nearVenue(px, pz, 220) && !lot(px, pz, 60), 0.35);
+        const yaw = Math.atan2(sd[0], sd[1]) - Math.PI / 2;
+        for (const [v, h] of [[-70, 92], [0, 104], [70, 88]]) tower(...back(178, v), 46, 20, h, yaw, 1.1);
+        tower(...back(140, 0), 210, 50, 22, yaw, 0.8);
+        for (let v = -90; v <= 90; v += 30) rides.push([...back(140, v), 27], [...back(178, v), 24]); // 건물 자리에는 나무를 심지 않는다
+        // 호텔 외벽의 색 조명(2025 공식 야간 사진: 초록·청록): 밑에서 위로 쏜 투광등이 벽을 타고 올라가며 옅어진다. 창 불빛 위에 더해 그린다
+        const wash = [];
+        for (const [v, h, c] of [[-70, 92, '#19e0b8'], [0, 104, '#2fd6ff'], [70, 88, '#19e0b8']]) {
+          const [wx, wz] = back(178, v), cc = col(c);
+          wash.push(paint(new THREE.BoxGeometry(46.6, h, 20.6, 1, 16, 1).rotateY(yaw).translate(wx, h / 2, wz), (px, py) => cc.clone().multiplyScalar(0.45 * Math.exp(-py / 9) * (1 - py / h))));
+          lamp(...back(167, v), cc.clone().lerp(WHITE, 0.3), 1.4, 12, false);
+        }
+        group.add(new THREE.Mesh(mergeGeometries(wash), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
+        for (const w of wash) w.dispose();
+        // 유리 돔: 반구, 안에서 켠 불이 위로 갈수록 옅어진다. 판 이음이 읽히게 판마다 밝기를 조금씩 달리 한다
+        const dm = back(190, 175);
+        let fi = 0;
+        add('lit', new THREE.SphereGeometry(36, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2).translate(dm[0], 0, dm[1]),
+          (x, y) => L1.clone().lerp(WHITE, 0.5).multiplyScalar((0.025 + 0.12 * clamp(1 - y / 36, 0, 1)) * (0.8 + 0.05 * ((Math.floor(fi++ / 3) * 7) % 5))));
+        for (let i = 0; i < 10; i++) lamp(dm[0] + Math.sin(i * 0.628) * 44, dm[1] + Math.cos(i * 0.628) * 44, WHITE, 0.9, 10, false);
+        for (let v = -130; v <= 130; v += 26) lamp(...back(150, v), WARM.clone().lerp(WHITE, 0.5), 1.0);
+        // 호수: 행사장 앞쪽 테두리에서 70m 떨어진 물. 둘레 물가 산책로에 등
+        const lc = m.at(0, Math.max(...outline.map(([px, pz]) => (px - m.pos[0]) * m.f[0] + (pz - m.pos[1]) * m.f[1])) + 230);
+        lake = Array.from({ length: 40 }, (_, i) => { const a = (i / 40) * Math.PI * 2, r = 1 + 0.12 * Math.sin(a * 3 + 1) + 0.06 * Math.sin(a * 5); return [lc[0] + Math.sin(a) * 260 * r, lc[1] + Math.cos(a) * 150 * r]; });
+        x.beginPath();
+        for (const [px, pz] of lake) x.lineTo(px, pz);
+        x.closePath();
+        x.fillStyle = '#0a1426';
+        x.fill();
+        x.strokeStyle = 'rgba(120,150,200,0.16)';
+        x.lineWidth = 5;
+        x.stroke();
+        lake.forEach(([px, pz], i) => { if (i % 2) return; const dl = Math.hypot(px - lc[0], pz - lc[1]); lamp(px + ((px - lc[0]) / dl) * 12, pz + ((pz - lc[1]) / dl) * 12, WARM.clone().lerp(WHITE, 0.45), 0.9); });
+        const [wcv, wx] = canvas2d(512, 512);
+        wx.setTransform(256 / RS, 0, 0, 256 / RS, ((RS - center[0]) * 256) / RS, ((RS - center[2]) * 256) / RS);
+        wx.fillStyle = '#fff';
+        wx.beginPath();
+        for (const [px, pz] of lake) wx.lineTo(px, pz);
+        wx.fill();
+        waterTex = new THREE.CanvasTexture(wcv);
       } else if (surround === 'city') {
         cityDots(0, RS * 0.95, (px, pz) => !nearVenue(px + gu[0] * 48 + gv[0] * 48, pz + gu[1] * 48 + gv[1] * 48, 190) && !lot(px + gu[0] * 48 + gv[0] * 48, pz + gu[1] * 48 + gv[1] * 48, 70));
       } else {
         // 놀이공원: 산 쪽(무대 뒤)은 어둡고 앞쪽에만 주차장·길 불빛
         cityDots(radius + 60, RS * 0.9, (px, pz, r) => pz - center[2] > r * 0.25, 0.7);
+        // 공원 안 시설(매표소·식당·놀이 시설 건물): 낮고 넓은 건물에 창 불빛, 지붕 가장자리를 두른 전구
         for (let i = 0; i < 34; i++) {
-          const a = rnd() * 6.283, r = radius * (1.12 + rnd() * 1.5), ox = center[0] + Math.sin(a) * r, oz = center[2] + Math.cos(a) * r;
-          const n = 14 + Math.floor(rnd() * 40), c = pick1([WARM, WARM, L1, L2, WHITE]).clone().lerp(WHITE, 0.6);
-          for (let k = 0; k < n; k++) {
-            const b = rnd() * 6.283, q = 4 + rnd() * 34;
-            glow('city', ox + Math.cos(b) * q, 3 + rnd() * 12, oz + Math.sin(b) * q, c, 0.5 + rnd() * 0.7);
-          }
+          const a = rnd() * 6.283, r = radius * 1.12 + rnd() * 250;
+          let ox = center[0] + Math.sin(a) * r, oz = center[2] + Math.cos(a) * r;
+          const bv = (ox - main.pos[0]) * main.f[0] + (oz - main.pos[1]) * main.f[1];
+          if (bv < -20) { ox -= 2 * bv * main.f[0]; oz -= 2 * bv * main.f[1]; } // 무대 뒤는 산이다 — 무대 앞쪽으로 접는다
+          if (nearVenue(ox, oz, 40)) continue;
+          const w = 16 + rnd() * 26, d = 10 + rnd() * 14, h = 6 + rnd() * 9, yaw = rnd() * 3.14, c = pick1([WARM, WARM, L1, L2, WHITE]).clone().lerp(WHITE, 0.6);
+          tower(ox, oz, w, d, h, yaw, 1.2);
+          const cs = Math.cos(yaw), sn = Math.sin(yaw), corner = [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([u, v]) => [ox + u * cs + v * sn, oz - u * sn + v * cs]);
+          // 앞면 처마에만 전구 한 줄(네 변을 두르면 위에서 빛나는 액자로 보였다)
+          const [[ax, az], [bx, bz]] = [corner[2], corner[3]], n = Math.round(Math.hypot(bx - ax, bz - az) / 2.2);
+          for (let j = 0; j <= n; j++) glow('city', ax + ((bx - ax) * j) / n, h - 0.4, az + ((bz - az) * j) / n, c, 0.45 + rnd() * 0.3);
+          lamp(ox + sn * (d / 2 + 6), oz + cs * (d / 2 + 6), WARM.clone().lerp(WHITE, 0.5), 1.2, 13);
+          // 밑동: 뒤쪽 마당에도 기둥 없는 등 하나 — 건물 앞뒤 땅에 빛이 떨어져 검은 땅 위에 떠 보이지 않는다
+          lamp(ox - sn * (d / 2 + 5), oz - cs * (d / 2 + 5), WARM.clone().lerp(WHITE, 0.6), 0.7, 12, false);
         }
       }
     }
@@ -1287,17 +1620,17 @@ export async function buildScene(model, { quality, signage, step }) {
     x.fillRect(center[0] - RS, center[2] - RS, RS * 2, RS * 2);
 
     // 나무: 행사장 밖 띠(공원은 두꺼운 숲, 섬은 강가 띠, 도심·놀이공원은 드문드문)
-    const band = { park: 170, river: radius * 0.13, city: 150, themepark: 120 }[surround] ?? 150;
-    const want = { park: low ? 1200 : 2000, river: 520, city: 900, themepark: 800 }[surround] ?? 900;
+    const band = { park: 170, river: radius * 0.13, city: 150, themepark: 120, resort: 140 }[surround] ?? 150;
+    const want = { park: 1400, river: 520, city: 900, themepark: 800, resort: 900 }[surround] ?? 900, wantK = low ? 0.5 : 1; // 낮은 품질은 숲을 절반
     const span = radius + band + 20;
-    for (let t = 0; t < want * 12 && trees.length / 3 < want; t++) {
+    for (let t = 0; t < want * 12 && trees.length / 3 < want * wantK; t++) {
       const px = center[0] + (rnd() * 2 - 1) * span * 1.25, pz = center[2] + (rnd() * 2 - 1) * span * 1.25;
       if (inPoly(px, pz, outline)) continue;
       const d = edgeDist(px, pz, outline);
       if (d < 4 || d > band || (surround === 'park' && rnd() < (d / band) ** 3)) continue;
       // 도심·놀이공원은 띠를 고르게 두르지 않고 무리 지어 선다
-      if ((surround === 'city' || surround === 'themepark') && Math.sin(px * 0.035 + 1) * Math.sin(pz * 0.041 + 2) + 0.5 * Math.sin((px + pz) * 0.09) < 0.05) continue;
-      if (lot(px, pz, 6) || (walk.length && edgeDist(px, pz, walk) < 8)) continue;
+      if (surround !== 'park' && surround !== 'river' && Math.sin(px * 0.035 + 1) * Math.sin(pz * 0.041 + 2) + 0.5 * Math.sin((px + pz) * 0.09) < 0.05) continue;
+      if (lot(px, pz, 6) || rides.some(([rx, rz, rr]) => Math.hypot(px - rx, pz - rz) < rr) || (lake && inPoly(px, pz, lake)) || (walk.length && edgeDist(px, pz, walk) < 8)) continue;
       trees.push(px, pz, surround === 'park' ? 3.2 + rnd() * 3.6 : 2.8 + rnd() * 2.4);
     }
     for (let i = 0; i < trees.length; i += 3) {
@@ -1311,20 +1644,7 @@ export async function buildScene(model, { quality, signage, step }) {
     }
 
     if (surround === 'city') {
-      // 고층 건물: 격자 블록에 나란히 선 판 모양 동(아파트 단지)과 따로 선 높은 탑. 창 그림을 높이·폭에 맞춰 되풀이, 높은 것은 꼭대기에 붉은 등
-      const win = windowTexture(rnd), bs = [];
-      const tower = (bx, bz, w, d, h, turn) => {
-        const geo = box(w, h, d), uv = geo.attributes.uv, colr = new Float32Array(72);
-        const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]], o = rnd();
-        for (let f = 0; f < 6; f++) for (let q = 0; q < 4; q++) {
-          const vi = f * 4 + q, lit = f === 2 || f === 3 ? 0.02 : 0.55 + (f % 2) * 0.3;
-          uv.setXY(vi, (uv.getX(vi) * dims[f][0]) / 44 + o, (uv.getY(vi) * dims[f][1]) / 190 + o * 3);
-          colr.set([lit, lit, lit * 1.05], vi * 3);
-        }
-        geo.setAttribute('color', new THREE.BufferAttribute(colr, 3));
-        bs.push(geo.rotateY(-grid + (turn ? Math.PI / 2 : 0)).translate(bx, h / 2, bz));
-        if (h > 110) glow('fix', bx, h + 2, bz, col('#ff2a1a'), 1.2);
-      };
+      // 고층 건물: 격자 블록에 나란히 선 판 모양 동(아파트 단지)과 따로 선 높은 탑
       const B = 96;
       for (let t = 0, made = 0; t < 900 && made < 44; t++) {
         const i = Math.floor((rnd() * 2 - 1) * 14), j = Math.floor((rnd() * 2 - 1) * 14);
@@ -1334,17 +1654,19 @@ export async function buildScene(model, { quality, signage, step }) {
         made++;
         const cap = Math.min(100, edgeDist(bx, bz, outline) * 0.22);
         const turn = rnd() < 0.5, nt = 2 + Math.floor(rnd() * 3), h0 = Math.min(cap, 55 + rnd() * rnd() * 130);
-        if (rnd() < 0.18) { tower(bx, bz, 30 + rnd() * 8, 30 + rnd() * 8, Math.min(cap, 150 + rnd() * 110), turn); continue; }
+        if (rnd() < 0.18) { tower(bx, bz, 30 + rnd() * 8, 30 + rnd() * 8, Math.min(cap, 150 + rnd() * 110), -grid + (turn ? Math.PI / 2 : 0)); continue; }
         for (let k = 0; k < nt; k++) {
           const o = (k - (nt - 1) / 2) * 26, [ox, oz] = turn ? [gu[0] * o, gu[1] * o] : [gv[0] * o, gv[1] * o];
-          tower(bx + ox, bz + oz, 34 + rnd() * 22, 13 + rnd() * 4, h0 * (0.85 + rnd() * 0.3), turn);
+          tower(bx + ox, bz + oz, 34 + rnd() * 22, 13 + rnd() * 4, h0 * (0.85 + rnd() * 0.3), -grid + (turn ? Math.PI / 2 : 0));
         }
       }
+    }
+    if (bs.length) {
       const merged = mergeGeometries(bs);
       for (const b of bs) b.dispose();
       // 건물 벽도 전체 보기에서는 달빛을 받는다(달 쪽 벽이 밝다). 창 불빛은 그대로 빛난다
       group.add(new THREE.Mesh(merged, dual(new THREE.MeshStandardMaterial({ map: win, vertexColors: true, roughness: 0.8, metalness: 0 }), 'vec3(0.1, 0.11, 0.13)', 'eyeC')));
-    }
+    } else win.dispose();
     if (surround === 'river' || surround === 'themepark') {
       // 먼 산 윤곽(먼 띠). 뒤에 있는 먼 불빛은 가린다
       const R = Math.max(1500, radius * 7), H = surround === 'river' ? 330 : 260;
@@ -1358,41 +1680,96 @@ export async function buildScene(model, { quality, signage, step }) {
       band2.userData.noAO = true;
       group.add(band2);
     }
+    // 놀이기구(서울랜드·리조트가 같이 쓴다). 모두 행사장 바닥이나 둘레에 서서 달빛·그림자를 받고, 전구가 형상을 따라 빛난다
+    // 관람차: 두 다리(A자) 위의 바퀴, 바큇살, 테두리에 매단 칸, 테두리 전구. yaw = 바퀴 면이 보는 쪽
+    const wheel = (cx, cz, R, yaw, c) => {
+      const M = new THREE.Matrix4().makeRotationY(yaw).setPosition(cx, 0, cz), hub = R + 3, steel = col('#262b33'); // 밤의 놀이기구는 어두운 강철 위에 점 전구
+      add('solid', new THREE.TorusGeometry(R, 0.35, 5, 48).translate(0, hub, 0), steel, M);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        add('solid', box(0.18, R, 0.18).translate(0, R / 2, 0).rotateZ(a).translate(0, hub, 0), steel, M);
+        add('solid', box(1.6, 1.8, 1.6).translate(Math.sin(a) * R, hub - Math.cos(a) * R - 1.4, 0), C.metal, M);
+      }
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) add('solid', box(0.4, hub * 1.04, 0.4).translate(0, -hub * 0.52, 0).rotateZ(sx * 0.32).rotateX(sz * 0.12).translate(0, hub, sz * 1.2), steel, M);
+      const P = new THREE.Vector3();
+      // 전구: 테두리에 띄엄띄엄, 바큇살 끝과 바퀴 가운데
+      for (let i = 0; i < 32; i++) {
+        const a = (i / 32) * Math.PI * 2;
+        P.set(Math.sin(a) * (R + 0.4), hub - Math.cos(a) * (R + 0.4), 0).applyMatrix4(M);
+        glow('warm', P.x, P.y, P.z, i % 2 ? c : WHITE, 0.9);
+      }
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        P.set(Math.sin(a) * R * 0.5, hub - Math.cos(a) * R * 0.5, 0.2).applyMatrix4(M);
+        glow('warm', P.x, P.y, P.z, c, 0.6);
+      }
+      P.set(0, hub, 0.3).applyMatrix4(M);
+      glow('warm', P.x, P.y, P.z, WHITE, 1.4);
+      lamp(cx, cz, c.clone().lerp(WHITE, 0.5), 1.2, 14, false);
+      rides.push([cx, cz, R * 0.4 + 4]);
+    };
+    // 롤러코스터: 오르내리는 닫힌 궤도(흰 강철 두 줄), 받침 기둥, 궤도를 따라 전구
+    const coaster = (cx, cz, ca, h) => {
+      const path = [];
+      for (let i = 0; i < 64; i++) {
+        const a = (i / 64) * Math.PI * 2;
+        path.push(new THREE.Vector3(cx + Math.cos(a) * ca * 0.7 + Math.sin(a * 2) * ca * 0.12, 5 + h * (0.5 + 0.5 * Math.sin(a * 3)) + (i < 10 ? i * 1.6 : 0), cz + Math.sin(a) * ca));
+      }
+      const curve = new THREE.CatmullRomCurve3(path, true), steel = col('#262b33');
+      for (const o of [-0.6, 0.6]) add('solid', new THREE.TubeGeometry(curve, 320, 0.22, 5, true).translate(o, 0, 0), steel);
+      for (let i = 0; i < 64; i++) {
+        const q = curve.getPointAt(i / 64);
+        if (i % 3 === 0) add('solid', box(0.5, q.y, 0.5).translate(q.x, q.y / 2, q.z), steel); // 받침은 성기게(촘촘하면 위에서 회색 격자로 보인다)
+        if (i % 8 === 0) lamp(q.x, q.z, WHITE, 0.9, 12, false);
+      }
+      for (let i = 0; i < 44; i++) {
+        const q = curve.getPointAt(i / 44);
+        glow('warm', q.x, q.y + 0.6, q.z, i % 4 ? WHITE : L2, 0.8);
+      }
+      rides.push([cx, cz, ca + 4]);
+    };
     if (surround === 'themepark') {
-      // 놀이공원 둘레(서울랜드 사진에서 확인한 것만): 롤러코스터 궤도와 지구 모양 조형물. 행사장 테두리 밖, 메인 무대 뒤 양옆에 세워 구역을 가리지 않는다
-      const m = stages.find((st) => st.role === 'main') ?? stages[0], back = Math.atan2(-m.f[0], -m.f[1]);
-      const outside = (ang, gap) => {
-        for (let t = 0; ; t += 6) {
-          const px = center[0] + Math.sin(ang) * t, pz = center[2] + Math.cos(ang) * t;
-          if (!inPoly(px, pz, outline) && edgeDist(px, pz, outline) >= gap) return [px, pz];
-        }
-      };
-      const cc = outside(back + 0.6, 75), gl = outside(back - 0.65, 45);
+      // 서울랜드(2026 안내도·항공 사진): 무대 구역 왼쪽 아래 귀퉁이 밖에 롤러코스터, 공원 안에 나무 궤도 롤러코스터·관람차, 웰컴 스테이지 옆에 지구 모양 조형물.
+      // 자리는 주 무대 틀(옆 u, 앞 v)로 적은 어림이다. 무대 뒤는 곧바로 숲 우거진 산
+      const m = main, P = (u, v) => m.at(u, v);
+      coaster(...P(-88, 158), 21, 12);
+      coaster(...P(-72, 224), 22, 9);
+      wheel(...P(44, 196), 15, -m.facingDeg * D2R + 0.5, L1.clone().lerp(WHITE, 0.4));
       // 지구 모양 조형물: 낮은 받침 위의 흰 지오데식 공. 바닥 등이 아래에서 비춰 아래가 밝고, 삼각 판마다 밝기가 조금씩 달라 판 이음이 읽힌다
+      const gl = P(13, 265);
       let fi = 0;
       add('lit', new THREE.IcosahedronGeometry(13, 3).translate(gl[0], 15, gl[1]),
         (x, y) => WHITE.clone().multiplyScalar((0.05 + 0.34 * clamp((27 - y) / 24, 0, 1) ** 1.6) * (0.72 + 0.07 * ((Math.floor(fi++ / 3) * 7) % 5))));
       add('solid', new THREE.CylinderGeometry(9, 10.5, 3, 20).translate(gl[0], 1.5, gl[1]), C.metal);
-      for (let i = 0; i < 6; i++) lamp(gl[0] + Math.sin(i * 1.047) * 17, gl[1] + Math.cos(i * 1.047) * 17, WHITE, 1.2, 12);
-      // 롤러코스터: 오르내리는 닫힌 궤도, 기둥, 궤도를 따라 전구
-      const ca = 40, path = [];
-      for (let i = 0; i < 64; i++) {
-        const a = (i / 64) * Math.PI * 2;
-        path.push(new THREE.Vector3(cc[0] + Math.cos(a) * ca * 0.7 + Math.sin(a * 2) * ca * 0.12, 5 + 12 * (0.5 + 0.5 * Math.sin(a * 3)) + (i < 10 ? i * 1.6 : 0), cc[1] + Math.sin(a) * ca));
+      for (let i = 0; i < 6; i++) lamp(gl[0] + Math.sin(i * 1.047) * 17, gl[1] + Math.cos(i * 1.047) * 17, WHITE, 1.2, 12, false);
+      rides.push([gl[0], gl[1], 18]);
+      // 무대 뒤 산: 구역 뒤 30m 에서 솟아 150m 쯤에서 75m 높이, 옆과 먼 쪽으로 스러진다. 숲이 덮는다(나무는 이 높이에 선다)
+      const ss = (a, b, t) => { const k = clamp((t - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+      const W = 330, H = 75, hill = (u, v) => H * ss(30, 160, -v) * (1 - ss(300, 430, -v)) * (1 - ss(W * 0.55, W, Math.abs(u))) * (0.85 + 0.15 * Math.sin(u * 0.021 + 1.3));
+      const fr = (x, z) => [(x - m.pos[0]) * m.s[0] + (z - m.pos[1]) * m.s[1], (x - m.pos[0]) * m.f[0] + (z - m.pos[1]) * m.f[1]];
+      hillAt = (x, z) => hill(...fr(x, z));
+      const hg = new THREE.PlaneGeometry(W * 2, 420, low ? 24 : 48, low ? 14 : 28).rotateX(-Math.PI / 2).translate(0, 0, -230), hp = hg.attributes.position;
+      for (let i = 0; i < hp.count; i++) {
+        const u = hp.getX(i), v = hp.getZ(i), [wx, wz] = m.at(u, v);
+        hp.setXYZ(i, wx, hill(u, v), wz);
       }
-      const curve = new THREE.CatmullRomCurve3(path, true);
-      // 흰 강철 궤도(두 줄)와 받침 기둥 — 불빛 줄만 허공에 뜨지 않게 뼈대가 보인다
-      const steel = col('#8e99ad');
-      for (const o of [-0.6, 0.6]) add('solid', new THREE.TubeGeometry(curve, 320, 0.22, 5, true).translate(o, 0, 0), steel);
-      for (let i = 0; i < 64; i++) {
-        const q = curve.getPointAt(i / 64);
-        add('solid', box(0.5, q.y, 0.5).translate(q.x, q.y / 2, q.z), steel);
-        if (i % 8 === 0) lamp(q.x, q.z, WHITE, 0.9, 12);
+      hg.computeVertexNormals();
+      const hm = new THREE.Mesh(paint(hg, (x, y) => K.setRGB(0.004 + y * 0.0001, 0.008 + y * 0.0002, 0.008 + y * 0.0002).clone()), dual(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }), 'vec3(0.02, 0.035, 0.03)'));
+      hm.receiveShadow = true; // 드리우지는 않는다(달이 산 뒤에 있으면 무대 구역이 통째로 그늘진다)
+      group.add(hm);
+      // 산을 덮는 숲(자리에서 나온 값으로 — 본 흐름의 난수를 건드리지 않는다)
+      const gap = low ? 28 : 19; // 산 숲은 멀리서 덩어리로만 읽힌다 — 성기게 크게(삼각형 수를 행사장 숲만큼만)
+      for (let u = -W; u < W; u += gap) for (let v = -40; v > -420; v -= gap) {
+        const j = hash(u, v), uu = u + (j - 0.5) * gap, vv = v + (hash(v, u) - 0.5) * gap;
+        if (hill(uu, vv) < 4) continue;
+        const [wx, wz] = m.at(uu, vv);
+        if (!inPoly(wx, wz, outline)) trees.push(wx, wz, 4.2 + 3.4 * j);
       }
-      for (let i = 0; i < 130; i++) {
-        const q = curve.getPointAt(i / 130);
-        glow('warm', q.x, q.y + 0.6, q.z, i % 5 ? WHITE : L2, 0.7);
-      }
+    }
+    if (surround === 'resort') {
+      // 리조트 안 관람차(공식 소개의 '놀이기구' — 자리는 어림): 원형 광장과 입구 사이 빈 잔디
+      const pl = areas.find(({ s }) => s.zoneId === 'gate')?.s.center;
+      if (pl) wheel(pl[0] - 52, pl[2] + 4, 14, 0.4, L2.clone().lerp(WHITE, 0.4));
     }
   }
   if (!(await step(0.5))) return bail();
@@ -1406,27 +1783,33 @@ export async function buildScene(model, { quality, signage, step }) {
   //               둘레 바닥은 바탕 그림이 그대로 면의 색이 되고 그 절반은 스스로 빛난다(그려 넣은 가로등·도시 빛이 그늘에서도 남게)
   const groundMat = (map, light, gain, amb, wet = 0, mask = null, over = null, water = null) => {
     const m = new THREE.MeshStandardMaterial({ map, roughness: 0.95, metalness: 0, transparent: !!mask });
-    m.uniforms = { light: { value: light }, detail: { value: detail }, gain: { value: gain }, amb: { value: amb }, wet: { value: wet }, mask: { value: mask }, over: { value: over }, water: { value: water } }; // dispose 가 여기 든 그림까지 버린다
+    m.uniforms = { light: { value: light }, detail: { value: detail }, gain: { value: gain }, amb: { value: amb }, wet: { value: wet }, mask: { value: mask }, over: { value: over }, water: { value: water }, lum0: { value: 1 } }; // dispose 가 여기 든 그림까지 버린다
     m.customProgramCacheKey = () => `ground${!!mask}${!!over}${!!water}`;
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, m.uniforms, { nearHi });
+      Object.assign(sh.uniforms, m.uniforms, { nearHi, fxP: { value: fxP }, fxC: { value: fxC } });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D light, detail, mask, over, water; uniform float gain, wet, nearHi; uniform vec3 amb; varying vec3 vW;')
+        .replace('#include <common>', '#include <common>\nuniform sampler2D light, detail, mask, over, water; uniform float gain, wet, nearHi, lum0; uniform vec3 amb, fxC; uniform vec4 fxP; varying vec3 vW;')
         .replace('#include <map_fragment>', `
         vec3 alb = texture2D(map, vMapUv).rgb, li = texture2D(light, vMapUv).rgb;
+        vec3 fd = fxP.xyz - vW; // 순간 효과의 빛(눈높이 얼굴 — 전체 보기는 같은 자리의 점광이 낸다)
+        li += fxC * min(4.0, fxP.w * fxP.w / (dot(fd, fd) + 0.02 * fxP.w * fxP.w)) * 0.06 * clamp(fd.y / length(fd) * 4.0, 0.0, 1.0);
         float fine = texture2D(detail, vW.xz * 0.31).r;
         // 큰 얼룩은 크기가 다른 두 겹을 엇갈려 겹친다(한 겹이면 되풀이가 점 격자로 보인다)
         float blot = texture2D(detail, vW.xz * 0.0137).g + texture2D(detail, vW.zx * 0.0071 + 0.37).g;
         // 눈높이: 색 조명 아래서도 바닥이 빛 색으로 살아나게 바탕색을 조금 빼고 비춘다
         vec3 eyeC = (0.45 + 1.1 * fine) * (0.85 + 0.3 * blot) * (alb * amb + mix(alb, vec3(dot(alb, vec3(0.3, 0.5, 0.2))), 0.65) * li * gain);
         eyeC += li * li * wet * (0.25 + 1.6 * blot * fine);
-        eyeC *= mix(0.05, 1.0, smoothstep(4.0, 34.0, distance(vW, cameraPosition)));
+        eyeC *= mix(0.12, 1.0, smoothstep(4.0, 30.0, distance(vW, cameraPosition))); // 눈 가까운 발치는 앞사람 몸에 가려 어둡다
         ${over
     ? `// 잔디는 깎은 자국(7m 띠)이 큰 얼룩에 묻혀 겨우 보이게, 포장 바닥은 큰 얼룩만
-        diffuseColor.rgb = vec3(0.035, 0.055, 0.12) * (wet > 0.5 ? 0.86 + 0.14 * blot : (0.95 + 0.1 * smoothstep(-0.3, 0.3, sin(dot(vW.xz, vec2(0.83, 0.56)) * 0.45))) * (0.82 + 0.18 * blot));
-        vec3 glowC = texture2D(over, vMapUv).rgb;`
+        float grain = wet > 0.5 ? 0.86 + 0.14 * blot : (0.93 + 0.14 * smoothstep(-0.3, 0.3, sin(dot(vW.xz, vec2(0.83, 0.56)) * 0.45))) * (0.82 + 0.18 * blot);
+        // 바탕 그림의 밝기(맨 잔디·맨 포장 = 1): 밟아 난 길은 밝고 빽빽이 선 자리 발밑은 어둡다. 달빛 아래 남색 면에도 옅게, 등 빛 아래서는 그대로 드러난다
+        float rel = dot(alb, vec3(0.3, 0.5, 0.2)) / lum0;
+        diffuseColor.rgb = vec3(0.028, 0.044, 0.096) * grain * mix(1.0, rel, 0.6); // 달빛을 받는 바닥(밤의 포장·잔디는 어둡다)
+        // 등이 비춘 자리는 바탕의 제 색이 조금 살아난다(잔디는 푸르게, 길은 흙빛으로)
+        vec3 glowC = texture2D(over, vMapUv).rgb * mix(vec3(rel), alb / lum0, 0.35) * grain * (0.8 + 0.4 * fine);`
     : `// 울타리 밖은 거의 검다 — 그려 넣은 불빛만 남는다
         diffuseColor.rgb = min(alb * 2.0, vec3(0.3)) * (0.4 + 0.12 * blot);
         vec3 glowC = alb * (0.1 + 1.0 * smoothstep(0.04, 0.25, max(alb.r, max(alb.g, alb.b)))) + vec3(0.0, 0.001, 0.0045);`}
@@ -1467,11 +1850,19 @@ export async function buildScene(model, { quality, signage, step }) {
         x.fillRect(x0 + rnd() * L, z0 + rnd() * L, 0.3 + rnd() * 1.2, 0.3 + rnd() * 0.7);
       }
     } else {
-      // 포장: 줄눈, 얼룩, 물 고인 자리
-      x.strokeStyle = 'rgba(8,10,14,0.5)';
-      x.lineWidth = 0.1;
-      for (let v = Math.floor(x0 / 3) * 3; v < x0 + L; v += 3) { x.beginPath(); x.moveTo(v, z0); x.lineTo(v, z0 + L); x.stroke(); }
-      for (let v = Math.floor(z0 / 3) * 3; v < z0 + L; v += 3) { x.beginPath(); x.moveTo(x0, v); x.lineTo(x0 + L, v); x.stroke(); }
+      // 포장: 놀이공원 광장의 판석 — 폭이 다른 줄(1.2~4m)마다 길이가 다른 판(1.5~6m)이 엇갈려 놓이고 판마다 밝기가 조금 다르다.
+      // 줄눈은 아주 옅다(고른 격자로 그으면 위에서 바둑판으로 읽혔다). 난수는 따로 — 본 흐름을 건드리지 않는다
+      const prnd = random(model.id.length * 131 + 7);
+      for (let v = z0, row = 0; v < z0 + L; row++) {
+        const h = 1.2 + prnd() * prnd() * 2.8;
+        for (let u = x0 - prnd() * 4; u < x0 + L; ) {
+          const w = 1.5 + prnd() * 4.5, t = Math.round(prnd() * 18 - 9);
+          x.fillStyle = t > 0 ? `rgba(80,88,104,${t * 0.006})` : `rgba(6,8,12,${-t * 0.008})`;
+          x.fillRect(u + 0.06, v + 0.06, w - 0.12, h - 0.12);
+          u += w;
+        }
+        v += h;
+      }
       for (let i = 0; i < 700; i++) blotch(x0 + rnd() * L, z0 + rnd() * L, 2 + rnd() * 12, 1.5 + rnd() * 7, pick1(['rgba(8,9,13,0.1)', 'rgba(60,66,82,0.1)', 'rgba(10,12,18,0.12)']));
     }
     // 길: 입구·먹거리·쉼터에서 무대 앞으로 밟아 난 길(가운데가 닳았다)
@@ -1497,12 +1888,27 @@ export async function buildScene(model, { quality, signage, step }) {
           const qx = (1 - t) ** 2 * s.center[0] + 2 * t * (1 - t) * cq[0] + t * t * to[0] + (o * (to[1] - s.center[2])) / len;
           const qz = (1 - t) ** 2 * s.center[2] + 2 * t * (1 - t) * cq[1] + t * t * to[1] - (o * (to[0] - s.center[0])) / len;
           if (!inPoly(qx, qz, outline) || blocked(qx, qz) || areas.some(({ poly }) => inPoly(qx, qz, poly) || edgeDist(qx, qz, poly) < 3)) continue;
+          // 길가 등: 기둥에서 길 쪽으로 뻗은 팔 끝의 등. 등마다 세기가 조금씩 다르고 가끔 흐린 등이 있다(전구가 낡았다)
+          const hx = qx - (o * 0.18 * (to[1] - s.center[2])) / len, hz = qz + (o * 0.18 * (to[0] - s.center[0])) / len, hv = hash(qx, qz);
+          const tone = WARM.clone().lerp(WHITE, 0.35 + 0.25 * hv), lk = hv < 0.08 ? 0.35 : 0.8 + 0.4 * hv;
           add('solid', new THREE.CylinderGeometry(0.06, 0.09, 4.2, 5).translate(qx, 2.1, qz), C.metal);
-          glow('warm', qx, 4.3, qz, WARM.clone().lerp(WHITE, 0.45), 1.1);
-          pools.push([qx, qz, 9, WARM.clone().lerp(WHITE, 0.3), 0.3]);
-          masts.push([qx, qz, 14 + 16 * Math.abs((Math.sin(qx * 12.9898 + qz * 78.233) * 43758.5453) % 1)]); // 웅덩이 크기는 제각각
+          add('solid', strip(qx, qz, hx, hz, 4.2, 0.07), C.metal);
+          glow('warm', hx, 4.1, hz, tone, 1.1 * lk);
+          pools.push([hx, hz, 9, tone, 0.15 * lk, true]); // 길 하나에 등이 줄지어 서서 웅덩이가 이어지면 굵은 빛 띠가 된다 — 하나하나는 옅게
+          lamps.push([hx, hz, 4.2, tone, 0.08 * lk, 0, 0, 1]);
+          masts.push([hx, hz, 9 * Math.sqrt(lk)]);
         }
       }
+    }
+    // 잔디 위 동선 매트: 큰길 가운데에 깐 밝은 회색 플라스틱 판(2.4m 폭, 판 이음이 2m 마다) — 등 빛 아래서 길이 밝게 읽힌다
+    if (grass) {
+      x.lineCap = 'butt';
+      x.lineWidth = 2.4;
+      x.setLineDash([1.9, 0.12]);
+      x.strokeStyle = 'rgba(150,152,146,0.32)';
+      for (const [ax, az, qx, qz, bx, bz] of paths) { x.beginPath(); x.moveTo(ax, az); x.quadraticCurveTo(qx, qz, bx, bz); x.stroke(); }
+      x.setLineDash([]);
+      x.lineCap = 'round';
     }
     // 밟힌 자국: 서는 구역은 흙빛으로 닳았다(무대 앞일수록 더). 그 밖의 구역은 아주 조금 밝게만
     for (const { s, poly, st } of areas) {
@@ -1539,6 +1945,7 @@ export async function buildScene(model, { quality, signage, step }) {
     lx.drawImage(sc0, 0, 0, 1024, 1024);
     lx.setTransform(1024 / L, 0, 0, 1024 / L, (-x0 * 1024) / L, (-z0 * 1024) / L);
     lx.globalCompositeOperation = 'lighter';
+    ledFloor(lx);
     for (const [px, pz, r, c, a] of pools) {
       const gr = lx.createRadialGradient(px, pz, 0, px, pz, r);
       gr.addColorStop(0, css(c, a));
@@ -1566,9 +1973,21 @@ export async function buildScene(model, { quality, signage, step }) {
       const keep = rnd;
       rnd = random(model.id.length * 977 + 5);
       const FESTOON = col('#ff8420'); // 전구 줄은 파란 바닥 위에서 희게 뜨지 않게 짙은 주황
-      const free = (px, pz, m = 3) => inPoly(px, pz, outline) && !blocked(px, pz) && !areas.some(({ poly }) => inPoly(px, pz, poly) || edgeDist(px, pz, poly) < m);
+      const free = (px, pz, m = 3) => inPoly(px, pz, outline) && !blocked(px, pz) && !rides.some(([rx, rz, rr]) => Math.hypot(px - rx, pz - rz) < rr + m) && !areas.some(({ poly }) => inPoly(px, pz, poly) || edgeDist(px, pz, poly) < m);
       const out = ({ s }) => { const dl = Math.hypot(s.center[0] - center[0], s.center[2] - center[2]) || 1; return [(s.center[0] - center[0]) / dl, (s.center[2] - center[2]) / dl]; };
       const gateAreas = areas.filter(({ s }) => s.zoneId === 'gate');
+      // 푸드트럭 한 대: 몸통·운전석·차양·불 켠 창구, 창구 앞 손님. M 의 앞(+Z)이 창구
+      const truck = (M, px, pz) => {
+        add('solid', box(5.4, 2.4, 2.3).translate(-0.6, 1.6, 0), col(pick1(['#8d939c', '#59616f', '#7b6f60'])), M);
+        add('solid', box(1.7, 1.8, 2.1).translate(3.0, 1.3, 0), C.metal, M);
+        add('cloth', box(3.4, 0.08, 1.3).rotateX(0.25).translate(-0.6, 2.7, 1.7), col('#aab4c8').multiplyScalar(0.2), M);
+        add('lit', new THREE.PlaneGeometry(3.0, 0.9).translate(-0.6, 2.0, 1.16), WARM.clone().lerp(WHITE, 0.3).multiplyScalar(0.9), M);
+        V.set(-0.6, 2.4, 1.9).applyMatrix4(M);
+        glow('warm', V.x, V.y, V.z, WARM, 1.2);
+        pools.push([V.x, V.z, 5, WARM, 0.35]);
+        shades.push([px, pz, 2.8, true]);
+        for (let i = 0; i < 3; i++) { V.set(-2 + rnd() * 3, 0, 2.6 + rnd() * 2.5).applyMatrix4(M); person(V.x, 0, V.z, 'stand', null, WARM.clone().multiplyScalar(0.16)); }
+      };
       // 울타리: 행사장 변을 따라 철망 판. 입구에서 밖으로 나가는 길 앞은 비운다
       outline.forEach(([ax, az], i) => {
         const [bx, bz] = outline[(i + 1) % outline.length], len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(len / 6));
@@ -1595,16 +2014,7 @@ export async function buildScene(model, { quality, signage, step }) {
           for (let k = 0, made = 0; k < 12 && made < 5; k++) {
             const a = a0 + (k / 12) * 6.283, px = s.center[0] + Math.sin(a) * R, pz = s.center[2] + Math.cos(a) * R;
             if (!free(px, pz, 5) || edgeDist(px, pz, outline) < 6 || shades.some(([qx, qz, , truck]) => truck && Math.hypot(qx - px, qz - pz) < 10)) continue;
-            const M = new THREE.Matrix4().makeRotationY(a + Math.PI).setPosition(px, 0, pz); // 앞(+Z)이 구역 쪽
-            add('solid', box(5.4, 2.4, 2.3).translate(-0.6, 1.6, 0), col(pick1(['#8d939c', '#59616f', '#7b6f60'])), M);
-            add('solid', box(1.7, 1.8, 2.1).translate(3.0, 1.3, 0), C.metal, M);
-            add('cloth', box(3.4, 0.08, 1.3).rotateX(0.25).translate(-0.6, 2.7, 1.7), col('#aab4c8').multiplyScalar(0.2), M);
-            add('lit', new THREE.PlaneGeometry(3.0, 0.9).translate(-0.6, 2.0, 1.16), WARM.clone().lerp(WHITE, 0.3).multiplyScalar(0.9), M);
-            V.set(-0.6, 2.4, 1.9).applyMatrix4(M);
-            glow('warm', V.x, V.y, V.z, WARM, 1.2);
-            pools.push([V.x, V.z, 5, WARM, 0.35]);
-            shades.push([px, pz, 2.8, true]);
-            for (let i = 0; i < 3; i++) { V.set(-2 + rnd() * 3, 0, 2.6 + rnd() * 2.5).applyMatrix4(M); person(V.x, 0, V.z, 'stand', null, WARM.clone().multiplyScalar(0.16)); }
+            truck(new THREE.Matrix4().makeRotationY(a + Math.PI).setPosition(px, 0, pz), px, pz); // 앞(+Z)이 구역 쪽
             made++;
           }
         } else if (s.zoneId === 'standing') {
@@ -1622,19 +2032,127 @@ export async function buildScene(model, { quality, signage, step }) {
             glow('fix', px, 11.4, pz, st.hue.clone().lerp(WHITE, 0.6), 0.9);
             shades.push([px, pz, 1.5]);
             masts.push([px, pz, 30]);
+            lamps.push([px, pz, 6, st.hue.clone().lerp(WHITE, 0.6), 0.05, 0, 0, 1]); // 무대를 보는 등이라 발밑에는 새는 빛만
           }
         }
       }
-      // 조명 기둥: 빈 터에 40m 안팎으로 — 자리를 ±30% 흩고 몇 개는 빼서 격자로 읽히지 않게. 머리의 불빛은 전체 보기에서만 그린다
+      // 조명 탑(발전기 달린 이동식): 사람이 다니는 곳만 밝힌다 — 밟아 난 길가와 먹거리·굿즈·화장실·입구·쉼터 둘레에, 서로 35m 넘게 띄워.
+      // 탑마다 높이·색이 조금씩 다르고, 등 네 개를 단 판이 길·시설 쪽으로 기울어 웅덩이가 그쪽으로 길게 떨어진다. 머리의 불빛은 전체 보기에서만 그린다
+      const route = []; // 길 위의 점
+      for (const [ax, az, qx, qz, bx, bz] of paths) for (let t = 0; t <= 1; t += 0.04) route.push([(1 - t) ** 2 * ax + 2 * t * (1 - t) * qx + t * t * bx, (1 - t) ** 2 * az + 2 * t * (1 - t) * qz + t * t * bz]);
+      // 넓은 빈 터: 구역·길에서 떨어진 큰 빈 땅마다 실제 행사장에 있는 것 하나 — 푸드트럭 줄(처마 전구 줄), 간이 화장실 줄, 쉼터(긴 탁자·전구 줄).
+      // 놀이공원 안은 행사 시설 대신 공원 그대로의 나무 덩이. 놓은 자리는 rides 에 적어 아래 조명 탑·깃발이 피한다
+      {
+        const [fx0, fz0, fx1, fz1] = bbox(outline), Q = 44;
+        let made = 0;
+        for (let gx = fx0 + Q / 2; gx < fx1; gx += Q) for (let gz = fz0 + Q / 2; gz < fz1; gz += Q) {
+          const px = gx + (rnd() - 0.5) * 14, pz = gz + (rnd() - 0.5) * 14;
+          if (made >= 14 || !free(px, pz, 16) || edgeDist(px, pz, outline) < 14 || route.some(([rx, rz]) => Math.hypot(rx - px, rz - pz) < 12)) continue;
+          // 무리의 긴 쪽은 가장 가까운 길과 나란히
+          let near = null, bd = Infinity;
+          for (const [rx, rz] of route) { const d = Math.hypot(rx - px, rz - pz); if (d < bd) { bd = d; near = [rx, rz]; } }
+          const yaw = near ? Math.atan2(near[0] - px, near[1] - pz) : rnd() * 6.28, M = new THREE.Matrix4().makeRotationY(yaw).setPosition(px, 0, pz); // 앞(+Z)이 길 쪽
+          const kind = surround === 'themepark' ? 3 : Math.floor(hash(px, pz) * 3);
+          made++;
+          rides.push([px, pz, 14]);
+          if (kind === 0) {
+            // 푸드트럭 넷이 길을 보고 한 줄, 그 앞에 처마 전구 줄
+            for (let i = 0; i < 4; i++) { const T = new THREE.Matrix4().makeTranslation((i - 1.5) * 7.2, 0, 0).premultiply(M); truck(T, px, pz); }
+            const P0 = new THREE.Vector3(-14, 0, 3.2).applyMatrix4(M), P1 = new THREE.Vector3(14, 0, 3.2).applyMatrix4(M);
+            string(P0.x, P0.z, P1.x, P1.z, 3.6, 0.35);
+            festoons.push([P0.x, P0.z, P1.x, P1.z]);
+          } else if (kind === 1) {
+            // 간이 화장실 열 칸 한 줄과 줄 선 사람, 끝에 등 하나
+            for (let i = 0; i < 10; i++) {
+              add('solid', box(1.2, 2.3, 1.25).translate((i - 4.5) * 1.35, 1.15, 0), col(i % 5 === 4 ? '#5b6270' : '#2c4a78'), M);
+              add('solid', box(1.3, 0.08, 1.35).translate((i - 4.5) * 1.35, 2.34, 0), col('#8a93a3'), M);
+            }
+            for (let i = 0; i < 12; i++) { V.set(-6 + i * 1.1 + (rnd() - 0.5) * 0.4, 0, 1.6 + (rnd() - 0.5) * 0.6).applyMatrix4(M); person(V.x, 0, V.z, 'stand', null, null, pick1(STAND_CALM)); }
+            V.set(7.6, 0, 0.8).applyMatrix4(M);
+            add('solid', new THREE.CylinderGeometry(0.06, 0.09, 4.2, 5).translate(V.x, 2.1, V.z), C.metal);
+            glow('warm', V.x, 4.2, V.z, ICE.clone().lerp(WHITE, 0.6), 1.1);
+            lamps.push([V.x, V.z, 4.2, ICE.clone().lerp(WHITE, 0.6), 0.08, 0, 0, 1]);
+            pools.push([V.x, V.z, 7, WHITE, 0.3, true]);
+            shades.push([px, pz, 6]);
+          } else if (kind === 2) {
+            // 쉼터: 긴 탁자(의자 둘) 여섯과 그 위를 가로지르는 전구 줄 둘, 앉은 사람
+            for (let i = 0; i < 6; i++) {
+              const u = ((i % 3) - 1) * 6, v = (Math.floor(i / 3) - 0.5) * 5;
+              add('solid', box(2.4, 0.06, 0.8).translate(u, 0.76, v), C.table, M);
+              for (const o of [-0.7, 0.7]) add('solid', box(2.4, 0.05, 0.3).translate(u, 0.45, v + o), C.table, M);
+              for (const o of [-0.7, 0.7]) if (rnd() < 0.7) { V.set(u + (rnd() - 0.5) * 1.8, 0, v + o).applyMatrix4(M); person(V.x, 0, V.z, 'sit', null, WARM.clone().multiplyScalar(0.12)); }
+            }
+            for (const v of [-2.5, 2.5]) {
+              const P0 = new THREE.Vector3(-10, 0, v).applyMatrix4(M), P1 = new THREE.Vector3(10, 0, v).applyMatrix4(M);
+              for (const P of [P0, P1]) add('solid', new THREE.CylinderGeometry(0.05, 0.07, 4, 5).translate(P.x, 2, P.z), C.metal);
+              string(P0.x, P0.z, P1.x, P1.z, 3.9, 0.5);
+              festoons.push([P0.x, P0.z, P1.x, P1.z]);
+            }
+            pools.push([px, pz, 10, WARM, 0.3]);
+          } else {
+            // 공원 안 나무 덩이(놀이공원 길가의 숲)
+            for (let i = 0; i < 9; i++) { const a = rnd() * 6.28, r = rnd() * 12; trees.push(px + Math.sin(a) * r, pz + Math.cos(a) * r, 2.6 + rnd() * 2.4); }
+          }
+        }
+        // 좁은 틈: 큰 시설이 들어가지 않는 길 사이 바닥에 작은 것을 흩는다 — 둘러앉은 무리와 돗자리, 쓰레기통·분리수거대 묶음, 깃발 기둥 셋
+        const SQ = 16;
+        let small = 0;
+        for (let gx = fx0 + SQ / 2; gx < fx1; gx += SQ) for (let gz = fz0 + SQ / 2; gz < fz1; gz += SQ) {
+          const hv = hash(gx, gz), px = gx + (hash(gz, gx) - 0.5) * 8, pz = gz + (hv - 0.5) * 8;
+          if (small >= 40 || surround === 'themepark' || hv > 0.55 || !free(px, pz, 4) || edgeDist(px, pz, outline) < 8 || route.some(([rx, rz]) => Math.hypot(rx - px, rz - pz) < 4)) continue;
+          small++;
+          rides.push([px, pz, 4]);
+          const kind = Math.floor(hash(px, pz) * 3), yaw = hv * 6.28;
+          if (kind === 0) {
+            // 둘러앉은 무리(5~8명)와 그 밑 돗자리 둘 — 돗자리는 채도 낮은 색
+            const n = 5 + Math.floor(hash(pz, px) * 4);
+            for (let i = 0; i < 2; i++) mats.push(px + Math.sin(yaw + i * 2) * 0.8, pz + Math.cos(yaw + i * 2) * 0.8, 1.5, 1.5, yaw + i, 0.16 + 0.05 * i, 0.15, 0.13 - 0.03 * i);
+            for (let i = 0; i < n; i++) { const a = yaw + (i / n) * 6.283; person(px + Math.sin(a) * 1.5, 0, pz + Math.cos(a) * 1.5, 'sit', null, WARM.clone().multiplyScalar(0.05)); }
+          } else if (kind === 1) {
+            // 쓰레기통·분리수거대: 색 통 넷과 뒤 판
+            const M = new THREE.Matrix4().makeRotationY(yaw).setPosition(px, 0, pz);
+            ['#2f4f7a', '#3d6a3f', '#8a7a3a', '#4a4f58'].forEach((c, i) => add('solid', box(0.7, 1.0, 0.7).translate((i - 1.5) * 0.8, 0.5, 0), col(c), M));
+            add('solid', box(3.4, 1.6, 0.06).translate(0, 0.8, -0.45), C.rail, M);
+          } else {
+            // 깃발 기둥 셋: 무대 색 천
+            for (let i = 0; i < 3; i++) {
+              const qx = px + Math.cos(yaw) * (i - 1) * 3, qz = pz - Math.sin(yaw) * (i - 1) * 3;
+              add('solid', new THREE.CylinderGeometry(0.04, 0.06, 6, 5).translate(qx, 3, qz), C.metal);
+              add('solid', box(0.8, 2.6, 0.05).translate(0.45, 4.5, 0).rotateY(yaw).translate(qx, 0, qz), (i % 2 ? main.hue2 : main.hue).clone().lerp(WHITE, 0.25).multiplyScalar(0.45));
+            }
+          }
+        }
+      }
+      const towers = [];
       const [bx0, bz0, bx1, bz1] = bbox(outline);
-      for (let gx = bx0 + 20; gx < bx1; gx += 40) for (let gz = bz0 + 20; gz < bz1; gz += 40) {
-        const px = gx + (rnd() - 0.5) * 24, pz = gz + (rnd() - 0.5) * 24, r = 14 + rnd() * 16;
-        if (rnd() < 0.25 || !free(px, pz, 6) || edgeDist(px, pz, outline) < 18 || masts.some(([qx, qz]) => Math.hypot(qx - px, qz - pz) < 22)) continue;
-        add('solid', new THREE.CylinderGeometry(0.1, 0.14, 9, 5).translate(px, 4.5, pz), C.metal);
-        add('solid', box(1.2, 0.2, 0.5).translate(px, 9.1, pz), C.black);
-        glow('festoon', px, 9, pz, ICE.clone().lerp(WHITE, 0.5), 3);
-        masts.push([px, pz, r]);
-        shades.push([px, pz, 0.8]);
+      // 두 번 돈다: 먼저 길가·시설 둘레, 다음에 그래도 60m 안에 등이 하나도 없는 빈 잔디(넓은 터가 통째로 검지 않게 — 더 띄엄띄엄, 가까운 구역 쪽으로)
+      for (const pass of [0, 1]) for (let gx = bx0 + 15; gx < bx1; gx += 30) for (let gz = bz0 + 15; gz < bz1; gz += 30) {
+        const px = gx + (rnd() - 0.5) * 20, pz = gz + (rnd() - 0.5) * 20;
+        if (!free(px, pz, 6) || edgeDist(px, pz, outline) < 12 || towers.some(([qx, qz]) => Math.hypot(qx - px, qz - pz) < (pass ? 55 : 35))) continue;
+        // 비출 곳: 가장 가까운 길 점, 없으면 가까운 시설
+        let aim = null, best = 20;
+        if (pass) {
+          if (lamps.some(([qx, qz, h]) => h > 4 && Math.hypot(qx - px, qz - pz) < 60)) continue;
+          best = Infinity;
+          for (const { s } of areas) { const d = Math.hypot(s.center[0] - px, s.center[2] - pz); if (d < best) { best = d; aim = [s.center[0], s.center[2]]; } }
+        } else {
+          for (const [rx, rz] of route) { const d = Math.hypot(rx - px, rz - pz); if (d < best) { best = d; aim = [rx, rz]; } }
+          if (!aim) for (const { s, poly } of areas) { const d = edgeDist(px, pz, poly); if (d < (s.viewable ? 12 : 18) && d < best + 10) { best = d; aim = [s.center[0], s.center[2]]; } } // 시설 둘레, 구역 바깥 가장자리
+        }
+        if (!aim) continue;
+        towers.push([px, pz]);
+        const hv = hash(px, pz), h = 7.5 + 2.5 * hv, al = Math.hypot(aim[0] - px, aim[1] - pz) || 1, ax = (aim[0] - px) / al, az = (aim[1] - pz) / al;
+        const M = new THREE.Matrix4().makeRotationY(Math.atan2(ax, az)).setPosition(px, 0, pz); // 앞(+Z)이 비출 쪽
+        add('solid', box(1.3, 1.1, 2.4).translate(0, 0.75, -0.6), col('#3a4048'), M); // 발전기 수레
+        add('solid', new THREE.CylinderGeometry(0.08, 0.12, h, 5).translate(0, h / 2, 0), C.metal, M);
+        add('solid', box(1.5, 0.06, 0.06).translate(0, h - 0.15, 0), C.metal, M);
+        for (const [u, v] of [[-0.5, 0], [0.5, 0], [-0.5, -0.45], [0.5, -0.45]]) add('solid', box(0.42, 0.36, 0.14).rotateX(0.6).translate(u, h + v, 0.08), C.black, M);
+        const c = ICE.clone().lerp(WHITE, 0.55 + 0.35 * hash(pz, px)), k = 0.1 + 0.08 * hv;
+        V.set(0, h - 0.2, 0.2).applyMatrix4(M);
+        glow('festoon', V.x, V.y, V.z, c, 3);
+        lamps.push([px + ax * h * 0.5, pz + az * h * 0.5, h, c, k, ax, az, 1.7]);
+        masts.push([px + ax * h * 0.6, pz + az * h * 0.6, h * 2.4]);
+        shades.push([px, pz, 1.2]);
       }
       // 깃발 기둥: 밟아 난 길을 따라 한 줄로. 깃발 천은 무대 색 둘
       paths.forEach(([ax, az, qx, qz, bx, bz], k) => {
@@ -1667,27 +2185,40 @@ export async function buildScene(model, { quality, signage, step }) {
     ox.beginPath();
     outline.forEach(([px, pz], i) => (i ? ox.lineTo(px, pz) : ox.moveTo(px, pz)));
     ox.closePath();
-    ox.fillStyle = 'rgb(8,17,44)';
+    ox.fillStyle = 'rgb(4,9,26)'; // 등 빛이 닿지 않는 자리와 웅덩이의 차이가 읽히게 옅게
     ox.fill();
     ox.globalCompositeOperation = 'lighter';
-    // 조명 탑·길 가로등마다 넓은 웅덩이 — 가운데는 흰빛에 가까운 하늘색, 가장자리로 갈수록 파랑으로 스민다. 겹쳐서 바닥이 고르지 않게 밝다
-    for (const [px, pz, r] of masts) {
-      const gr = ox.createRadialGradient(px, pz, 0, px, pz, r);
-      gr.addColorStop(0, 'rgba(170,198,235,0.5)');
-      gr.addColorStop(0.12, 'rgba(100,138,215,0.42)');
-      gr.addColorStop(0.45, 'rgba(46,88,180,0.2)');
-      gr.addColorStop(1, 'rgba(46,88,180,0)');
-      ox.fillStyle = gr;
-      ox.fillRect(px - r, pz - r, r * 2, r * 2);
+    // 등마다 바닥에 떨어진 빛: 높이 h 의 등 밑에서 r 만큼 떨어진 바닥이 받는 빛은 (1 + (r/h)²)^-1.5 — 등 바로 밑이 가장 밝고 높이의 세 배쯤에서 스러진다.
+    // 이 그림은 바닥이 받는 빛이고, 바닥 셰이더가 잔디·길의 바탕색을 곱해 그린다(웅덩이 안에서 깎은 줄무늬와 길이 드러난다)
+    // 선형 값으로 더한 뒤 한 번에 옮긴다(캔버스 그라데이션은 sRGB 로 섞이고 더해져 웅덩이 끝이 원판처럼 잘려 보였다). 꼬리는 높이의 네 배에서 0 으로 닫는다
+    {
+      const S = 1024, acc = new Float32Array(S * S * 3), px2m = L / S;
+      for (const [px, pz, h, c, k, ax, az, st] of lamps) {
+        const R = h * 4, ex = R * Math.max(st, 1);
+        const i0 = Math.max(0, Math.floor((px - ex - x0) / px2m)), i1 = Math.min(S - 1, Math.ceil((px + ex - x0) / px2m));
+        const j0 = Math.max(0, Math.floor((pz - ex - z0) / px2m)), j1 = Math.min(S - 1, Math.ceil((pz + ex - z0) / px2m));
+        const dx = ax || 1, dz = az;
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const wx = x0 + (i + 0.5) * px2m - px, wz = z0 + (j + 0.5) * px2m - pz;
+          const qq = ((wx * dx + wz * dz) / st) ** 2 + (wz * dx - wx * dz) ** 2, q = Math.sqrt(qq) / h;
+          if (q >= 4) continue;
+          const e = k * (1 + q * q) ** -1.5 * (1 - (q / 4) ** 2) ** 2, o = (j * S + i) * 3;
+          acc[o] += c.r * e; acc[o + 1] += c.g * e; acc[o + 2] += c.b * e;
+        }
+      }
+      const [pc, pxc] = canvas2d(S, S), pimg = pxc.createImageData(S, S);
+      for (let i = 0, n = S * S; i < n; i++) {
+        for (let q = 0; q < 3; q++) pimg.data[i * 4 + q] = 255 * Math.min(1, acc[i * 3 + q]) ** (1 / 2.2);
+        pimg.data[i * 4 + 3] = 255;
+      }
+      pxc.putImageData(pimg, 0, 0);
+      ox.save();
+      ox.setTransform(1, 0, 0, 1, 0, 0);
+      ox.drawImage(pc, 0, 0);
+      ox.restore();
     }
-    // 고를 수 있는 구역의 바닥: 밝은 파랑 한 가지로 옅게 채운다(무대 빛은 스포트가 그 위에 물들인다)
-    ox.fillStyle = 'rgb(0,62,92)';
-    for (const { s, poly } of areas) {
-      if (!s.viewable) continue;
-      ox.beginPath();
-      poly.forEach(([px, pz], i) => (i ? ox.lineTo(px, pz) : ox.moveTo(px, pz)));
-      ox.fill();
-    }
+    // 바리케이드 띠 등이 바로 아래 바닥에 떨군 빛: 띠를 따라 양옆 몇 m 로 옅게 번진다(구역을 칠한 채움이 아니라 띠 등의 빛)
+    ledFloor(ox);
     // 울타리 쪽으로 스르르 어두워지고 밖은 검다(겹쳐 그은 선이 쌓여 흐려진다)
     ox.globalCompositeOperation = 'source-over';
     ox.beginPath();
@@ -1697,13 +2228,14 @@ export async function buildScene(model, { quality, signage, step }) {
     for (let w = 56; w >= 8; w -= 8) { ox.lineWidth = w; ox.stroke(); }
     ox.globalCompositeOperation = 'lighter';
     // 전구 줄 밑으로 번진 따뜻한 빛 — 전구가 한 픽셀이어도 줄이 빛의 선으로 읽힌다
-    ox.strokeStyle = 'rgb(11,5,0)'; // 옅게 세 겹(파란 바닥에 주황을 세게 더하면 회보라 띠가 된다)
+    ox.strokeStyle = 'rgb(6,3,0)'; // 옅게 세 겹(파란 바닥에 주황을 세게 더하면 회보라 띠가 된다)
     ox.lineCap = 'butt'; // 이음매가 겹쳐 덩어리로 밝아지지 않게
     for (const w of [10, 6, 3]) {
       ox.lineWidth = w;
       for (const [ax, az, bx, bz] of festoons) { ox.beginPath(); ox.moveTo(ax, az); ox.lineTo(bx, bz); ox.stroke(); }
     }
-    for (const [px, pz, r0, c, a] of pools) {
+    for (const [px, pz, r0, c, a, isLamp] of pools) {
+      if (isLamp) continue; // 등은 위에서 그렸다
       const r = Math.min(r0, 6), cw = c.clone().lerp(WHITE, 0.3).multiplyScalar(0.3), gr = ox.createRadialGradient(px, pz, 0, px, pz, r);
       gr.addColorStop(0, css(cw, Math.min(1, a * 2.2)));
       gr.addColorStop(0.3, css(cw, Math.min(1, a * 2.2) * 0.4));
@@ -1750,6 +2282,8 @@ export async function buildScene(model, { quality, signage, step }) {
       new THREE.PlaneGeometry(L, L).rotateX(-Math.PI / 2).translate(x0 + L / 2, 0, z0 + L / 2),
       groundMat(albedo, texture(lc), grass ? 10 : 6, new THREE.Color(0.26, 0.32, 0.5), grass ? 0 : 1.6, new THREE.CanvasTexture(mc), texture(oc)),
     );
+    const a0 = col(grass ? '#2a5230' : '#3a4150'); // 바탕 그림의 맨바닥 색(위에서 칠한 첫 색)
+    ground.material.uniforms.lum0.value = 0.3 * a0.r + 0.5 * a0.g + 0.2 * a0.b;
     ground.renderOrder = -1; // 반투명 가장자리가 불빛·빛줄기보다 먼저 그려지게
     ground.receiveShadow = true;
     ground.onBeforeRender = (renderer, scene, cam) => {
@@ -1809,7 +2343,7 @@ export async function buildScene(model, { quality, signage, step }) {
   const textTex = texture(tcv);
   // LED 화면: 움직이는 바탕(무늬 0 가운데 — 퍼지는 빛살과 고리, 1 기둥 — 오르내리는 막대, 2 옆 — 흐르는 빗금, 3 간판) 위에 글자, LED 알갱이
   mats3.screen = shaderMat({
-    uniforms: { map: { value: textTex }, time },
+    uniforms: { map: { value: textTex }, time, calm: { value: reducedMotion ? 1 : 0 } }, // calm: 움직임 줄이기 — 영상은 느리게 흐르고 박자에 번쩍이지 않는다
     vertex: `
       attribute vec4 aux; attribute vec3 color; attribute vec3 tint2;
       varying vec2 vUv; varying vec4 vAux; varying vec3 vA; varying vec3 vB;
@@ -1820,7 +2354,7 @@ export async function buildScene(model, { quality, signage, step }) {
         #include <fog_vertex>
       }`,
     fragment: `
-      uniform sampler2D map; uniform float time;
+      uniform sampler2D map; uniform float time, calm;
       varying vec2 vUv; varying vec4 vAux; varying vec3 vA; varying vec3 vB;
       void main() {
         vec2 p = vAux.xy; float style = vAux.z, asp = vAux.w;
@@ -1840,13 +2374,34 @@ export async function buildScene(model, { quality, signage, step }) {
         } else if (style < 2.5) {
           float s = fract((p.x * asp + p.y) * 2.5 - time * 0.1);
           bg = vA * 0.07 + vB * 0.32 * smoothstep(0.42, 0.5, s) * smoothstep(1.0, 0.92, s) * (0.4 + 0.6 * p.y);
-        } else {
+        } else if (style < 3.5) {
           bg = vA * 0.05;
+        } else {
+          // EDM 벽(p 는 벽 전체 안의 자리): 128bpm 박자에 맞춰 16박마다 그림이 바뀐다 — 퍼지는 고리와 빛살 · 밀려 나오는 네모 터널 · 밀려 오르는 갈매기 무늬. 킥마다 밝아진다
+          float beat = time * 2.1333 * (1.0 - 0.92 * calm), scene = mod(floor(beat / 16.0), 3.0);
+          vec2 q = vec2((p.x - 0.5) * asp, p.y - 0.22);
+          float r = length(q);
+          if (scene < 0.5) {
+            float rings = pow(sin(r * 7.0 - beat * 3.1416) * 0.5 + 0.5, 5.0);
+            float rays = pow(abs(sin(atan(q.y, abs(q.x)) * 7.0 + time * 0.4)), 10.0);
+            bg = mix(vA, vB, smoothstep(0.2, 1.3, r)) * rings + vB * rays * 0.5 * exp(-r * 0.8);
+          } else if (scene < 1.5) {
+            // 터널: 가운데서 밀려 나오는 겹겹의 네모 틀이 벽 전체를 가로지른다. 여덟 갈래로 색이 갈려 돈다
+            float d = max(abs(q.x) * 0.55, abs(q.y - 0.12));
+            float frame = pow(abs(sin(log(d + 0.03) * 5.0 - beat * 1.5708)), 6.0);
+            bg = mix(vA, vB, step(0.5, fract(atan(q.y - 0.12, q.x) * 1.2732 + beat * 0.125))) * frame * smoothstep(0.0, 0.2, d) + vB * 0.3 * exp(-d * 6.0);
+          } else {
+            float ch = fract(abs(q.x) * 1.6 + q.y * 1.6 - beat * 0.5);
+            bg = mix(vB, vA, step(0.5, fract(beat * 0.25 + r))) * smoothstep(0.55, 0.6, ch) * smoothstep(1.0, 0.9, ch);
+          }
+          bg = (bg * 0.75 + vA * 0.05) * mix(0.7 + 0.6 * pow(1.0 - fract(beat), 3.0), 1.0, calm);
         }
         vec4 t = texture2D(map, vUv);
-        vec3 c = bg * (1.0 - 0.8 * t.r) + vec3(1.15) * t.r + (vB * 0.9 + 0.25) * t.g * 1.3;
+        if (style > 3.5 && calm < 0.5) t *= smoothstep(123.0, 124.0, mod(time * 2.1333, 128.0)); // EDM 벽: 글자는 1분(128박)에 한 번, 터지기 전 넉 박만 뜬다
+        float tk = style > 1.5 && style < 2.5 ? 0.5 : 1.0; // 바깥 옆 화면의 글자는 가운데 제목보다 어둡게 — 번짐(블룸)에 걸리지 않는 밝기까지만
+        vec3 c = bg * (1.0 - 0.8 * t.r) + (vec3(1.15) * t.r + (vB * 0.9 + 0.25) * t.g * 1.3) * tk;
         // LED 알갱이(가까이서만 — 멀면 고르게)
-        vec2 led = p * vec2(asp, 1.0) * 46.0;
+        vec2 led = p * vec2(asp, 1.0) * (style > 3.5 ? 110.0 : 46.0);
         float fw = fwidth(led.y);
         vec2 cell = abs(fract(led) - 0.5);
         float dots = smoothstep(0.5, 0.3, max(cell.x, cell.y));
@@ -1887,16 +2442,21 @@ export async function buildScene(model, { quality, signage, step }) {
   cg.setAttribute('iSpot', new THREE.InstancedBufferAttribute(cs, 3));
   cg.instanceCount = NP;
   const crowdMat = shaderMat({
-    uniforms: { map: { value: crowdAtlas() }, time, amb: { value: new THREE.Color(0.0035, 0.0055, 0.011) }, eyeY: { value: 1.65 }, nearHi, seatP: { value: [new THREE.Vector3(1e6), new THREE.Vector3(1e6)] }, seatL: { value: [new THREE.Vector3(1e6), new THREE.Vector3(1e6)] }, back: { value: 1 } }, // 처음에는 먼 곳의 길이 0 인 시선(아무도 가리지 않는다)
+    uniforms: { map: { value: crowdAtlas() }, time, amb: { value: new THREE.Color(0.0035, 0.0055, 0.011) }, eyeY: { value: 1.65 }, nearHi, seatP: { value: [new THREE.Vector3(1e6), new THREE.Vector3(1e6)] }, seatL: { value: [new THREE.Vector3(1e6), new THREE.Vector3(1e6)] }, back: { value: 1 }, kick: { value: 1 }, hands: { value: 0 }, fxP: { value: fxP }, fxC: { value: fxC } }, // 처음에는 먼 곳의 길이 0 인 시선(아무도 가리지 않는다)
     vertex: `
       attribute vec3 iPos; attribute vec4 iInfo; attribute vec3 iLight; attribute vec3 iFace; attribute vec3 iSpot;
-      uniform float time, eyeY, back; uniform vec3 seatP[2], seatL[2];
-      varying vec2 vUv; varying vec3 vLight; varying vec3 vK; varying float vRim; varying float vNear; varying vec2 vOv; varying vec3 vSpot;
+      uniform float time, eyeY, back, kick, hands; uniform vec3 seatP[2], seatL[2], fxC; uniform vec4 fxP;
+      varying vec2 vUv; varying vec3 vLight; varying vec3 vK; varying float vRim; varying float vNear; varying vec2 vOv; varying vec3 vSpot; varying float vY; varying vec3 vFx;
       void main() {
+        float size = abs(iInfo.x), fill = step(iInfo.x, 0.0); // 크기가 음수면 눈높이 자리 둘레를 채우는 사람(전체 보기로 오르면 사라진다)
+        vY = position.y;
         // 전체 보기(카메라가 높이 떴을 때)에만: x 실제 조명 값으로 바꾸는 정도, y 휴대폰 불빛으로 반짝이는 사람(무대 앞 관객 쉰에 하나)
         vOv.x = ${OVER};
         vOv.y = vOv.x * step(0.0, iInfo.w) * step(0.98, fract(iInfo.z * 5.37)) * (0.6 + 0.4 * sin(time * 2.1 + iInfo.z * 9.0));
-        vSpot = iSpot;
+        // 박자에 맞춰 숨 쉬는 무대 빛(kick) + 순간 효과의 빛: 무대 빛과 같은 길로 받는다(가장자리 역광, 무대 쪽·위에서 볼 때 몸)
+        vec3 fd = fxP.xyz - iPos;
+        vec3 fx = fxC * min(4.0, fxP.w * fxP.w / (dot(fd, fd) + 0.02 * fxP.w * fxP.w)) * 0.06;
+        vSpot = iSpot * kick + fx * 20.0;
         vec3 toCam = cameraPosition - iPos;
         float dist = length(toCam);
         vec2 d = normalize(toCam.xz + 1e-5);
@@ -1909,6 +2469,8 @@ export async function buildScene(model, { quality, signage, step }) {
         float lean = (fract(iInfo.z * 3.7) - 0.5) * 0.14 * position.y * 2.3;
         vNear = smoothstep(3.0, 14.0, dist);
         float cellIdx = floor(iInfo.y + 0.5);
+        // 터질 때 손 드는 사람이 는다: 가만히 선 그림(0·1·2·6)을 든 팔 그림(3·4·7)으로 바꾼다
+        if ((cellIdx < 2.5 || cellIdx == 6.0) && fract(iInfo.z * 7.13) < hands) cellIdx = cellIdx == 6.0 ? 7.0 : 3.0 + step(0.5, fract(iInfo.z * 2.9));
         // 눈높이 시야: 눈 바로 둘레와, 무대 화면을 보는 시선을 머리로 가리는 앞사람은 세우지 않는다(앞사람이 무대를 다 막지 않게).
         // 자리는 둘 — 지금 자리와 바로 앞 자리(떠나는 순간 둘레 사람이 불쑥 서지 않게). 카메라가 머리 위로 오르면(전체 보기 모습으로 바뀌는 그 높이) 다시 선다.
         // 앞 자리는 떠나는 동안만 가린다 — 새 자리에 닿을 때까지 back 이 1 로 올라 다시 세운다
@@ -1917,16 +2479,16 @@ export async function buildScene(model, { quality, signage, step }) {
           vec2 dp = iPos.xz - seatP[k].xz, lv = seatL[k].xz - seatP[k].xz;
           float dl = max(length(lv), 1e-3), dd = length(dp), ey = seatP[k].y;
           float along = dot(dp, lv) / dl, lat = abs(dp.x * lv.y - dp.y * lv.x) / dl;
-          float headTop = iPos.y + (cellIdx >= 8.0 && cellIdx != 15.0 ? 1.3 : 2.05) * iInfo.x;
+          float headTop = iPos.y + (cellIdx >= 8.0 && cellIdx != 15.0 ? 1.3 : 2.05) * size;
           float sight = ey + (seatL[k].y - ey) * along / dl - 0.6; // 화면 아래쪽을 보는 시선의 높이
-          if (dd < 3.6 || (dd < 9.0 && iPos.y + 1.74 * iInfo.x > ey + 0.03) || (along > 0.0 && along < dl && lat < 0.6 + along * 0.06 && headTop > sight)) sz = min(sz, k == 0 ? vOv.x : max(vOv.x, back));
+          if (dd < 3.6 || (dd < 9.0 && iPos.y + 1.74 * size > ey + 0.03) || (along > 0.0 && along < dl && lat < 0.6 + along * 0.06 && headTop > sight)) sz = min(sz, k == 0 ? vOv.x : max(vOv.x, back));
         }
-        sz *= iInfo.x;
+        sz *= size * (1.0 - fill * vOv.x);
         vec3 wp = iPos + right * (position.x * 1.15 * sz + sway + lean) + up * (position.y * 2.3 * sz) + vec3(0.0, bob, 0.0);
         vec2 cell = vec2(mod(cellIdx, ${COLS}.0), floor(cellIdx / ${COLS}.0));
         float flip = step(3.1416, iInfo.z);
         vUv = vec2((cell.x + mix(position.x + 0.5, 0.5 - position.x, flip)) / ${COLS}.0, 1.0 - (cell.y + 1.0 - position.y) / ${ROWS}.0);
-        vLight = iLight;
+        vLight = iLight * kick; vFx = fx * 4.0;
         // 위에서 볼 때 몸 전체가 무대 빛을 받는 몫은 그 자리 눈높이(eyeY)까지만 센다 — 카메라 높이 그대로 세면 날아오르는 첫 1m 에서 관객이 하얗게 탄다
         vK = vec3(clamp(dot(d, iFace.xy) * 0.5 + 0.5, 0.0, 1.0), clamp((min(cameraPosition.y, eyeY) - iPos.y - 1.7) / dist, 0.0, 1.0), iFace.z);
         vRim = clamp(dist / 250.0, 0.0, 1.0); // 멀수록 1 — 멀리서는 가장자리 빛이 잔 반짝임(잡음)이 되므로 줄이고, 윤곽을 살찌워 무리로 읽히게 한다
@@ -1936,7 +2498,7 @@ export async function buildScene(model, { quality, signage, step }) {
       }`,
     fragment: `
       uniform sampler2D map; uniform vec3 amb; uniform float nearHi;
-      varying vec2 vUv; varying vec3 vLight; varying vec3 vK; varying float vRim; varying float vNear; varying vec2 vOv; varying vec3 vSpot;
+      varying vec2 vUv; varying vec3 vLight; varying vec3 vK; varying float vRim; varying float vNear; varying vec2 vOv; varying vec3 vSpot; varying float vY; varying vec3 vFx;
       void main() {
         vec4 t = texture2D(map, vUv, -0.3);
         if (t.a < 0.2) discard;
@@ -1945,8 +2507,12 @@ export async function buildScene(model, { quality, signage, step }) {
         float lm = max(vLight.r, max(vLight.g, vLight.b));
         vec3 hue = vLight / max(lm, 1e-3);
         hue = max(mix(vec3(dot(hue, vec3(0.333))), hue, 1.6), 0.0); // 가장자리는 흰빛으로 타지 않고 무대 색으로 빛난다
-        c += hue * min(lm, 1.0) * t.r * mix(1.5, 0.4, vRim) * mix(0.12, 1.0, vNear);
-        c += vLight * t.g * (0.006 + 0.7 * vK.x * vK.x * vK.x + 1.5 * vK.y);
+        c += hue * min(lm, 1.0) * t.r * mix(1.5, 0.4, vRim) * mix(0.12, 1.0, vNear) * mix(0.3, 1.0, smoothstep(0.35, 0.8, vY)); // 빛은 앞 위에서 — 테두리는 머리 · 어깨 윗선에, 다리는 옅게
+        // 무대 빛은 앞 위에서 온다 — 머리·어깨가 밝고 다리로 갈수록 어둡다(몸이 한 가지 밝기의 판으로 보이지 않게). 위에서 볼 때 받는 몫은 머리·어깨에만
+        float top = smoothstep(0.3, 0.85, vY);
+        c += vLight * t.g * (0.006 + 0.7 * vK.x * vK.x * vK.x * (0.3 + 0.7 * top) + 1.5 * vK.y * top);
+        // 순간 효과(불기둥 등)의 빛: 머리 · 어깨 윗선 테두리, 몸은 무대 쪽에서 볼 때만 — 카메라 쪽 등은 밝히지 않는다
+        c += vFx * (t.r * 1.2 * smoothstep(0.55, 0.9, vY) * mix(0.12, 1.0, vNear) + t.g * 0.7 * vK.x * vK.x * vK.x * top);
         // 전체 보기: 구운 빛 대신 실제 조명 값 — 스포트(자리마다 미리 매긴 값) + 달빛·하늘빛. 바닥이 어두운 곳은 관객도 어둡다. 가장자리 빛도 스포트가 닿는 곳에서만
         float ls = max(vSpot.r, max(vSpot.g, vSpot.b));
         vec3 oc = (vSpot * 0.03 + vec3(0.02, 0.045, 0.1)) * (0.25 + t.g) * (0.5 + vK.z) + vSpot / max(ls, 1e-3) * min(ls * 0.25, 1.0) * t.r * 0.4;
@@ -1958,6 +2524,35 @@ export async function buildScene(model, { quality, signage, step }) {
     alphaToCoverage: true,
   });
   const crowdMesh = new THREE.Mesh(cg, crowdMat);
+  // 눈높이 자리 둘레 13m: 스탠딩 구역은 뒤로 갈수록 성겨 발밑 땅이 드러난다 — 선 자리 둘레만 어깨가 닿게 더 세운다(view 가 채운다).
+  // 자리 둘(지금·바로 앞)을 번갈아 써서, 떠나는 순간 둘레가 한꺼번에 비지 않게 한다. 가리는 규칙은 다른 관객과 같다
+  const NF = low ? 120 : 320, fdata = new THREE.InstancedInterleavedBuffer(new Float32Array(NF * 2 * 13), 13), fg = new THREE.InstancedBufferGeometry();
+  fg.setAttribute('position', cg.attributes.position);
+  fg.setIndex(cg.index);
+  for (const [name, n, o] of [['iPos', 3, 0], ['iInfo', 4, 3], ['iLight', 3, 7], ['iFace', 3, 10]]) fg.setAttribute(name, new THREE.InterleavedBufferAttribute(fdata, n, o));
+  fg.setAttribute('iSpot', new THREE.InstancedBufferAttribute(new Float32Array(NF * 2 * 3), 3));
+  fg.instanceCount = NF * 2; // 비운 칸은 크기 0 — 그려지지 않는다
+  let fslot = 0;
+  const fillNear = (pt, poly, st) => {
+    const a = fdata.array, o0 = (fslot ^= 1) * NF * 13, list = [];
+    for (let gx = -13; gx <= 13; gx += 0.66) for (let gz = -13; gz <= 13; gz += 0.66) {
+      const h = hash(pt[0] + gx * 3.1, pt[1] + gz * 2.7), x = pt[0] + gx + (h - 0.5) * 0.5, z = pt[1] + gz + (hash(x, gz) - 0.5) * 0.5, r = Math.hypot(x - pt[0], z - pt[1]);
+      const fx = st.look[0] - x, fz = st.look[2] - z, fl = Math.hypot(fx, fz) || 1, e = Math.exp(-fl / (st.width * 0.9));
+      // 무대 앞은 이미 빽빽하다 — 뒤로 갈수록, 선 자리에 가까울수록 더 채운다
+      if (r < 3.8 || r > 13 || hash(z, x) > Math.max((1 - e) * (1 - r / 16) * 0.7, r < 8 ? 0.5 : 0) || !inPoly(x, z, poly) || blocked(x, z)) continue;
+      const l = stageLight(x, z), k = hash(x * 1.7, z * 1.3);
+      list.push([r, x, 0, z, -(0.84 + 0.12 * k), (k < 0.1 + e * 0.5 ? STAND_UP : STAND_CALM)[Math.floor(h * 6)], k * 6.283, 0.25 + e, l[0], l[1], l[2], fx / fl, fz / fl, 0.5 + h * 1.1]);
+    }
+    // 가까운 사람부터 그린다(뒤 사람은 깊이 검사에서 걸러진다 — 화면을 크게 덮는 판이라 겹쳐 칠하는 값이 크다). 넘치면 먼 쪽을 버린다
+    list.sort((p, q) => p[0] - q[0]);
+    a.fill(0, o0, o0 + NF * 13);
+    list.slice(0, NF).forEach((v, i) => a.set(v.slice(1), o0 + i * 13));
+    fdata.needsUpdate = true;
+  };
+  const fillMesh = new THREE.Mesh(fg, crowdMat);
+  fillMesh.frustumCulled = false;
+  fillMesh.userData.noAO = true;
+  group.add(fillMesh);
   crowdMesh.frustumCulled = false;
   // 앞 자리 둘레 사람: 카메라가 머리 위로 오르면 바로(이미 다 서 있는 높이), 낮게 옮겨 가면 길의 뒤쪽 절반에서 서서히 다시 세운다.
   // 관객을 그리기 직전에 정한다 — 바로 옮겨지는 이동(움직임 줄이기)의 도착 첫 프레임부터 맞게
@@ -1985,29 +2580,76 @@ export async function buildScene(model, { quality, signage, step }) {
     group.add(im);
   }
   if (trees.length) {
-    const n = trees.length / 3;
-    // 둥근 덩이 셋이 겹친 수관. 눈높이에서는 빛을 받지 않는 어두운 윤곽(칠한 색 — 윗면에만 옅은 하늘빛, 무대 가까이는 무대 색이 살짝),
-    // 전체 보기에서는 달빛을 받아 달 쪽 위가 밝고 반대쪽이 어둡다(무대 스포트가 닿으면 그 색도 받는다). 그림자를 드리운다
-    const blob = mergeGeometries([[1, 0, 1.15, 0], [0.8, 0.7, 0.95, 0.3], [0.74, -0.5, 1.0, -0.62]].slice(0, low ? 2 : 3)
-      .map(([r, bx, by, bz], i) => paint(new THREE.IcosahedronGeometry(r, 1).translate(bx, by, bz), (x, y) => cc3.setScalar([1, 0.62, 0.8][i] * (0.06 + 0.94 * clamp(y / 2.1, 0, 1) ** 2.4)).clone())));
-    // 꼭짓점을 자리마다 조금씩 밀어(같은 자리는 같은 값 — 면이 벌어지지 않는다) 공 윤곽을 깬다. 세게 밀면 뾰족한 돌처럼 보인다
-    for (let i = 0, p = blob.attributes.position; i < p.count; i++) {
+    // 수관 모양 셋: 활엽수(둥근 덩이 셋) · 침엽수(겹친 뿔) · 키 큰 기둥형(메타세쿼이아·미루나무). 둘레마다 섞는 비율이 다르다.
+    // 눈높이에서는 빛을 받지 않는 어두운 윤곽(칠한 색 — 위쪽만 옅게 밝다, 무대 가까이는 무대 색이 살짝),
+    // 전체 보기에서는 달빛을 받아 달 쪽 위가 밝고, 위를 보는 면은 하늘빛을, 무대를 보는 면은 그 무대 색을 받는다(거리 제곱으로 준다). 그림자를 드리운다
+    const ramp = (top) => (x, y) => cc3.setScalar(0.06 + 0.94 * clamp(y / top, 0, 1) ** 2.4).clone();
+    // 덩이마다 법선을 덩이 가운데에서 밖으로 향하게 다시 쓴다(공 모양 음영) — 면마다 따로 밝으면 숲이 각진 돌무더기로 읽혔다. 빛 쪽이 밝고 반대쪽이 둥글게 어둡다
+    const round = (g) => {
+      g.computeBoundingBox();
+      const c = g.boundingBox.getCenter(new THREE.Vector3()), p = g.attributes.position, n = g.attributes.normal;
+      for (let i = 0; i < p.count; i++) { V.set(p.getX(i) - c.x, (p.getY(i) - c.y) * 0.8, p.getZ(i) - c.z).normalize(); n.setXYZ(i, V.x, V.y, V.z); }
+      return g;
+    };
+    const lobe = (parts, top) => mergeGeometries(parts.map(([g, k]) => round(paint(g, (x, y, z) => ramp(top)(x, y, z).multiplyScalar(k)))));
+    const shapes = [
+      lobe([[1, 0, 1.15, 0, 1], [0.8, 0.7, 0.95, 0.3, 0.62], [0.74, -0.5, 1.0, -0.62, 0.8]].slice(0, low ? 2 : 3).map(([r, bx, by, bz, k]) => [new THREE.IcosahedronGeometry(r, 1).translate(bx, by, bz), k]), 2.1),
+      lobe([[new THREE.ConeGeometry(1.24, 1.9, 7).translate(0, 1.25, 0), 0.75], [new THREE.ConeGeometry(0.91, 1.6, 7).translate(0, 2.2, 0), 1], ...(low ? [] : [[new THREE.ConeGeometry(0.55, 1.1, 6).translate(0, 3.0, 0), 1]])], 3.4),
+      lobe([[new THREE.IcosahedronGeometry(1, 1).scale(0.55, 1.5, 0.55).translate(0, 1.9, 0), 1], ...(low ? [] : [[new THREE.IcosahedronGeometry(0.7, 1).scale(0.5, 1.1, 0.5).translate(0.15, 3.3, -0.1), 1]])], 3.9),
+    ];
+    // 꼭짓점을 자리마다 조금씩 밀어(같은 자리는 같은 값 — 면이 벌어지지 않는다) 매끈한 윤곽을 깬다. 세게 밀면 뾰족한 돌처럼 보인다
+    for (const geo of shapes) for (let i = 0, p = geo.attributes.position; i < p.count; i++) {
       const k = 1 + 0.09 * Math.sin(p.getX(i) * 7.1 + p.getY(i) * 5.3 + p.getZ(i) * 3.7);
       p.setXYZ(i, p.getX(i) * k, p.getY(i) * (2 - k), p.getZ(i) * k);
     }
-    // 전체 보기의 바탕색은 짙은 청록 — 칠한 색의 밝기(높이 × 덩이 × 나무마다)를 그대로 써서 밑은 거의 검고 위만 달빛을 받는다. 색조는 나무마다 청록~풀빛(붉은 채널 비율에 실어 둔 값).
-    // 면마다 꺾인 평면 음영이라 매끈한 공이 아니라 잎 덩어리로 읽힌다
-    const im = new THREE.InstancedMesh(blob, dual(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, flatShading: true }),
-      'mix(vec3(0.005, 0.034, 0.05), vec3(0.012, 0.046, 0.03), clamp((vColor.r / max(vColor.b, 1e-4) - 0.13) / 0.18, 0.0, 1.0)) * (0.2 + 2.0 * min(vColor.b / 0.032, 1.4))', 'vec3(0.0, 0.001, 0.0045)'), n); // 그늘도 검정이 아니라 검푸르게
-    im.castShadow = im.receiveShadow = true;
-    for (let i = 0; i < n; i++) {
-      const sc = trees[i * 3 + 2], l = stageLight(trees[i * 3], trees[i * 3 + 1]), v = 0.7 + rnd() * 0.6;
-      const h = (Math.sin(i * 12.9898) * 43758.5453) % 1, tone = Math.abs(h), tall = 0.8 + 0.5 * Math.abs((h * 7.31) % 1); // 나무마다 색조·키(본 흐름의 난수는 쓰지 않는다)
-      im.setMatrixAt(i, m4.compose(V.set(trees[i * 3], 0, trees[i * 3 + 1]), q4.setFromAxisAngle(UP, rnd() * 6.28), s3.set(sc * (0.8 + rnd() * 0.5), sc * (0.75 + rnd() * 0.5) * tall, sc * (0.8 + rnd() * 0.5))));
-      const tint = Math.min(0.1, 0.6 * Math.max(...l) ** 2); // 무대 빛은 가까운 나무에만 묻는다(멀리까지 묻으면 숲이 갈색으로 뜬다)
-      im.setColorAt(i, cc3.setRGB(0.007 * v * (0.6 + 0.8 * tone) + l[0] * tint, 0.015 * v + l[1] * tint, 0.032 * v + l[2] * tint));
+    // [활엽수, 침엽수, 기둥형] 비율. 기둥형은 15% 안팎, 18m 칸 단위로 무리 지어 선다(고르게 섞으면 둘레를 따라 같은 간격의 울타리 창처럼 보였다)
+    const mix3 = { park: [0.6, 0.3, 0.1], city: [0.75, 0.1, 0.15], river: [0.85, 0, 0.15], themepark: [0.5, 0.5, 0], resort: [0.6, 0.25, 0.15] }[surround] ?? [0.75, 0.1, 0.15];
+    // 무대 빛(나무만 받는 몫): 무대 앞 가운데 위의 점에서 오는 빛, 무대 폭으로 세기를 정한다
+    const MS = 6, stP = [], stC = [];
+    for (let i = 0; i < MS; i++) {
+      const st = stages[i];
+      stP.push(st ? new THREE.Vector3(st.at(0, 4)[0], st.height * 0.6, st.at(0, 4)[1]) : new THREE.Vector3(0, -1e5, 0));
+      stC.push(st ? st.hue.clone().lerp(st.hue2, 0.35).lerp(WHITE, 0.2).multiplyScalar(st.power * st.width * st.width * 5) : new THREE.Color(0, 0, 0));
     }
-    group.add(im);
+    const treeMat = dual(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }),
+      'mix(vec3(0.008, 0.026, 0.034), vec3(0.014, 0.034, 0.026), clamp((vColor.r / max(vColor.b, 1e-4) - 0.13) / 0.18, 0.0, 1.0)) * (0.2 + 2.0 * min(vColor.b / 0.032, 1.4)) * 0.75',
+      'vec3(0.0, 0.001, 0.0045) + treeLight(diffuseColor.rgb, normal)'); // 그늘도 검정이 아니라 검푸르게
+    const dualCompile = treeMat.onBeforeCompile;
+    treeMat.customProgramCacheKey = () => 'tree';
+    treeMat.onBeforeCompile = (sh) => {
+      dualCompile(sh);
+      Object.assign(sh.uniforms, { stP: { value: stP }, stC: { value: stC } });
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTW;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 tw = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\ntw = instanceMatrix * tw;\n#endif\nvTW = (modelMatrix * tw).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vTW; uniform vec3 stP[${MS}]; uniform vec3 stC[${MS}];
+        vec3 treeLight(vec3 alb, vec3 nv) {
+          vec3 n = transformNormalByInverseViewMatrix(nv, viewMatrix), e = vec3(0.0);
+          // 거리 감쇠는 완만하게(1/(d+25)) 하되 60m 안의 나무만 — 멀리까지 묻으면 숲 전체가 무대 색 거품으로 뜬다
+          for (int i = 0; i < ${MS}; i++) { vec3 d = stP[i] - vTW; float r = length(d); e += stC[i] * max(dot(n, d / r), 0.0) * 0.08 * (1.0 - smoothstep(40.0, 65.0, r)) / (r + 25.0); }
+          return alb * (e + vec3(0.08, 0.11, 0.18) * pow(max(n.y, 0.0), 2.0)); // 무대 쪽 면은 무대 색, 위를 보는 면은 옅은 하늘빛(세면 윗면이 청록 거품으로 뜬다)
+        }`);
+    };
+    const lists = [[], [], []];
+    for (let i = 0; i < trees.length; i += 3) {
+      const hv = hash(trees[i + 1], trees[i]) * (1 - mix3[2]), cell = hash(Math.floor(trees[i] / 18), Math.floor(trees[i + 1] / 18));
+      lists[cell < mix3[2] ? 2 : hv < mix3[0] ? 0 : 1].push(i);
+    }
+    lists.forEach((list, kind) => {
+      if (!list.length) { shapes[kind].dispose(); return; }
+      const im = new THREE.InstancedMesh(shapes[kind], treeMat, list.length);
+      im.castShadow = im.receiveShadow = true;
+      list.forEach((i, j) => {
+        const sc = trees[i + 2], l = stageLight(trees[i], trees[i + 1]), v = 0.55 + rnd() * 0.9;
+        const h = (Math.sin(j * 12.9898 + kind) * 43758.5453) % 1, tone = Math.abs(h), tall = 0.75 + 0.5 * Math.abs((h * 7.31) % 1); // 나무마다 색조·키 ±25%(본 흐름의 난수는 쓰지 않는다)
+        const wide = (kind ? 0.75 : 1) * (0.6 + 0.65 * Math.abs((h * 3.17) % 1)); // 침엽수·기둥형은 좁고 높다. 품 ±35% — 같은 크기 덩이가 늘어서면 뽁뽁이처럼 보이고, 작은 것 사이로 어두운 바닥이 보인다
+        im.setMatrixAt(j, m4.compose(V.set(trees[i], hillAt(trees[i], trees[i + 1]), trees[i + 1]), q4.setFromAxisAngle(UP, rnd() * 6.28), s3.set(sc * wide * (0.8 + rnd() * 0.5), sc * (0.75 + rnd() * 0.5) * tall, sc * wide * (0.8 + rnd() * 0.5))));
+        const tint = Math.min(0.1, 0.6 * Math.max(...l) ** 2); // 무대 빛은 가까운 나무에만 묻는다(멀리까지 묻으면 숲이 갈색으로 뜬다)
+        const hue = kind === 1 ? 0.45 : kind === 2 ? 1.25 : 0.6 + 0.8 * tone; // 침엽수는 검푸르게, 기둥형은 풀빛 쪽
+        im.setColorAt(j, cc3.setRGB(0.007 * v * hue + l[0] * tint, 0.015 * v + l[1] * tint, 0.032 * v + l[2] * tint));
+      });
+      group.add(im);
+    });
   }
 
   // ---- 불빛 점: 크기는 m, 멀어도 minPx 는 남긴다(그만큼 어둡게). near 보다 가까우면 사라진다. lift 는 전체 보기(카메라가 높이 떴을 때)에만 더하는 밝기 ----
@@ -2049,64 +2691,16 @@ export async function buildScene(model, { quality, signage, step }) {
   };
   points('fix', 1.0, 2.2, 0.7);
   points('warm', 0.6, 1.8, 0.9, 0.12, 12);
-  points('haze', 22, 8, 0.14);
+  const hazeM = points('haze', 22, 8, 0.14);
+  const flareM = points('flare', 18, 8, 0);
   points('wash', 44, 8, 0.4, 0, 130, -0.6); // 전체 보기에서는 관객 위에 색 얼룩으로 뜨지 않게 줄인다(빛은 스포트가 낸다)
+  const bandM = points('band', 0.2, 1.5, 0.9, 0, 3, -0.6);
   points('phone', 0.16, 1.4, 0.8, 0.6, 4, -0.7); // 전체 보기에서는 흰 잡음이 되지 않게 줄인다
   points('festoon', 0.5, 1.6, 0.001, 0.1, 0, 320); // ponytail: 전체 보기에서만 보이게 — 바탕 밝기를 0 에 가깝게 두고 lift 로만 켠다
   points('city', 1.8, 2.0, 0.75, 0.25, 0, 0.9); // 전체 보기에서는 도시 불빛이 또렷하게(한두 픽셀짜리 점은 가장자리가 깎여 어둡다)
 
-  // ---- 빛줄기: 광원 쪽이 밝고 끝으로 사라진다. 옆에서 본 가장자리는 옅게(면이 시선과 나란할수록 흐리게) ----
-  const beamMat = new THREE.ShaderMaterial({
-    vertexShader: `
-      varying float vV; varying float vEdge; varying vec3 vCol;
-      void main() {
-        vV = uv.y;
-        vCol = instanceColor;
-        vec3 sc = vec3(dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz), dot(instanceMatrix[1].xyz, instanceMatrix[1].xyz), dot(instanceMatrix[2].xyz, instanceMatrix[2].xyz));
-        vec3 n = normalize(mat3(modelMatrix) * (mat3(instanceMatrix) * (normal / sc)));
-        vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
-        vEdge = abs(dot(n, normalize(cameraPosition - wp.xyz)));
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }`,
-    fragmentShader: `
-      varying float vV; varying float vEdge; varying vec3 vCol;
-      void main() {
-        float v = clamp(vV, 0.0, 1.0);
-        gl_FragColor = vec4(vCol * (0.25 * pow(v, 1.4) + 0.75 * pow(v, 5.0)) * pow(clamp(vEdge, 0.0, 1.0), 2.4), 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-  });
-  const beamMesh = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 20, 1, true).rotateX(Math.PI).translate(0, 0.5, 0), beamMat, Math.max(1, beams.length));
-  beamMesh.count = beams.length;
-  beamMesh.frustumCulled = false;
-  beams.forEach((b, i) => beamMesh.setColorAt(i, cc3.copy(b.c).multiplyScalar([0.3, 0.18, 0.45][b.kind] * b.st.power)));
-  group.add(beamMesh);
-  const dir = new THREE.Vector3();
-  const aimBeams = (t) => {
-    beams.forEach((b, i) => {
-      const { st } = b, sw = Math.sin(t * 0.23 + b.ph * 1.7);
-      let lx, ly, lz, len, wide;
-      if (b.kind === 0) {
-        // 지붕 위에서 하늘로: 부채꼴로 벌어져 천천히 흔들린다
-        lx = Math.tan(b.u * 1.5 + 0.3 * sw); ly = 1; lz = Math.tan(0.15 + 0.3 * (0.5 + 0.5 * Math.sin(t * 0.31 + b.ph)));
-        len = st.height * 2.4 + 45; wide = 0.1;
-      } else if (b.kind === 1) {
-        // 앞 보에서 관객 위로 비스듬히 내려온다
-        lx = b.u * 1.6 + 0.35 * sw; lz = 1; ly = -(0.2 + 0.12 * Math.sin(t * 0.27 + b.ph));
-        len = Math.min(st.width * 1.5, (st.height / -ly) * 0.95); wide = 0.12;
-      } else {
-        // 무대 바닥 뒤에서 지붕 안으로 퍼진다
-        lx = b.u * 1.2 + 0.5 * sw; ly = 1; lz = 0.25 + 0.2 * Math.sin(t * 0.4 + b.ph);
-        len = (st.height - st.deckH) * 0.98; wide = 0.1;
-      }
-      dir.set(lx * st.s[0] + lz * st.f[0], ly, lx * st.s[1] + lz * st.f[1]).normalize();
-      beamMesh.setMatrixAt(i, m4.compose(V.set(...b.o), q4.setFromUnitVectors(UP, dir), s3.set(len * wide, len, len * wide)));
-    });
-    beamMesh.instanceMatrix.needsUpdate = true;
-  };
-  aimBeams(0);
+  // ---- 무대 효과(빛줄기·레이저·불기둥·CO2·번쩍임 등·물대포·불꽃놀이와 박자표)는 festival-fx.js ----
+  const effects = buildFx(group, { id: model.id, low, reducedMotion, dj, beams, fxq, sparks, flash: fxC, time, vh, pts: { haze: hazeM, flare: flareM } });
   if (!(await step(0.9))) return bail();
 
   // ---- 구역 집기·강조 ----
@@ -2123,7 +2717,8 @@ export async function buildScene(model, { quality, signage, step }) {
     ranges[si] = [start, idx.length - start];
     geo.dispose();
     lranges[si] = [lpos.length / 3, s.outline.length * 2];
-    s.outline.forEach(([ax, az], i) => { const [bx, bz] = s.outline[(i + 1) % s.outline.length]; lpos.push(ax, y + 0.03, az, bx, y + 0.03, bz); });
+    const ly = y + (s.viewable ? 0.98 : 0.03); // 고를 수 있는 구역은 바리케이드 윗모서리 높이
+    s.outline.forEach(([ax, az], i) => { const [bx, bz] = s.outline[(i + 1) % s.outline.length]; lpos.push(ax, ly, az, bx, ly, bz); });
   });
   const areaGeo = new THREE.BufferGeometry();
   areaGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -2132,34 +2727,67 @@ export async function buildScene(model, { quality, signage, step }) {
   const pick = new THREE.Mesh(areaGeo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); // 바닥 면이 아래를 보므로 양면으로 집는다
   pick.visible = false;
   group.add(pick);
-  // 가리킨 구역: 바닥이 밝은 하늘색으로 환해지고(위에 선 사람에게도 옅게 묻는다) 테두리가 또렷해진다. 평소에는 테두리만 아주 옅게
+  // 가리킨 구역: 바닥 높이에 옅은 하늘색 빛이 깔리고(사람 사이로 보인다 — 사람 위를 덮지 않아 그 구역에 떨어진 무대 빛이 그대로 남는다)
+  // 바리케이드 띠 등과 윗모서리 선이 밝아진다. 평소 표시는 바리케이드와 옅은 띠 등뿐
   const hoverGeo = new THREE.BufferGeometry();
   hoverGeo.setAttribute('position', areaGeo.attributes.position);
   hoverGeo.setIndex(new THREE.BufferAttribute(new Uint32Array(idx.length), 1));
   const hoverMat = { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending };
-  const hovers = [
-    new THREE.Mesh(hoverGeo, new THREE.MeshBasicMaterial({ ...hoverMat, color: new THREE.Color(0.012, 0.15, 0.22) })),
-    new THREE.Mesh(hoverGeo, new THREE.MeshBasicMaterial({ ...hoverMat, color: new THREE.Color(0.008, 0.05, 0.07), depthTest: false })),
-  ];
+  const hovers = [new THREE.Mesh(hoverGeo, new THREE.MeshBasicMaterial({ ...hoverMat, color: new THREE.Color(0.006, 0.08, 0.12) }))];
   const lineGeo = new THREE.BufferGeometry();
   lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(lpos, 3));
-  // 전체 보기에서는 모든 구역의 테두리가 얇고 또렷한 밝은 선으로 선다(고를 수 있는 칸). 눈높이에서는 발밑에 선이 깔리지 않게 아주 옅다
-  const baseLine = new THREE.LineSegments(lineGeo, new THREE.LineBasicMaterial({ color: ICE.clone().lerp(WHITE, 0.4), transparent: true, opacity: 0.09, depthWrite: false }));
-  baseLine.onBeforeRender = (r, sc, cam) => {
+  // 바리케이드 띠 등: 구역마다 이어 붙인 한 덩어리. 평소 옅게, 가리키거나 고른 구역은 같은 자리에 밝은 띠를 겹쳐 그린다
+  const lp = [], li = [], ledR = [];
+  model.sections.forEach((s, si) => {
+    const start = li.length;
+    for (const [ax, az, bx, bz, y] of ledSeg.get(s.id) ?? []) {
+      const geo = strip(ax, az, bx, bz, y, 0.1), b = lp.length / 3;
+      lp.push(...geo.attributes.position.array);
+      for (const i of geo.index.array) li.push(b + i);
+      geo.dispose();
+    }
+    ledR[si] = [start, li.length - start];
+  });
+  const ledGeo = new THREE.BufferGeometry();
+  ledGeo.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
+  ledGeo.setIndex(li);
+  const LED_K = 0.13; // 평소 띠 등은 옅게 — 실제 바리케이드에는 등이 거의 없다
+  const led = new THREE.Mesh(ledGeo, new THREE.MeshBasicMaterial({ color: LED.clone().multiplyScalar(LED_K) }));
+  led.frustumCulled = false; // 강조 세기를 정하는 onBeforeRender 가 늘 불리게
+  group.add(led);
+  const ledHiGeo = new THREE.BufferGeometry();
+  ledHiGeo.setAttribute('position', ledGeo.attributes.position);
+  ledHiGeo.setIndex(new THREE.BufferAttribute(new Uint32Array(li.length), 1));
+  const ledHi = new THREE.Mesh(ledHiGeo, new THREE.MeshBasicMaterial({ color: LED.clone().lerp(WHITE, 0.4).multiplyScalar(1.6), depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
+  ledHi.visible = ledHi.frustumCulled = false;
+  ledHi.renderOrder = 2;
+  group.add(ledHi);
+  const selLineGeo = new THREE.BufferGeometry();
+  selLineGeo.setAttribute('position', lineGeo.attributes.position);
+  selLineGeo.setIndex(new THREE.BufferAttribute(new Uint32Array(lpos.length / 3), 1));
+  const selLine = new THREE.LineSegments(selLineGeo, new THREE.LineBasicMaterial({ color: new THREE.Color(0.8, 0.92, 0.97), depthTest: false, transparent: true })); // 고른 구역 윗선은 흰빛에 가깝게
+  selLine.visible = selLine.frustumCulled = false;
+  selLine.renderOrder = 3;
+  group.add(selLine);
+  led.onBeforeRender = (r, sc, cam) => {
     const ov = overAt(cam.position.y);
-    baseLine.material.opacity = 0.09 + 0.6 * ov;
-    // 고른 구역 표시도 높이로 켠다(모드가 바뀌는 순간에 켜면 눈높이에서 막 떠날 때 발밑이 한꺼번에 물든다)
-    dimMesh.material.opacity = 0.3 * ov;
-    selMesh.material.opacity = selOver.material.opacity = ov * nearAt(cam.position.y) ** 2; // 구역 안으로 들어설수록 표시는 모습보다 먼저 옅어진다(화면을 채우면 표시가 아니라 물든 바닥이 된다)
-    selMesh.visible = selOver.visible = dimMesh.visible = ov > 0 && !!model.sectionById[picked]; // 눈높이에서는 그리지 않는다(다음 프레임부터)
+    selLine.material.opacity = ov;
+    selLine.visible = ov > 0 && !!model.sectionById[picked];
+    // 고른 구역 표시도 높이로 켠다(모드가 바뀌는 순간에 켜면 눈높이에서 막 떠날 때 발밑이 한꺼번에 물든다).
+    // 하나를 고르면 나머지 구역의 띠 등과 바닥·관객을 30% 남짓으로 낮춘다 — 색을 덮지 않고 밝기 차로 가른다(고른 구역의 띠는 ledHi 가 밝힌다)
+    const on = model.sectionById[picked] ? ov : 0;
+    led.material.color.copy(LED).multiplyScalar(LED_K * (1 - 0.7 * on));
+    ledHi.material.color.copy(LED).lerp(WHITE, 0.4).multiplyScalar(0.25 + 1.35 * ov); // 눈높이에서는 바로 앞 띠라 옅게(밝으면 흰 막대로 번져 눈부시다), 위에서 볼 때만 또렷하게
+    dimMesh.material.opacity = 0.65 * ov;
+    selMesh.material.opacity = ov * nearAt(cam.position.y) ** 2; // 구역 안으로 들어설수록 표시는 모습보다 먼저 옅어진다(화면을 채우면 표시가 아니라 물든 바닥이 된다)
+    selMesh.visible = dimMesh.visible = ov > 0 && !!model.sectionById[picked]; // 눈높이에서는 그리지 않는다(다음 프레임부터)
   };
-  group.add(baseLine);
   const hoverLineGeo = new THREE.BufferGeometry();
   hoverLineGeo.setAttribute('position', lineGeo.attributes.position);
   hoverLineGeo.setIndex(new THREE.BufferAttribute(new Uint32Array(lpos.length / 3), 1));
   hovers.push(new THREE.LineSegments(hoverLineGeo, new THREE.LineBasicMaterial({ color: new THREE.Color(0.35, 0.8, 0.95), depthTest: false, transparent: true })));
   hovers.forEach((h, i) => { h.visible = false; h.frustumCulled = false; h.renderOrder = 2 + i; group.add(h); });
-  // 고른 구역(전체 보기에서만): 그 구역은 가리킨 것보다 한 단 낮은 청록으로 계속 밝고, 나머지 구역과 그 위 관객은 검은 막(30%)으로 한 단 어둡다
+  // 고른 구역(전체 보기에서만): 그 구역은 가리킨 것보다 한 단 낮은 청록으로 계속 밝고, 나머지 고를 수 있는 구역과 그 위 관객은 검은 막(65%)으로 어둡다
   const pickedMesh = (mat) => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', areaGeo.attributes.position);
@@ -2169,24 +2797,25 @@ export async function buildScene(model, { quality, signage, step }) {
     group.add(mesh);
     return mesh;
   };
-  // 고른 구역의 빛은 가리킨 구역과 같은 두 겹(바닥에 깔린 빛 + 사람 위로 옅게 덮는 빛)이고 세기만 낮다 — 한 겹으로 덮으면 관객이 민무늬 판이 된다
-  const dimMesh = pickedMesh({ color: 0x000000, opacity: 0.3 }), selMesh = pickedMesh({ color: new THREE.Color(0.009, 0.1, 0.145), blending: THREE.AdditiveBlending, depthTest: true });
-  const selOver = new THREE.Mesh(selMesh.geometry, new THREE.MeshBasicMaterial({ ...hoverMat, color: new THREE.Color(0.006, 0.042, 0.06), depthTest: false }));
-  selOver.visible = selOver.frustumCulled = false;
-  group.add(selOver);
+  // 고른 구역의 빛은 가리킨 구역과 같은 바닥 높이의 빛이고 세기만 낮다(사람 위를 덮지 않는다)
+  const dimMesh = pickedMesh({ color: 0x000000, opacity: 0.65 }), selMesh = pickedMesh({ color: new THREE.Color(0.009, 0.1, 0.145), blending: THREE.AdditiveBlending, depthTest: true });
   dimMesh.renderOrder = 1;
-  selMesh.renderOrder = selOver.renderOrder = 2;
+  selMesh.renderOrder = 2;
   let picked = null, eyeTo = 1.65;
   const showPicked = () => {
     const sel = selMesh.geometry.index, dim = dimMesh.geometry.index;
     let n = 0, m = 0;
     if (model.sectionById[picked]) model.sections.forEach((s, i) => {
       const part = areaGeo.index.array.subarray(ranges[i][0], ranges[i][0] + ranges[i][1]);
-      if (s.id === picked) { sel.array.set(part, n); n += part.length; } else { dim.array.set(part, m); m += part.length; }
+      if (s.id === picked) { sel.array.set(part, n); n += part.length; } else if (s.viewable) { dim.array.set(part, m); m += part.length; } // 먹거리·입구 같은 시설은 배경이라 덮지 않는다(잔디 위에 검은 판으로 뜬다)
     });
     selMesh.geometry.setDrawRange(0, n);
     dimMesh.geometry.setDrawRange(0, m);
     sel.needsUpdate = dim.needsUpdate = true;
+    const si = model.sections.findIndex((s) => s.id === picked), lsel = selLineGeo.index;
+    if (si >= 0) for (let k = 0; k < lranges[si][1]; k++) lsel.array[k] = lranges[si][0] + k;
+    selLineGeo.setDrawRange(0, si >= 0 ? lranges[si][1] : 0);
+    lsel.needsUpdate = true;
   };
 
   const hit = (raycaster, id) => {
@@ -2224,6 +2853,17 @@ export async function buildScene(model, { quality, signage, step }) {
       hoverGeo.setDrawRange(0, n);
       hoverLineGeo.setDrawRange(0, ln);
       out.needsUpdate = lout.needsUpdate = true;
+      // 띠 등: 가리킨·고른 구역(눈높이에서도 — 내가 선 구역의 둘레가 밝다)
+      const hi = ledHiGeo.index;
+      let m = 0;
+      model.sections.forEach((s, i) => {
+        if (s.id !== hover && s.id !== picked && !(zone && s.zoneId === zone)) return;
+        hi.array.set(ledGeo.index.array.subarray(ledR[i][0], ledR[i][0] + ledR[i][1]), m);
+        m += ledR[i][1];
+      });
+      ledHi.visible = m > 0;
+      ledHiGeo.setDrawRange(0, m);
+      hi.needsUpdate = true;
     },
     setSeatStates() {},
     setSignage(s) {
@@ -2231,7 +2871,7 @@ export async function buildScene(model, { quality, signage, step }) {
       drawScreenText(tx, stages, aspects, sig);
       textTex.needsUpdate = true;
     },
-    view(mode, p) {
+    view(mode, p, aspect = 1.6) {
       const s = model.sectionById[p.sectionId];
       if (mode !== 'section' || !s || s.kind !== 'area' || !s.viewable) return null;
       const a = g.areas[s.id], st = stageById[a.stage];
@@ -2242,11 +2882,18 @@ export async function buildScene(model, { quality, signage, step }) {
       const pt = [0, 8, 12, 16, -8, -12, -16].map((d) => [p0[0] + ux * d, p0[1] + uz * d])
         .find(([px, pz]) => inPoly(px, pz, s.outline) && !blocked(px, pz)) ?? p0;
       const [seatP, seatL] = [crowdMat.uniforms.seatP.value, crowdMat.uniforms.seatL.value];
-      if (seatP[0].x !== pt[0] || seatP[0].z !== pt[1]) { seatP[1].copy(seatP[0]); seatL[1].copy(seatL[0]); crowdMat.uniforms.back.value = 0; } // 같은 자리를 다시 열 때는 그대로 둔다
+      if (seatP[0].x !== pt[0] || seatP[0].z !== pt[1]) { // 같은 자리를 다시 열 때는 그대로 둔다
+        seatP[1].copy(seatP[0]); seatL[1].copy(seatL[0]); crowdMat.uniforms.back.value = 0;
+        if (s.zoneId === 'standing') fillNear(pt, s.outline, st);
+      }
       seatP[0].set(pt[0], a.eye, pt[1]);
       seatL[0].fromArray(st.look);
       eyeTo = a.eye;
-      return { position: [pt[0], a.eye, pt[1]], target: st.look, fov: 62, look: true };
+      // 좁은 화면(세로로 든 휴대폰, 옆 패널이 열린 화면): 넓은 화면(1.6:1, 62°)이 보여 주던 좌우 폭을 그대로 — 다만 무대(옆 화면까지)가 들어오는 만큼만 — 위아래 화각을 넓혀 맞춘다.
+      // 넓힌 만큼 시선을 낮춰 무대는 화면 위쪽에, 관객은 아래에 둔다
+      const dist = Math.hypot(st.look[0] - pt[0], st.look[2] - pt[1]), half = Math.min(Math.tan(31 * D2R) * 1.6, (st.width * 0.72) / dist);
+      const fov = clamp((2 * Math.atan(half / aspect)) / D2R, 62, 96);
+      return { position: [pt[0], a.eye, pt[1]], target: [st.look[0], st.look[1] - dist * Math.tan((fov - 62) * 0.3 * D2R), st.look[2]], fov, look: true };
     },
     // 화면 톤(SPEC 5.2): 전체 보기는 어둠 속 무대만 번지게, 눈높이 시야는 푸른 연무를 짙게
     look(mode) {
@@ -2276,7 +2923,16 @@ export async function buildScene(model, { quality, signage, step }) {
       time.value = t;
       // 그 자리 눈높이는 서서히 옮긴다(단 위 자리 ↔ 맨바닥 자리 사이를 날 때 관객 밝기가 한 프레임에 바뀌지 않게)
       crowdMat.uniforms.eyeY.value += (eyeTo - crowdMat.uniforms.eyeY.value) * Math.min(1, dt * 2.5);
-      aimBeams(t);
+      // EDM: 터지는 박(0·16박)부터 넉 박은 손 든 사람이 는다. 움직임 줄이기에서는 바꾸지 않는다
+      if (dj && !reducedMotion) { const b = ((t * 128) / 60) % 32, d = Math.min(b % 16, 4.5); crowdMat.uniforms.hands.value = 0.5 * clamp(d * 4, 0, 1) * clamp((4.5 - d) * 2, 0, 1); }
+      if (dj && !reducedMotion) {
+        // 킥마다 숨 쉬는 관객 빛·손목 띠 — 효과 박자표(festival-fx.js show)와 같은 공식
+        const beat = t * (128 / 60);
+        crowdMat.uniforms.kick.value = 0.82 + 0.4 * (1 - (beat % 1)) ** 3;
+        if (bandM) bandM.material.uniforms.opacity.value = 0.3 + 1.1 * (1 - (beat % 1)) ** 2;
+      }
+      effects.update(t);
+      if (fxLight) { fxLight.color.copy(fxC); fxLight.intensity = fxP.w * fxP.w * 0.05; }
     },
     dispose() {
       // 셰이더 유니폼에 든 그림(바닥 그림 등)은 disposeTree 가 보지 못한다 — 여기서 먼저 버린다

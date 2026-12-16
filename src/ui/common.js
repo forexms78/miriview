@@ -39,14 +39,14 @@ export const icon = (name) =>
 export const longDate = (label) => label.replace(/^(\d+)\.(\d+)\((.)\)$/, '$1월 $2일 $3요일');
 
 // 장바구니·결제·예매 표의 한 줄 — 왼쪽 큰 구역 번호, 가운데 열·번과 등급, 오른쪽 값(end 는 값 아래에 붙일 것)
-// 장소·경기 머리 아래에 놓이므로 날짜는 되풀이하지 않는다(여러 날 중 고른 날의 표만 날짜를 쓴다)
+// 장소·경기 머리 아래에 놓이므로 날짜는 되풀이하지 않는다(여러 날 중 고른 날의 표만 날짜를 쓴다 — 요일이 정해진 표는 이름이 그 날이다)
 export function itemLine(it, end = '') {
   const v = venueById[it.venueId];
   let big = '', title, sub;
   if (it.type === 'pass') {
     const t = v?.tickets.find((x) => x.id === it.ticketId);
     title = `${t?.name ?? ''} ${it.qty}장`;
-    sub = t?.dayCount === v?.days.length ? '' : dayRange(v?.days.filter((d) => it.dayIds.includes(d.id)) ?? []);
+    sub = t?.dayCount === v?.days.length || t?.dayIds ? '' : dayRange(v?.days.filter((d) => it.dayIds.includes(d.id)) ?? []);
   } else {
     big = esc(it.sectionId);
     title = seatText(it.row, it.seat);

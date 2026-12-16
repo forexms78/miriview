@@ -45,6 +45,7 @@
     reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
   });
   window.__stage = stage;
+  addEventListener('pageshow', (e) => e.persisted && location.reload()); // 떠날 때 무대가 그래픽 메모리를 놓는다 — 시험 화면은 새로 고쳐 다시 짓는다
   // 성능 재기: n 프레임 동안의 프레임 간격(ms)과 한 프레임의 드로콜·삼각형(모든 패스 합)
   window.__perf = (n = 90) => new Promise((res) => {
     const info = stage.renderer.info, t = [];

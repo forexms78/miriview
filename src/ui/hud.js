@@ -302,10 +302,11 @@ function cartPanel(s) {
   }<p class="limit">한 ${fest ? '번에' : '경기에'} ${s.venue.maxTickets}장까지</p>${other}</div>`;
 }
 
-// 페스티벌 표 고르기 — 표 종류 · 날짜(이어진 날 묶음) · 매수
-export function dayGroups(venue, dayCount) {
+// 페스티벌 표 고르기 — 표 종류 · 날짜(이어진 날 묶음, 요일이 정해진 표는 그 날 하나) · 매수
+export function dayGroups(venue, ticket) {
+  if (ticket.dayIds) return [venue.days.filter((d) => ticket.dayIds.includes(d.id))];
   const out = [];
-  for (let i = 0; i + dayCount <= venue.days.length; i++) out.push(venue.days.slice(i, i + dayCount));
+  for (let i = 0; i + ticket.dayCount <= venue.days.length; i++) out.push(venue.days.slice(i, i + ticket.dayCount));
   return out;
 }
 
@@ -313,7 +314,7 @@ function ticketsPanel(s) {
   const v = s.venue;
   const p = s.pick;
   const t = v.tickets.find((x) => x.id === p.ticketId) ?? v.tickets[0];
-  const groups = dayGroups(v, t.dayCount);
+  const groups = dayGroups(v, t);
   const held = passCount(v.id);
   const left = Math.max(0, v.maxTickets - held);
   const est = v.priceEstimated ? ' <span class="est">예상</span>' : '';

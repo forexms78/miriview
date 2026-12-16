@@ -28,6 +28,8 @@
 //   scoreboard 전광판 {at(외야 곡선 t), width, height}
 //   lights     조명탑 {count} — 0 이면 없음(돔)
 //   seatWord   관중석에 좌석 색으로 쓰는 큰 글자(구장 영문 이름) — 3D 장면만 쓴다
+//   seatColors 실제 의자 색(낮 알베도, 3D 장면만 쓴다) [{tier?, band?, from?, to?, color}] — 위에서부터 처음 맞는 규칙. from~to 는 구역 가운데의 곡선 t(zoneRules 와 같은 꼴, 없으면 층 전체).
+//              확인한 색만 적는다. 확인 못 한 곳은 이웃 색을 쓰고 '미확인' 주석을 단다. 없는 구장은 장면 기본 파랑
 //   lightStyle 조명 꼴 — 3D 장면만 쓴다. 없으면 격자 철탑, 'roof' 내야 쪽은 위층 지붕 위에 얹힌 조명, 'pole' 가는 기둥과 작은 램프 판(사진으로 확인한 구장만 적는다)
 
 const W = 'weekday', E = 'weekend';
@@ -90,6 +92,20 @@ export const BALLPARKS = [
       { zoneId: 'orange', tier: 'L', from: 0.12, to: 0.88 },
       { zoneId: 'red', tier: 'U', from: 0.25, to: 0.75 },
       { zoneId: 'cheer', tier: 'OF', from: 0.57, to: 0.78 },
+    ],
+    // 의자 색: 등급 이름이 의자 색이다(2014 옐로우 의자 → 네이비 교체, 2019 레드석 일부를 오렌지 의자로 — 나무위키 잠실야구장 연혁). 블록 배치는 LG 좌석 배치도(2026)·티켓 안내(오렌지 205~208·219~222)
+    // 실제 블록 수를 우리 구역 수에 비례로 옮겨 경계를 이웃 구역 가운데 t 사이에 둔다. 1xx(L band 0): 레드 6 · 블루 3 · 테이블 4 · 블루 3 · 레드 6 블록 → 우리 20구역 5·3·4·3·5
+    // 2xx(L band 1): 레드 4 · 오렌지 4 · 블루 3 · 테이블 4 · 블루 3 · 오렌지 4 · 레드 4 → 우리 24구역 3·4·3·4·3·4·3. 3xx 네이비, 외야 그린
+    // 테이블석·프리미엄석·익사이팅존 의자 색은 미확인 — 이웃 블루·레드를 쓴다. 색조 값은 대표값(사진 대조 근사)
+    seatColors: [
+      { tier: 'L', band: 0, from: 0.28, to: 0.72, color: '#1f5fbf' },
+      { tier: 'L', band: 0, color: '#c4262e' },
+      { tier: 'L', band: 1, from: 0.145, to: 0.325, color: '#ea7424' },
+      { tier: 'L', band: 1, from: 0.675, to: 0.855, color: '#ea7424' },
+      { tier: 'L', band: 1, from: 0.325, to: 0.675, color: '#1f5fbf' },
+      { tier: 'L', band: 1, color: '#c4262e' },
+      { tier: 'U', color: '#1c2752' }, // 네이비 — 밤에 검게 죽지 않는 것은 장면의 명도 하한(SEAT_L_MIN)이 맡는다
+      { tier: 'OF', color: '#19623e' }, // 그린: 잔디와 갈리게 청록 쪽으로 10° 돌리고 명도 ×0.8
     ],
     scoreboard: { at: 0.5, width: 30, height: 12 },
     lights: { count: 6 },
@@ -158,6 +174,8 @@ export const BALLPARKS = [
       { zoneId: 'naver', tier: 'L', band: 1, from: 0.38, to: 0.62 },
       { zoneId: 'dark', tier: 'L', from: 0.2, to: 0.8 },
     ],
+    // 의자 색: 회색(2015 실내 사진 — Commons 'Gocheok Sky Dome interior'). 버건디·다크버건디석은 등급 이름일 뿐 의자 색 미확인 — 회색을 쓴다. 밤 화면의 밝기는 장면의 무채색 상한(GRAY_L_MAX)이 내린다
+    seatColors: [{ color: '#8b9098' }],
     scoreboard: { at: 0.5, width: 22.4, height: 7.7 },
     lights: { count: 0 },
     games: [
@@ -221,6 +239,14 @@ export const BALLPARKS = [
       { zoneId: 'cheer', tier: 'L', band: 0, from: 0.72, to: 0.97 },
       { zoneId: 'away', tier: 'L', band: 0, from: 0.03, to: 0.28 },
     ],
+    // 의자 색(나무위키 인천SSG랜더스필드 여담): 일반석(내야 4층·외야) 회색, 응원지정석 1루 1~6·3루 27~32블록 옅은 녹색, 탁자지정석·라이브존 짙은 녹색.
+    // 내야 필드석(1·2층 나머지)은 미확인 — 이웃 옅은 녹색. 4층 하단 SKY탁자석(짙은 녹색)은 우리 층 나눔에 없어 뺌
+    seatColors: [
+      { tier: 'L', band: 0, from: 0.35, to: 0.65, color: '#1f5a3a' },
+      { tier: 'L', band: 1, from: 0.33, to: 0.67, color: '#1f5a3a' },
+      { tier: 'L', color: '#6b8a4e' }, // 옅은 녹(실물 #6fae7a 쯤)을 잔디와 갈리게 연두 쪽으로 돌리고 어둡게 — 잔디보다 어둡고 덜 선명해야 그라운드 경계가 선다
+      { color: '#8d9196' },
+    ],
     scoreboard: { at: 0.5, width: 63, height: 18 },
     lights: { count: 6 },
     games: [
@@ -238,7 +264,7 @@ export const BALLPARKS = [
     lightStyle: 'pole',
     name: '수원KT위즈파크',
     fullName: '수원KT위즈파크',
-    city: '경기 수원시 장안구',
+    city: '수원 장안구',
     clubs: ['KT 위즈'],
     opened: 1989,
     capacity: 20000,
@@ -280,6 +306,11 @@ export const BALLPARKS = [
       { zoneId: 'center', tier: 'L', band: 0, from: 0.42, to: 0.58 },
       { zoneId: 'table', tier: 'L', from: 0.36, to: 0.64 },
       { zoneId: 'cheer', tier: 'L', from: 0.2, to: 0.36 },
+    ],
+    // 의자 색: 빨강으로 도배(나무위키 수원KT위즈파크 여담·항공 사진). 응원지정석은 2026 시즌 검정으로 교체(같은 문서 2026)
+    seatColors: [
+      { tier: 'L', from: 0.2, to: 0.36, color: '#1d1f24' },
+      { color: '#c8202c' },
     ],
     scoreboard: { at: 0.68, width: 27.8, height: 8.9 },
     lights: { count: 6 },
@@ -349,6 +380,8 @@ export const BALLPARKS = [
       { zoneId: 'table', tier: 'L', band: 0, from: 0.25, to: 0.75 },
       { zoneId: 'table4', tier: 'U', from: 0.35, to: 0.65 },
     ],
+    // 의자 색: 구단 새 색 '스톰 네이비'를 관중석 기본색으로 — 창원(남색)보다 청색에 가깝다(OSEN 2025-01, 항공 사진). 층별·특화석 차이는 미확인
+    seatColors: [{ color: '#22407e' }],
     scoreboard: { at: 0.33, width: 32, height: 12 },
     lights: { count: 6 },
     games: [
@@ -412,6 +445,8 @@ export const BALLPARKS = [
       { zoneId: 'blue', tier: 'L', from: 0.36, to: 0.64 },
       { zoneId: 'in3', tier: 'L', from: 0, to: 0.5 },
     ],
+    // 의자 색: 파랑(Commons 2017 'Daegu Samsung Lions Park First Base View'). 그라운드 앞 낮은 줄의 청록 의자 구역은 자리 미확인 — 파랑을 쓴다
+    seatColors: [{ color: '#2a64b0' }],
     scoreboard: { at: 0.72, width: 36, height: 20 },
     lights: { count: 6 },
     games: [
@@ -475,6 +510,8 @@ export const BALLPARKS = [
       { zoneId: 'k9', tier: 'L', from: 0.25, to: 0.75 },
       { zoneId: 'k8', tier: 'L', from: 0.15, to: 0.85 },
     ],
+    // 의자 색: 모든 관중석 빨강(나무위키 광주-기아 챔피언스 필드). 2025 전면 교체도 색·모양 그대로(아시아경제 2025-09-02)
+    seatColors: [{ color: '#b8283a' }],
     scoreboard: { at: 0.5, width: 35, height: 15 },
     lights: { count: 6 },
     games: [
@@ -492,7 +529,7 @@ export const BALLPARKS = [
     lightStyle: 'pole',
     name: '창원NC파크',
     fullName: '창원NC파크',
-    city: '경남 창원시 마산회원구',
+    city: '창원 마산회원구',
     clubs: ['NC 다이노스'],
     opened: 2019,
     capacity: 18128,
@@ -536,6 +573,8 @@ export const BALLPARKS = [
       { zoneId: 'picnic', tier: 'L', band: 0, from: 0, to: 0.2 },
       { zoneId: 'picnic', tier: 'L', band: 0, from: 0.8, to: 1 },
     ],
+    // 의자 색: 짙은 남색(항공 사진 판독, OSEN 2025-01 '창원은 남색, 대전은 청색에 가깝다'). 층별·특화석 차이는 미확인
+    seatColors: [{ color: '#1f2a44' }],
     scoreboard: { at: 0.5, width: 30, height: 12 },
     lights: { count: 8 },
     games: [
@@ -595,6 +634,11 @@ export const BALLPARKS = [
       { zoneId: 'premium3', tier: 'L', band: 0, from: 0.3, to: 0.42 },
       { zoneId: 'table', tier: 'L', band: 0, from: 0.58, to: 0.7 },
       { zoneId: 'centerUpper', tier: 'U', from: 0.4, to: 0.6 },
+    ],
+    // 의자 색(나무위키 사직야구장): 외야 2018·내야 2019 녹색으로 교체, 중앙 상단석만 주황 그대로. 아래층 가운데(중앙탁자석 등)는 미확인 — 녹색
+    seatColors: [
+      { tier: 'U', from: 0.4, to: 0.6, color: '#e07a2c' },
+      { color: '#2e6e4e' },
     ],
     scoreboard: { at: 0.5, width: 30, height: 12 },
     lights: { count: 6 },

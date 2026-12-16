@@ -16,7 +16,8 @@ import { ordersView } from './ui/orders.js';
 
 const $ = (id) => document.getElementById(id);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const narrow = matchMedia('(max-width: 640px)');
+const narrow = matchMedia('(max-width: 640px), (max-width: 899px) and (min-height: 521px), (orientation: portrait)'); // 패널이 아래 시트인 화면(app.css 와 같은 조건)
+const stacked = matchMedia('(max-width: 640px), (max-height: 520px)'); // 홈을 위에서 아래로 읽는 화면(app.css 와 같은 조건)
 
 const models = new Map();
 function modelOf(id) {
@@ -77,7 +78,7 @@ async function makeStage(want3d, lost = false) {
       if (!load || !hasWebGL()) throw new Error('3D 무대를 쓸 수 없다');
       const { createStage } = await load();
       if (run !== stageRun) return;
-      stage = createStage(freshCanvas(), { quality: narrow.matches ? 'low' : 'high', reducedMotion });
+      stage = createStage(freshCanvas(), { quality: matchMedia('(max-width: 640px)').matches ? 'low' : 'high', reducedMotion });
     } catch (e) {
       if (run !== stageRun) return;
       console.warn(e);
@@ -334,13 +335,14 @@ function addPass() {
   const v = state.venue, p = state.pick;
   const t = v.tickets.find((x) => x.id === p.ticketId);
   if (p.qty + passCount(v.id) > v.maxTickets) return toast(`한 번에 ${v.maxTickets}장까지 살 수 있어요`);
-  const dayIds = dayGroups(v, t.dayCount)[p.start].map((d) => d.id);
+  const dayIds = dayGroups(v, t)[p.start].map((d) => d.id);
   const key = (it) => it.type === 'pass' && it.venueId === v.id && it.ticketId === t.id && it.dayIds.join() === dayIds.join();
   const old = state.cart.find(key);
   const cart = old
     ? state.cart.map((it) => (it === old ? { ...it, qty: it.qty + p.qty } : it))
     : [...state.cart, { type: 'pass', venueId: v.id, ticketId: t.id, dayIds, qty: p.qty, unitPrice: t.price }];
   set({ cart, pick: { ...p, qty: 1 } });
+  if (narrow.matches) closePanel(); // 아래 시트가 '내 표' 단추를 덮는다
   toast('내 표에 담았어요');
 }
 
@@ -419,7 +421,11 @@ function previewVenue(id, now) {
 const acts = {
   preview: (el) => {
     previewVenue(el.dataset.id, true);
-    if (narrow.matches) homeEl.scrollTop = 0; // 좁은 화면은 '예매 시작'이 위에 있다
+    // 위에서 아래로 읽는 홈은 '예매 시작'이 위에 있다 — 포커스도 옮겨야 다시 그릴 때 누른 줄로 도로 내려가지 않는다
+    if (stacked.matches) {
+      homeEl.scrollTop = 0;
+      homeEl.querySelector('[data-key="start"]')?.focus({ preventScroll: true });
+    }
   },
   start: () => go({ name: 'venue', venueId: state.previewId }),
   up: () => up(state.route),
@@ -521,11 +527,14 @@ panelEl.addEventListener('mouseleave', () => {
 
 const homeEl = $('home');
 const homeHover = (e) => {
+  // 위에서 아래로 읽는 홈은 누르면 맨 위로 올라가 멈춘 포인터 밑에 다른 줄이 오고, 그 mouseover 가 고른 곳을 바꿔 버린다 — 여기선 누를 때만 고른다
+  if (e.type === 'mouseover' && stacked.matches) return;
   const b = e.target.closest?.('[data-act="preview"]');
   if (b) previewVenue(b.dataset.id, false);
 };
 homeEl.addEventListener('mouseover', homeHover);
 homeEl.addEventListener('focusin', homeHover);
+homeEl.addEventListener('scroll', scrollHints, { capture: true, passive: true }); // #home 과 안의 목록 칸 둘 다
 
 function gridKey(e) {
   const c = e.target;
@@ -602,12 +611,18 @@ addEventListener('resize', () => {
 
 // ---- 그리기 ----
 
-// 좌석 격자가 패널보다 넓으면 밀 수 있는 쪽 가장자리를 흐리게 한다
+// 좌석 격자가 패널보다 넓으면 밀 수 있는 쪽 가장자리를 흐리게 한다. 홈 목록도 칸보다 길면 아래 가장자리를 흐리게 한다
 function scrollHints() {
   const g = panelEl.querySelector('.grid-body');
-  if (!g) return;
-  g.dataset.l = g.scrollLeft > 2 ? '1' : '';
-  g.dataset.r = g.scrollLeft + g.clientWidth < g.scrollWidth - 2 ? '1' : '';
+  if (g) {
+    g.dataset.l = g.scrollLeft > 2 ? '1' : '';
+    g.dataset.r = g.scrollLeft + g.clientWidth < g.scrollWidth - 2 ? '1' : '';
+  }
+  const h = homeEl.querySelector('.home-scroll');
+  if (h) h.dataset.b = h.scrollTop + h.clientHeight < h.scrollHeight - 2 ? '1' : '';
+  // 위에서 아래로 읽는 홈은 이름이 위 글자 줄 밑으로 올라가면 글자 줄 바탕을 채운다(밑을 지나는 글자와 겹쳐 읽히지 않게)
+  const pick = homeEl.querySelector('.home-pick'), top = homeEl.querySelector('.home-top');
+  homeEl.dataset.solid = pick && top && pick.getBoundingClientRect().top < top.getBoundingClientRect().bottom ? '1' : '';
 }
 
 function placeLabel() {
@@ -671,10 +686,11 @@ function applyInsets() {
   const ins = { left: 0, right: 0, top: 0, bottom: 0 };
   const panelOpen = !panelEl.hidden;
   if (state.phase === 'home') {
-    if (narrow.matches) {
+    if (stacked.matches) {
       const st = box('#stage');
       ins.top = box('.home-top')?.bottom ?? 0;
-      ins.bottom = Math.max(0, st.bottom - (box('.home-pick')?.top ?? st.bottom));
+      const pick = box('.home-pick'); // 목록을 내린 동안 재도 구도가 흔들리지 않게 스크롤 0 일 때 자리로 잰다
+      ins.bottom = pick ? Math.max(0, st.bottom - pick.top - homeEl.scrollTop) : 0;
     } else ins.left = box('.home-list')?.right ?? 0;
   } else if (state.route.name === 'venue') {
     if (narrow.matches) {
@@ -753,3 +769,5 @@ subscribe(() => {
 // 글자 화면을 먼저 그리고 3D 는 받는 대로 붙인다(그동안 무대 자리에는 '불러오는 중'). 무대는 주소가 가리키는 곳만 짓는다
 start(onRoute);
 makeStage(new URLSearchParams(location.search).get('2d') !== '1');
+// 뒤로 가기로 보관된 화면에 돌아오면 떠날 때 놓은 3D 무대만 다시 짓는다 — 담은 것·열린 패널·결제창은 그대로 둔다
+addEventListener('pageshow', (e) => e.persisted && stage3d && makeStage(true));

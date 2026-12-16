@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { parse } from '../src/router.js';
 import { venueById, won } from '../src/ui/common.js';
 import { state, set, cleanOrders, eventFor } from '../src/store.js';
+import { dayGroups } from '../src/ui/hud.js';
 
 test('주소 해석 — 깨진 % 는 던지지 않고, 객체 기본 이름은 경기장이 아니다', () => {
   assert.deepEqual(parse('#/v/%'), { name: 'venue', venueId: '%', sectionId: null, row: null, seat: null });
@@ -44,4 +45,13 @@ test('구장별 경기 기억 — 다른 곳에 갔다 와도 마지막에 고�
   set({ eventByVenue: { jamsil: 'gone' } }); // 데이터에서 사라진 경기면 첫 경기
   assert.equal(eventFor(v), 'g1');
   assert.equal(eventFor({ id: 'f' }), null); // 페스티벌
+});
+
+test('표의 날짜 묶음 — 이어진 날 묶음, 요일이 정해진 표는 그 날 하나', () => {
+  const v = { days: [{ id: 'd1' }, { id: 'd2' }, { id: 'd3' }] };
+  const ids = (t) => dayGroups(v, t).map((g) => g.map((d) => d.id).join());
+  assert.deepEqual(ids({ dayCount: 1 }), ['d1', 'd2', 'd3']);
+  assert.deepEqual(ids({ dayCount: 2 }), ['d1,d2', 'd2,d3']);
+  assert.deepEqual(ids({ dayCount: 3 }), ['d1,d2,d3']);
+  assert.deepEqual(ids({ dayCount: 1, dayIds: ['d2'] }), ['d2']);
 });

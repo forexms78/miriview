@@ -6,6 +6,7 @@
 //   export async function buildScene(model, ctx) → SceneHandle | null
 //     ctx.quality   'high' | 'low'                       low 면 텍스처를 줄인다
 //     ctx.signage   {title, lines[]}                      처음 그릴 전광판 글자(늘 채워서 온다)
+//     ctx.reducedMotion  boolean                          사용자가 움직임 줄이기를 켰으면 true — 깜빡이는 효과(LED 영상·레이저·화염·번쩍임)는 끄거나 멈춘 모양으로 둔다
 //     ctx.step(r)   async → boolean                       짓는 중간중간 await 한다(진행률 r 0~1 을 알리고 한 박자 쉰다).
 //                                                         false 가 오면 새 setVenue 가 왔다는 뜻 — 만든 것을 정리하고 null 을 돌려준다
 //   SceneHandle
@@ -20,6 +21,8 @@
 //     setSignage({title, lines})
 //     view(mode, payload, aspect)   → {position:[x,y,z], target:[x,y,z], fov, look} | null
 //                                     'section'·'seat' 의 카메라 자리. look:true 는 눈높이 시야(끌어서 둘러보기).
+//                                     aspect 는 화면의 가로/세로 — 구역 보기는 오른쪽 패널이 덮고 남은 영역이 세로꼴(1 미만)일 때만 그 영역의 가로/세로를 준다.
+//                                     덮인 자리가 바뀌면 다시 부른다(stage 가 그 가운데로 화면을 옮긴다)
 //                                     못 만들면 null — stage 는 seat→section→overview 순서로 물러난다.
 //                                     전체 보기('overview'·'preview')는 stage 가 model.bounds 로 정한다
 //     update(dt, time)              매 프레임(흐르는 글자, 시계)
@@ -38,12 +41,12 @@
 //                                     0 이면 돌아 나가지 않고 기본 경로(곧게 + 기본 솟음)로 간다
 //     hookTurn                      (없어도 된다) 그 비행에서 시선을 전체 보기 목표점 쪽으로 넘기는 구간 [시작, 끝](좌석에서 멀어진 정도 0~1). 없으면 [0.35, 0.75], 세로 화면은 [0.25, 0.55](가로 화각이 좁아 늦게 넘기면 구장이 화면을 벗어난다). 돔은 껍질을 나가기 전에 넘기도록 이르게 준다.
 //     dispose()                     만든 지오메트리·재질·텍스처를 전부 정리
-//   데우기: setVenue 는 새 장면의 첫 프레임 전에 group 안 모든 재질(visible=false 인 것도)의 셰이더를 미리 짓는다.
-//     그러니 나중에 쓸 메시·재질(구역 강조, 좌석 표시)도 buildScene 안에서 만들어 group 에 넣어 둔다 — 조작 중에 새로 만들면 그 프레임이 멈춘다
 //     environment                   (없어도 된다) 반사용 환경 그림 — 등장방형(mapping = EquirectangularReflectionMapping) 텍스처 한 장.
 //                                     stage 는 scene.environment 에 걸기만 한다(three 가 처음 쓸 때 PMREM 으로 바꾸고, 텍스처를 dispose 하면 같이 버린다).
 //                                     만들고 버리는 것은 장면 몫이다. 표준 재질(MeshStandardMaterial)만 영향을 받는다
 //     shadowDirty                   (없어도 된다) 그림자를 다시 구워야 하면 true 로 둔다 — stage 가 다음 프레임에 한 번 굽고 false 로 돌린다
+//   데우기: setVenue 는 새 장면의 첫 프레임 전에 group 안 모든 재질(visible=false 인 것도)의 셰이더를 미리 짓는다.
+//     그러니 나중에 쓸 메시·재질(구역 강조, 좌석 표시)도 buildScene 안에서 만들어 group 에 넣어 둔다 — 조작 중에 새로 만들면 그 프레임이 멈춘다
 //
 // 실제 조명을 쓰는 장면이 켤 수 있는 것(안 쓰는 장면은 아무것도 안 해도 전과 같이 그려진다)
 //   그림자   high 에서만 켜져 있다(PCF — r186 부터 PCFSoft 는 없어졌고 PCF 가 부드러운 가장자리다, 번짐은 light.shadow.radius).
@@ -62,7 +65,8 @@
 //
 // setInsets({left, right, top, bottom}) — CSS px, 기본 0. 화면 위에 글자·목록·패널이 덮는 자리를 알려 주면 전체 보기·미리보기에서
 //   경기장(좌석 면 윤곽)을 남은 네모 안에 맞추고 그 가운데에 놓는다(카메라 view offset — 집기·project() 도 같이 따라간다).
-//   전부 0 이면 전과 같은 구도. 구역 보기·좌석 시야에는 쓰지 않는다(그 모드로 가면 부드럽게 0 으로 돌아간다).
+//   구역 보기는 가로만 (left - right)/2 옮겨 구역을 남은 폭의 가운데에 둔다(구도는 그대로). 좌석 시야는 옮기지 않는다.
+//   전부 0 이면 전과 같은 구도. 모드가 바뀌면 옮기는 양은 부드럽게 새 값으로 간다.
 //
 // 이벤트(on(type, cb) → 해제 함수): progress(0~1) · ready · sectionhover · sectionclick · seathover · seatclick · groundclick ·
 //   modechange({mode, settled}) · frame · contextlost. setVenue 가 새 setVenue 에 밀려 버려지면 ready 없이 그냥 끝난다.
@@ -214,6 +218,13 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     };
   }
 
+  // 구역 보기에 넘기는 화면비 — 옆 패널이 덮고 남은 영역이 세로꼴이면 그 영역의 화면비(구역이 남은 폭에 들게 물러난다),
+  // 아니면 화면 그대로(넓은 화면의 구역 크기는 장면이 화면 폭에 맞춰 둔 값). 좁은 화면은 위아래만 덮이므로 늘 화면 그대로
+  const sectionAspect = () => {
+    const vis = Math.max(1, width - insets.left - insets.right) / height;
+    return vis < 1 ? vis : camera.aspect;
+  };
+
   function restPose() {
     if (!view) return orbitPose();
     if (!look) return { pos: v3(view.position), target: v3(view.target), fov: view.fov };
@@ -342,7 +353,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       if (!view) mode = 'section';
     }
     if (mode === 'section') {
-      view = sc.view('section', payload, camera.aspect);
+      view = sc.view('section', payload, sectionAspect());
       if (!view) mode = 'overview';
     }
     if (view?.look) {
@@ -549,7 +560,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     hoverAt ??= lastAt;
     // 구역 보기는 화면 폭에 맞춰 거리를 정하므로 다시 구한다
     if (sc && mode === 'section' && view && !look) {
-      view = sc.view('section', payload, camera.aspect) ?? view;
+      view = sc.view('section', payload, sectionAspect()) ?? view;
       if (!anim) applyPose(restPose());
     }
   }
@@ -579,6 +590,10 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     emit('contextlost');
   };
   canvas.addEventListener('webglcontextlost', onLost);
+  // 화면을 떠날 때(다른 주소·뒤로 가기) 그래픽 메모리를 놓는다 — 브라우저가 지나간 화면을 보관하면(bfcache) 3D 한 장 몫(1GB 안팎)이 남는다.
+  // 보관됐다가 돌아오면(pageshow persisted) 이 무대는 쓸 수 없다 — 부르는 쪽이 새 무대를 짓는다. 가려진 탭은 위의 visibilitychange 가 그리기를 쉰다
+  const onPageHide = () => stage.dispose();
+  addEventListener('pagehide', onPageHide);
 
   // ---- 프레임 ----
   function frame(now) {
@@ -628,9 +643,10 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     scene.fog.density = Math.min(lk.fog, 0.45 / camera.position.distanceTo(curTarget));
     // 가까운 면: 눈높이 시야는 바짝, 멀리서는 깊이 정밀도를 위해 멀리
     camera.near = look && !anim ? 0.1 : clamp(camera.position.distanceTo(curTarget) * 0.012, 0.1, 6);
-    // 덮인 자리만큼 화면 옮기기(전체 보기·미리보기에서만, 다른 모드로 가면 0 으로)
+    // 덮인 자리만큼 화면 옮기기 — 전체 보기·미리보기는 방위마다 구한 양, 구역 보기는 가로만 남은 폭의 가운데로
+    // (세로 화면은 장면이 구역을 시트 위에 붙여 두므로 세로는 옮기지 않는다), 좌석 시야는 0
     const orbiting = mode === 'overview' || mode === 'preview', sk = shift.snap ? 1 : 1 - Math.exp(-dt * 6);
-    shift.x += ((orbiting ? ringAt(orbit.sx, orbit.az) : 0) - shift.x) * sk;
+    shift.x += ((orbiting ? ringAt(orbit.sx, orbit.az) : mode === 'section' ? (insets.left - insets.right) / 2 : 0) - shift.x) * sk;
     shift.y += ((orbiting ? ringAt(orbit.sy, orbit.az) : 0) - shift.y) * sk;
     shift.snap = false;
     if (Math.abs(shift.x) + Math.abs(shift.y) > 0.25) camera.setViewOffset(width, height, -shift.x, -shift.y, width, height);
@@ -653,6 +669,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       try {
         built = await build(next, {
           quality,
+          reducedMotion,
           signage: signage ?? { title: next.data?.name ?? '', lines: [] },
           step: async (r) => {
             if (id !== buildId) return false;
@@ -678,7 +695,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       scene.environment = sc.environment ?? null;
       // 데우기: 새 장면의 셰이더를 첫 프레임 전에 전부 짓고(안 보이는 재질까지) 한 번씩 써 둔다. 안 그러면 처음 그려지는 재질(구역 강조·좌석 표시)이
       // 첫 조작의 프레임에서 지어지는데, 그때 GPU 에 되묻는 호출(유니폼·속성 자리)이 밀린 그리기가 다 끝나기를 기다려 화면이 몇 초 멈춘다.
-      // 그려질 때와 같은 조건(합성기 대상)으로 짓는다. 빛 수도 여기서 정해져 그림자를 다시 구울 때 깊이 셰이더가 새로 지어지지 않는다
+      // 그려질 때와 같은 조건(합성기 대상)으로 짓는다. compile 은 그림자 깊이 셰이더를 짓지 않지만 렌더 상태에 빛 수를 먼저 채워 둔다 —
+      // render 는 그림자 굽기가 빛 정리보다 앞이라, 이것이 없으면 첫 굽기의 깊이 셰이더가 빛 수 0 으로 지어졌다가 다음 굽기에서 다시 지어진다
       const rt = renderer.getRenderTarget();
       renderer.setRenderTarget(composer.renderTarget1);
       renderer.compile(scene, camera);
@@ -729,8 +747,10 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       const from = { pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov };
       computeFit();
       hoverAt ??= lastAt; // 구도가 바뀌면 포인터 밑의 구역도 바뀐다
-      // 거리가 바뀌므로 전체 보기에 서 있을 때는 부드럽게 옮겨 간다
-      if (!anim && !view && !reducedMotion) anim = { from, t0: performance.now(), dur: 500, quiet: true };
+      // 구역 보기는 보이는 폭에 맞춰 거리를 다시 구한다(패널은 구역에 들어간 뒤에 열린다)
+      if (mode === 'section' && view && !look) view = sc.view('section', payload, sectionAspect()) ?? view;
+      // 거리가 바뀌므로 전체 보기·구역 보기에 서 있을 때는 부드럽게 옮겨 간다(날고 있으면 그 비행이 새 자리로 간다)
+      if (!anim && !look && !reducedMotion) anim = { from, t0: performance.now(), dur: 500, quiet: true };
       if (reducedMotion) shift.snap = true;
     },
 
@@ -754,7 +774,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
 
     on(type, cb) {
       (handlers[type] ??= new Set()).add(cb);
-      return () => handlers[type].delete(cb);
+      return () => handlers[type]?.delete(cb); // 떠날 때(pagehide) 이미 정리돼 handlers 가 비었어도 끊기는 조용히 넘어간다
     },
 
     dispose() {
@@ -763,6 +783,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       ro.disconnect();
       dprQuery.removeEventListener('change', onDpr);
       document.removeEventListener('visibilitychange', onVisibility);
+      removeEventListener('pagehide', onPageHide);
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
@@ -783,6 +804,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       quiet(() => grade.dispose());
       quiet(() => composer.dispose());
       quiet(() => renderer.dispose());
+      quiet(() => renderer.forceContextLoss()); // 컨텍스트를 버려야 그래픽 메모리가 바로 풀린다(위 정리만으로는 캔버스가 쥐고 있다)
       for (const k of Object.keys(handlers)) delete handlers[k];
     },
 
