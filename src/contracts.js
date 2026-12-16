@@ -8,7 +8,7 @@
  * @property {string} id
  * @property {string} name                              '블루석'
  * @property {string} color                             의자 색(등급 색) '#2f6fed'
- * @property {{weekday:number, weekend:number}} price   원
+ * @property {{weekday:number, weekend:number}|null} price   원. 페스티벌의 등급(구역 종류)은 null — 가격은 data.tickets
  * @property {boolean} [estimated]                      가격이 공식 확인 값이 아니면 true
  */
 
@@ -45,6 +45,8 @@
  * @property {{min:[number,number,number], max:[number,number,number]}} bounds
  * @property {(sectionId:string,row:number,seat:number)=>[number,number,number]} seatPosition  의자 바닥 중심
  * @property {(sectionId:string,row:number,seat:number)=>[number,number]} seatFacing          그라운드를 향한 단위 벡터 [x,z]
+ * @property {Float32Array} seatBuffer             전체 좌석을 일련 순서로 — 좌석마다 x, y, z, 방향각(라디안). area 구역뿐이면 길이 0
+ * @property {Object} geo                          3D 장면이 쓰는 형상. 모양의 정본은 src/model/ballpark.js 맨 위 주석. 화면(UI)은 쓰지 않는다
  */
 
 /**
@@ -60,7 +62,8 @@
  * @typedef {Object} Stage
  * @property {(model:VenueModel, opts?:{signage?:Signage})=>Promise<void>} setVenue
  * @property {(mode:'preview'|'overview'|'section'|'seat', payload?:{sectionId?:string,row?:number,seat?:number,point?:[number,number]})=>void} setMode
- * @property {(sectionId:string, states:Uint8Array)=>void} setSeatStates   좌석 일련 순서. 0 빈 좌석 · 1 판매됨 · 2 내가 담음
+ *                                    'section'·'seat' 의 카메라 자리를 못 만들면(장면의 view() 가 null) seat→section→overview 로 물러나고 modechange 로 실제 모드를 알린다
+ * @property {(sectionId:string, states:Uint8Array)=>void} setSeatStates   구역 안 좌석 순서(열 0부터, 열 안은 왼쪽→오른쪽, 길이 = seatCount). 0 빈 좌석 · 1 판매됨 · 2 내가 담음
  * @property {(hover:{sectionId?:string,row?:number,seat?:number}|null)=>void} setHover
  * @property {(zoneId:string|null)=>void} setZoneFilter
  * @property {(signage:Signage)=>void} setSignage
@@ -74,7 +77,7 @@
  * @typedef {'progress'|'ready'|'sectionhover'|'sectionclick'|'seathover'|'seatclick'|'groundclick'|'modechange'|'frame'|'contextlost'} StageEventType
  *
  * progress      (ratio:number 0~1)
- * ready         ()
+ * ready         ()     새 setVenue 에 밀려 버려진 setVenue 는 ready 없이 끝난다
  * sectionhover  ({sectionId:string}|null)
  * sectionclick  ({sectionId:string})
  * seathover     ({sectionId:string,row:number,seat:number}|null)
@@ -86,6 +89,7 @@
  */
 
 /**
+ * 주소 #/v/<venueId>/<sectionId>/<열>-<번> 의 열·번은 화면 표기와 같은 1부터, 아래 row·seat 는 0부터.
  * 장바구니 항목 — 지정 좌석
  * @typedef {Object} SeatItem
  * @property {'seat'} type

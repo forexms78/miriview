@@ -1,1 +1,130 @@
-<!doctype html><meta charset="utf-8"><title>stage-dev</title><p>placeholder
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>미리뷰 3D 확인</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #070b16; color: #dfe7f7; overflow: hidden;
+    font: 12px/1.45 -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; word-break: keep-all; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #log { position: fixed; left: 10px; bottom: 10px; max-width: min(440px, 90vw); max-height: 40vh; overflow: hidden;
+    padding: 8px 10px; background: rgba(5, 8, 15, 0.72); border-radius: 6px; font-family: ui-monospace, Menlo, monospace;
+    white-space: pre-wrap; pointer-events: none; }
+  #state { position: fixed; right: 10px; top: 10px; padding: 6px 10px; background: rgba(5, 8, 15, 0.72); border-radius: 6px;
+    font-family: ui-monospace, Menlo, monospace; pointer-events: none; text-align: right; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="경기장 3D 화면"></canvas>
+<div id="state"></div>
+<div id="log" aria-live="polite"></div>
+<script type="module">
+  // 3D 단독 확인 화면. 주소 매개변수만으로 상태를 재현한다:
+  //   ?venue=jamsil&mode=overview|preview|section|seat&section=112&row=5&seat=10&quality=high|low
+  // 구역 클릭 → section, 좌석 클릭 → seat, Esc → 한 단계 뒤(임시 접착). 좌석 상태는 임시 난수.
+  import { createStage } from './src/three/stage.js';
+  import { buildVenueModel } from './src/model/index.js';
+  import { BALLPARKS } from './src/data/ballparks.js';
+  import { FESTIVALS } from './src/data/festivals.js';
+
+  const all = [...BALLPARKS, ...FESTIVALS];
+  const q = new URLSearchParams(location.search);
+  const logEl = document.getElementById('log'), stateEl = document.getElementById('state');
+  const lines = [];
+  const log = (s) => { lines.push(s); if (lines.length > 14) lines.shift(); logEl.textContent = lines.join('\n'); };
+  // 오류 모으기(셰이더 컴파일 오류는 three 가 console.error 로 낸다) — 확인 스크립트가 window.__errs 를 읽는다
+  window.__errs = [];
+  const note = (m) => { window.__errs.push(String(m).slice(0, 600)); log('오류 ' + String(m).slice(0, 120)); };
+  addEventListener('error', (e) => note(e.message));
+  addEventListener('unhandledrejection', (e) => note(e.reason?.stack ?? e.reason));
+  for (const k of ['error', 'warn']) { const f = console[k].bind(console); console[k] = (...a) => { note(k + ': ' + a.join(' ')); f(...a); }; }
+
+  const stage = createStage(document.getElementById('c'), {
+    quality: q.get('quality') === 'low' ? 'low' : 'high',
+    reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+  });
+  window.__stage = stage;
+  // 성능 재기: n 프레임 동안의 프레임 간격(ms)과 한 프레임의 드로콜·삼각형(모든 패스 합)
+  window.__perf = (n = 90) => new Promise((res) => {
+    const info = stage.renderer.info, t = [];
+    info.autoReset = false;
+    info.reset();
+    let calls = 0, tris = 0;
+    const off = stage.on('frame', () => {
+      t.push(performance.now());
+      calls = info.render.calls; tris = info.render.triangles;
+      info.reset();
+      if (t.length <= n) return;
+      off();
+      info.autoReset = true;
+      const d = t.slice(1).map((v, i) => v - t[i]).sort((a, b) => a - b);
+      res({ avg: +(d.reduce((a, b) => a + b, 0) / d.length).toFixed(2), p95: +d[Math.floor(d.length * 0.95)].toFixed(2), calls, tris, geometries: info.memory.geometries, textures: info.memory.textures });
+    });
+  });
+
+  let model = null;
+  const st = { mode: q.get('mode') || 'overview', section: q.get('section'), row: +q.get('row') || 0, seat: +q.get('seat') || 0 };
+
+  // 임시 좌석 상태: 구역 id 로 씨앗을 정한 난수(팔림 60%, 내 좌석 몇 개)
+  function fakeStates(s) {
+    let a = [...s.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+    const rnd = () => ((a = (a * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const out = new Uint8Array(s.seatCount);
+    for (let i = 0; i < out.length; i++) out[i] = rnd() < 0.6 ? 1 : 0;
+    for (let k = 0; k < 2; k++) out[Math.floor(rnd() * out.length)] = 2;
+    return out;
+  }
+
+  function sync() {
+    const p = new URLSearchParams({ venue: model.id, mode: st.mode });
+    if (q.get('quality')) p.set('quality', q.get('quality'));
+    if (st.mode === 'section' || st.mode === 'seat') p.set('section', st.section);
+    if (st.mode === 'seat') { p.set('row', st.row); p.set('seat', st.seat); }
+    history.replaceState(null, '', '?' + p);
+    stateEl.textContent = `${model.id} · ${st.mode}${st.section && st.mode !== 'overview' ? ' · ' + st.section : ''}${st.mode === 'seat' ? ` · ${st.row + 1}열 ${st.seat + 1}번` : ''}`;
+  }
+
+  function go(mode, extra = {}) {
+    Object.assign(st, { mode }, extra);
+    if ((mode === 'section' || mode === 'seat') && model.sectionById[st.section]?.kind === 'seats') {
+      stage.setSeatStates(st.section, fakeStates(model.sectionById[st.section]));
+    }
+    stage.setMode(mode, { sectionId: st.section, row: st.row, seat: st.seat });
+    sync();
+  }
+
+  stage.on('progress', (r) => { stateEl.textContent = `짓는 중 ${Math.round(r * 100)}%`; });
+  stage.on('sectionhover', (e) => log(`sectionhover ${JSON.stringify(e)}`));
+  stage.on('seathover', (e) => log(`seathover ${JSON.stringify(e)}`));
+  stage.on('sectionclick', (e) => { log(`sectionclick ${JSON.stringify(e)}`); go('section', { section: e.sectionId }); });
+  stage.on('seatclick', (e) => { log(`seatclick ${JSON.stringify(e)}`); go('seat', { section: e.sectionId, row: e.row, seat: e.seat }); });
+  stage.on('groundclick', (e) => log(`groundclick ${JSON.stringify(e)}`));
+  stage.on('modechange', (e) => { log(`modechange ${JSON.stringify(e)}`); if (e.settled) { st.mode = e.mode; sync(); } });
+  stage.on('contextlost', () => log('contextlost'));
+
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (st.mode === 'seat') go(model.kind === 'festival' ? 'overview' : 'section');
+    else if (st.mode === 'section') go('overview');
+  });
+
+  // 구장 바꾸기(디버그): __load('daegu')
+  window.__load = async (id, keepMode = false) => {
+    const data = all.find((v) => v.id === id) ?? all[0];
+    model = window.__model = buildVenueModel(data);
+    const game = data.games?.[0];
+    const t0 = performance.now();
+    const done = stage.setVenue(model, {
+      signage: { title: game ? `${game.home} vs ${game.away}` : data.name, lines: game ? [`${game.dateLabel} ${game.time}`, data.name] : [data.venueName ?? data.name] },
+    });
+    if (!keepMode) go(st.mode); // 짓는 동안 정해 두면 다 지은 뒤 바로 그 자리로 간다
+    await done;
+    const ms = performance.now() - t0;
+    log(`setVenue ${id} ${Math.round(ms)}ms · 좌석 ${model.seatCount}`);
+    return ms;
+  };
+  await window.__load(q.get('venue') || 'jamsil');
+</script>
+</body>
+</html>

@@ -1,0 +1,104 @@
+// 앱 상태 하나와 구독. 내 예매는 localStorage 'miriview.orders' 에 둔다(장바구니는 새로 고치면 비워진다).
+//
+// route  {name:'home'|'venue'|'orders', venueId, sectionId, row, seat}
+// venue(데이터) · model(VenueModel) · eventId(경기, 페스티벌은 null) · previewId(홈에서 고른 곳)
+// phase  'home'|'overview'|'section'|'seat'|'orders'
+// hover  {sectionId,row,seat}|null · zoneFilter
+// lastOpened 마지막으로 연 구역 · lastSeat 마지막으로 본 좌석 {sectionId,row,seat} — 돌아왔을 때 '좌석 보기'·'시야 보기'
+// gameMenu 위 오른쪽 경기 목록이 열렸는가
+// cart   [] SeatItem | PassItem (src/contracts.js)
+// orders [] {id, createdAt, items, total}
+// eventByVenue {venueId: eventId} 구장마다 마지막에 고른 경기
+// panel  null|'sections'|'cart'|'tickets' — 결제·완료는 대화상자(checkout 단계로 따로 둔다)
+// stage  {loading:0~1|null, flat:boolean, failed:boolean, boot:boolean} 3D 화면 상태(boot: 첫 장면을 기다리는 중)
+
+const KEY = 'miriview.orders';
+
+// 저장값은 손댈 수 있으므로 모양이 온전한 주문만 남긴다(깨진 항목 하나가 화면 전체를 멈추지 않게)
+const isStr = (x) => typeof x === 'string';
+const isItem = (it) =>
+  it?.type === 'seat'
+    ? isStr(it.venueId) && isStr(it.eventId) && isStr(it.sectionId) && Number.isInteger(it.row) && Number.isInteger(it.seat) && Number.isFinite(it.price)
+    : it?.type === 'pass' && isStr(it.venueId) && isStr(it.ticketId) && Array.isArray(it.dayIds) && Number.isInteger(it.qty) && it.qty > 0 && Number.isFinite(it.unitPrice);
+export const cleanOrders = (v) =>
+  Array.isArray(v)
+    ? v.filter((o) => isStr(o?.id) && Number.isFinite(o.total) && Number.isFinite(o.createdAt) && Array.isArray(o.items) && o.items.length && o.items.every(isItem))
+    : [];
+
+function loadOrders() {
+  try {
+    return cleanOrders(JSON.parse(localStorage.getItem(KEY) ?? '[]'));
+  } catch {
+    return [];
+  }
+}
+
+export const state = {
+  route: { name: 'home' },
+  previewId: 'jamsil',
+  venue: null,
+  model: null,
+  eventId: null,
+  phase: 'home',
+  hover: null,
+  lastOpened: null,
+  lastSeat: null,
+  gameMenu: false,
+  zoneFilter: null,
+  cart: [],
+  orders: loadOrders(),
+  eventByVenue: {},
+  panel: null,
+  checkout: null, // null|'review'|'paying'|{order, saved} 완료
+  payMethod: 0, // 결제 수단(모양만)
+  stage: { loading: null, flat: false, failed: false, boot: true },
+};
+
+const subs = new Set();
+
+export function set(patch) {
+  Object.assign(state, patch);
+  for (const f of subs) f(state);
+}
+
+export function subscribe(f) {
+  subs.add(f);
+  return () => subs.delete(f);
+}
+
+// 다른 탭에서 예매·취소하면 이 탭도 맞춘다(그 뒤 이 탭이 쓸 때 덮어쓰지 않게)
+globalThis.addEventListener?.('storage', (e) => {
+  if (e.key === KEY) set({ orders: loadOrders() });
+});
+
+// 구장에 들어올 때의 경기 — 다른 곳에 갔다 와도 마지막에 고른 경기로 돌아온다(담아 둔 좌석과 경기가 어긋나지 않게)
+export const eventFor = (v) => (v.games ? (v.games.find((g) => g.id === state.eventByVenue[v.id]) ?? v.games[0]).id : null);
+
+// 저장에 실패하면(사생활 보호 모드·용량) false — 화면에서 알린다
+export function setOrders(orders) {
+  set({ orders });
+  try {
+    localStorage.setItem(KEY, JSON.stringify(orders));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// 지금 보는 곳에 담은 항목만 — 숫자·내 좌석 패널·가상 결제가 이것을 쓴다
+export const itemsAt = (cart, venueId) => cart.filter((it) => it.venueId === venueId);
+
+// 페스티벌 한 번 주문에 담은 표 매수(표 종류·날짜가 달라도 합친다). 지난 예매는 세지 않는다
+export const passCount = (venueId) => itemsAt(state.cart, venueId).reduce((n, it) => n + (it.qty ?? 0), 0);
+
+// 야구장: 이 경기에 이미 담거나 예매한 매수
+export function heldCount(venueId, eventId) {
+  const n = (it) => (it.type === 'seat' && it.venueId === venueId && it.eventId === eventId ? 1 : 0);
+  let c = 0;
+  for (const it of state.cart) c += n(it);
+  for (const o of state.orders) for (const it of o.items) c += n(it);
+  return c;
+}
+
+export const itemPrice = (it) => (it.type === 'pass' ? it.unitPrice * it.qty : it.price);
+export const total = (items) => items.reduce((s, it) => s + itemPrice(it), 0);

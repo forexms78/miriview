@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parse } from '../src/router.js';
+import { venueById, won } from '../src/ui/common.js';
+import { state, set, cleanOrders, eventFor } from '../src/store.js';
+
+test('주소 해석 — 깨진 % 는 던지지 않고, 객체 기본 이름은 경기장이 아니다', () => {
+  assert.deepEqual(parse('#/v/%'), { name: 'venue', venueId: '%', sectionId: null, row: null, seat: null });
+  assert.equal(parse('#/v/jamsil/%E0%A4%A').sectionId, '%E0%A4%A');
+  assert.deepEqual(parse('#/v/jamsil/101/3-5'), { name: 'venue', venueId: 'jamsil', sectionId: '101', row: 2, seat: 4 });
+  for (const id of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) assert.equal(venueById[id], undefined, id);
+  assert.ok(venueById.jamsil);
+});
+
+test('저장값 거르기 — 온전한 주문만 남고, 숫자가 아닌 금액은 화면에 그대로 나가지 않는다', () => {
+  const seat = { type: 'seat', venueId: 'jamsil', eventId: 'g1', sectionId: '101', row: 0, seat: 1, zoneId: 'z', price: 1000 };
+  const pass = { type: 'pass', venueId: 'f', ticketId: 't', dayIds: ['d1'], qty: 2, unitPrice: 500 };
+  const ok = { id: 'MR-1', createdAt: 1, total: 2000, items: [seat, pass] };
+  assert.deepEqual(cleanOrders([ok]), [ok]);
+  const bad = [
+    null,
+    {},
+    { ...ok, id: 1 },
+    { ...ok, total: '<img src=x onerror=alert(1)>' },
+    { ...ok, createdAt: 'x' },
+    { ...ok, items: [] },
+    { ...ok, items: [null] },
+    { ...ok, items: [{ ...seat, type: 'x' }] },
+    { ...ok, items: [{ ...seat, row: '1' }] },
+    { ...ok, items: [{ ...pass, qty: '<b>' }] },
+  ];
+  assert.deepEqual(cleanOrders([...bad, ok]), [ok]);
+  assert.deepEqual(cleanOrders({}), []);
+  assert.equal(won('<b>'), '0원');
+});
+
+test('구장별 경기 기억 — 다른 곳에 갔다 와도 마지막에 고른 경기로', () => {
+  const v = { id: 'jamsil', games: [{ id: 'g1' }, { id: 'g2' }] };
+  set({ eventByVenue: {} });
+  assert.equal(eventFor(v), 'g1');
+  set({ eventByVenue: { ...state.eventByVenue, jamsil: 'g2' } });
+  assert.equal(eventFor(v), 'g2');
+  assert.equal(eventFor({ id: 'gocheok', games: [{ id: 'g1' }] }), 'g1');
+  set({ eventByVenue: { jamsil: 'gone' } }); // 데이터에서 사라진 경기면 첫 경기
+  assert.equal(eventFor(v), 'g1');
+  assert.equal(eventFor({ id: 'f' }), null); // 페스티벌
+});

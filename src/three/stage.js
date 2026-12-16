@@ -1,0 +1,794 @@
+// 3D 화면(Stage) — 렌더러·후처리·카메라 이동·입력·집기 전달·이벤트. 약속의 정본은 SPEC.md 3.2절·6절, 타입은 src/contracts.js.
+// Stage 는 상태를 정하지 않는다. 클릭을 알리기만 하고 모드를 바꾸는 것은 앱이다.
+//
+// 장면 파일(ballpark-scene.js · festival-scene.js)이 지켜야 하는 모양 — 이 주석이 정본이다
+//
+//   export async function buildScene(model, ctx) → SceneHandle | null
+//     ctx.quality   'high' | 'low'                       low 면 텍스처를 줄인다
+//     ctx.signage   {title, lines[]}                      처음 그릴 전광판 글자(늘 채워서 온다)
+//     ctx.step(r)   async → boolean                       짓는 중간중간 await 한다(진행률 r 0~1 을 알리고 한 박자 쉰다).
+//                                                         false 가 오면 새 setVenue 가 왔다는 뜻 — 만든 것을 정리하고 null 을 돌려준다
+//   SceneHandle
+//     group                         THREE.Group. 조명도 이 안에 둔다(stage 는 scene 에 붙이고 뗄 뿐)
+//     pickSection(raycaster)        → sectionId | null           구역 집기(대리 메시 레이캐스트)
+//     pickSeat(raycaster, id)       → {row, seat} | null         열린 구역 좌석만 광선–점 거리로. 좌석 없는 장면은 늘 null
+//     pickGround(raycaster, id)     → [x, z] | null              area 구역 바닥을 누른 점. 좌석 장면은 늘 null
+//     setHighlight({hover, open, seat, zone, rest})             hover·open: sectionId|null, seat: {sectionId,row,seat}|null, zone: zoneId|null
+//                                                                rest: hover 가 포인터가 아니라 앱이 걸어 둔 구역일 때 true(안 써도 된다)
+//                                                                hover 는 가리킨 구역(밝게), open 은 구역 보기의 그 구역(좌석 상태 색)
+//     setSeatStates(id, Uint8Array)                              구역 안 일련 순서 0 빈 · 1 판매됨 · 2 내 좌석. 좌석 없는 장면은 무시
+//     setSignage({title, lines})
+//     view(mode, payload, aspect)   → {position:[x,y,z], target:[x,y,z], fov, look} | null
+//                                     'section'·'seat' 의 카메라 자리. look:true 는 눈높이 시야(끌어서 둘러보기).
+//                                     못 만들면 null — stage 는 seat→section→overview 순서로 물러난다.
+//                                     전체 보기('overview'·'preview')는 stage 가 model.bounds 로 정한다
+//     update(dt, time)              매 프레임(흐르는 글자, 시계)
+//     look(mode, instant)           (없어도 된다) → 그 모드의 화면 톤. 모드에 들어갈 때마다 한 번 부르고 stage 가 카메라 이동과 함께 부드럽게 옮긴다.
+//                                     instant 는 카메라가 날지 않고 바로 옮겨질 때 true(처음 그릴 때·reducedMotion) — 안 써도 된다
+//                                     { exposure, bloom:[strength, radius, threshold], fog:[hex, density], contrast, saturation, tint:[r,g,b], vignette, grain, ao:[세기, 반지름 m] }
+//                                     빠진 키는 stage 기본값(LOOK0 — look 이 없던 때의 값 그대로: 노출 1.05, 블룸 0.75/0.55/1.0, 안개 #070b16 0.0009,
+//                                     대비 1, 채도 1, 색조 1·1·1, 비네트 0, 낟알 0, ao 0·1). fog density 는 상한이다(멀리 물러나면 0.45/거리로 더 옅어진다)
+//     overview(aspect)              (없어도 된다) → 전체 보기 구도 { elevation(라디안), fill(화면 반폭 대비 경기장 반폭 0~1), azimuth(라디안),
+//                                     frame([[x, z]...] 땅 위의 점 — 좌석 면 말고도 화면 안에 넣을 것), xfill(frame 이 들어갈 반폭, 없으면 1) }
+//                                     fill 을 주면 좌석 면 밖의 것(돔·행사장 테두리)도 그 폭 안에 넣는다. azimuth 를 주면 세로 화면에서도 그 방위를 쓴다
+//                                     빠진 키는 stage 기본값(34°, 0.84, 0.42)
+//     lift(from, to)                (없어도 된다) → 구역·좌석 사이를 날 때 솟을 높이(m). from·to 는 {pos, target} (THREE.Vector3).
+//                                     없거나 0 이면 곧게 간다(야구장 — 솟으면 지붕을 뚫는다). 페스티벌은 관객 머리·무대 지붕 위로 넘어가게 값을 준다
+//     hook                          (없어도 된다) 눈높이(좌석) ↔ 전체 보기를 날 때 '보는 쪽 앞'으로 돌아 나가는 거리(m). 없으면 90(야구장 — 지붕을 피해 그라운드 위로 나간다).
+//                                     0 이면 돌아 나가지 않고 기본 경로(곧게 + 기본 솟음)로 간다
+//     hookTurn                      (없어도 된다) 그 비행에서 시선을 전체 보기 목표점 쪽으로 넘기는 구간 [시작, 끝](좌석에서 멀어진 정도 0~1). 없으면 [0.35, 0.75], 세로 화면은 [0.25, 0.55](가로 화각이 좁아 늦게 넘기면 구장이 화면을 벗어난다). 돔은 껍질을 나가기 전에 넘기도록 이르게 준다.
+//     dispose()                     만든 지오메트리·재질·텍스처를 전부 정리
+//   데우기: setVenue 는 새 장면의 첫 프레임 전에 group 안 모든 재질(visible=false 인 것도)의 셰이더를 미리 짓는다.
+//     그러니 나중에 쓸 메시·재질(구역 강조, 좌석 표시)도 buildScene 안에서 만들어 group 에 넣어 둔다 — 조작 중에 새로 만들면 그 프레임이 멈춘다
+//     environment                   (없어도 된다) 반사용 환경 그림 — 등장방형(mapping = EquirectangularReflectionMapping) 텍스처 한 장.
+//                                     stage 는 scene.environment 에 걸기만 한다(three 가 처음 쓸 때 PMREM 으로 바꾸고, 텍스처를 dispose 하면 같이 버린다).
+//                                     만들고 버리는 것은 장면 몫이다. 표준 재질(MeshStandardMaterial)만 영향을 받는다
+//     shadowDirty                   (없어도 된다) 그림자를 다시 구워야 하면 true 로 둔다 — stage 가 다음 프레임에 한 번 굽고 false 로 돌린다
+//
+// 실제 조명을 쓰는 장면이 켤 수 있는 것(안 쓰는 장면은 아무것도 안 해도 전과 같이 그려진다)
+//   그림자   high 에서만 켜져 있다(PCF — r186 부터 PCFSoft 는 없어졌고 PCF 가 부드러운 가장자리다, 번짐은 light.shadow.radius).
+//            장면이 light.castShadow · mesh.castShadow/receiveShadow 를 켜면 그려진다. 정지 장면이라 매 프레임 굽지 않는다 —
+//            그림자 범위(light.shadow.camera)나 드리우는 물체를 바꿨으면 handle.shadowDirty = true. 지도는 2048² 를 넘기지 않는다.
+//            low 에서는 꺼져 있으므로 장면이 꼭짓점 색 같은 것으로 어둠을 대신 넣는다
+//   맞닿는 곳의 어둠(GTAO)  high 에서만. look(mode) 의 ao: [세기 0~1, 반지름 m] 로 켠다(세기 0 이면 패스를 건너뛴다 — 기본값).
+//            반 해상도로 불투명 메시의 깊이·법선을 한 번 더 그려 계산한다. 점·선·투명 재질·userData.noAO = true 인 물체는 빠진다
+//            (빛무리 판·하늘처럼 그늘을 만들면 안 되는 불투명 메시에는 noAO 를 건다)
+//   MSAA     합성 대상에 high 4 · low 2 표본
+//   반사     handle.environment(위)
+//
+// 마지막 패스(grade) — 블룸 뒤 한 번에: ACES 톤매핑(노출) → sRGB → 채도 → 대비(화면 값 0.5 축) → 색조(어두운 곳에만 곱한다. 밝은 곳은 그대로)
+//   → 비네트(가장자리를 1-vignette 까지 어둡게) → 낟알(±grain/2, 어두운 그라데이션의 줄무늬를 깬다). 값은 장면의 look(mode) 가 정한다.
+//   low 품질도 같은 길을 탄다(블룸은 해상도 절반). 화소 비율 상한은 둘 다 1.5.
+//
+// setInsets({left, right, top, bottom}) — CSS px, 기본 0. 화면 위에 글자·목록·패널이 덮는 자리를 알려 주면 전체 보기·미리보기에서
+//   경기장(좌석 면 윤곽)을 남은 네모 안에 맞추고 그 가운데에 놓는다(카메라 view offset — 집기·project() 도 같이 따라간다).
+//   전부 0 이면 전과 같은 구도. 구역 보기·좌석 시야에는 쓰지 않는다(그 모드로 가면 부드럽게 0 으로 돌아간다).
+//
+// 이벤트(on(type, cb) → 해제 함수): progress(0~1) · ready · sectionhover · sectionclick · seathover · seatclick · groundclick ·
+//   modechange({mode, settled}) · frame · contextlost. setVenue 가 새 setVenue 에 밀려 버려지면 ready 없이 그냥 끝난다.
+//   modechange 의 settled:false 뒤에는 반드시 settled:true 가 따라온다 — 나는 도중에 setMode · resetLook 이 끼어들어도 마지막 움직임이 끝날 때 낸다.
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { buildScene as buildBallpark } from './ballpark-scene.js';
+import { buildScene as buildFestival } from './festival-scene.js';
+
+const D2R = Math.PI / 180;
+const NIGHT = 0x070b16;
+const DRAG = 6; // 이만큼(px) 움직이면 클릭이 아니라 끌기
+const OVERVIEW_FOV = 34;
+const EL = [25 * D2R, 75 * D2R];
+const OVERVIEW0 = { elevation: 34 * D2R, fill: 0.84, azimuth: 0.42 }; // 홈 뒤에서 3루 쪽으로 조금 돈 자리
+const LOOK0 = { exposure: 1.05, bloom: [0.75, 0.55, 1.0], fog: [NIGHT, 0.0009], contrast: 1, saturation: 1, tint: [1, 1, 1], vignette: 0, grain: 0, ao: [0, 1] };
+const LIFT = 0.07; // 전체 보기: 바라보는 점을 거리×LIFT 만큼 내려 경기장을 화면 가운데보다 조금 위에 둔다(아래 HUD 줄을 피한다)
+const YAW_MAX = 110 * D2R;
+const PITCH = [-35 * D2R, 25 * D2R];
+const MODES = ['preview', 'overview', 'section', 'seat'];
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const ease = (s) => (s < 0.5 ? 4 * s * s * s : 1 - (-2 * s + 2) ** 3 / 2);
+
+export function createStage(canvas, { quality = 'high', reducedMotion = false } = {}) {
+  const low = quality === 'low';
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); // 전부 합성기 대상에 그리므로 캔버스 쪽 다중표본은 쓰이지 않는다
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); // 2 로 두면 2880x1800 에서 GPU 한 프레임이 17ms 로 예산을 넘는다
+  renderer.toneMapping = THREE.NoToneMapping; // 톤매핑은 마지막 패스가 한다
+  renderer.shadowMap.enabled = !low;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false; // 장면이 shadowDirty 로 알릴 때만 굽는다
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(NIGHT);
+  scene.fog = new THREE.FogExp2(NIGHT, 0.0009);
+  const camera = new THREE.PerspectiveCamera(OVERVIEW_FOV, 1, 0.1, 9000);
+
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: low ? 2 : 4 }));
+  composer.addPass(new RenderPass(scene, camera));
+  // 맞닿는 곳의 어둠: 깊이·법선을 그릴 때 그늘을 만들면 안 되는 것(투명 재질·noAO)을 잠깐 숨긴다(점·선은 패스가 스스로 뺀다)
+  const gtao = low ? null : new GTAOPass(scene, camera);
+  if (gtao) {
+    gtao.enabled = false;
+    gtao.updateGtaoMaterial({ samples: 8 }); // 기본 16 — 2880 폭에서 프레임을 8ms 안에 두려고 절반으로(뒤의 번짐 패스가 거친 결을 고른다)
+    gtao.updatePdMaterial({ samples: 8 });
+    const render = gtao.render.bind(gtao), setSize = gtao.setSize.bind(gtao), hidden = [];
+    gtao.setSize = (w, h) => setSize(Math.ceil(w / 4), Math.ceil(h / 4)); // 그늘은 4분의 1 해상도로 — 장면을 한 번 더 그리는 패스라 절반이면 프레임이 11ms 를 넘는다(부드러운 어둠이라 차이가 안 보인다)
+    gtao.render = (...args) => {
+      scene.traverse((o) => { if (o.visible && o.isMesh && (o.userData.noAO || o.material.transparent)) { o.visible = false; hidden.push(o); } });
+      render(...args);
+      for (const o of hidden) o.visible = true;
+      hidden.length = 0;
+    };
+    composer.addPass(gtao);
+  }
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.75, 0.55, 1.0);
+  composer.addPass(bloom);
+  const grade = new ShaderPass(new THREE.ShaderMaterial({
+    toneMapped: false,
+    uniforms: {
+      tDiffuse: { value: null }, exposure: { value: 1 }, contrast: { value: 1 }, saturation: { value: 1 },
+      tint: { value: new THREE.Vector3(1, 1, 1) }, vignette: { value: 0 }, grain: { value: 0 }, seed: { value: 0 },
+    },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float exposure, contrast, saturation, vignette, grain, seed; uniform vec3 tint; varying vec2 vUv;
+      vec3 fit(vec3 v) { vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081; return a / b; }
+      void main() {
+        vec3 c = texture2D(tDiffuse, vUv).rgb * exposure / 0.6;
+        c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c;
+        c = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * fit(c);
+        c = clamp(c, 0.0, 1.0);
+        c = mix(c * 12.92, 1.055 * pow(c, vec3(0.41666)) - 0.055, step(0.0031308, c));
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c = mix(vec3(l), c, saturation);
+        c = (c - 0.5) * contrast + 0.5;
+        c *= mix(tint, vec3(1.0), smoothstep(0.0, 0.55, l));
+        c *= 1.0 - vignette * smoothstep(0.35, 1.0, length((vUv - 0.5) * vec2(1.25, 1.45)));
+        c += (fract(sin(dot(gl_FragCoord.xy + seed, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * grain;
+        gl_FragColor = vec4(c, 1.0);
+      }`,
+  }));
+  composer.addPass(grade);
+  // 화면 톤: 지금 값(lk)이 목표(lkTo)를 따라간다
+  const fogTo = new THREE.Color(NIGHT);
+  let lk = null, lkTo = { ...LOOK0 };
+  function setLook(instant) {
+    lkTo = { ...LOOK0, ...(sc?.look?.(mode, !!instant) ?? {}) };
+    fogTo.set(lkTo.fog[0]);
+    if (instant) lk = null;
+  }
+  function applyLook(dt) {
+    // 카메라가 나는 동안은 톤도 그 걸음(anim.k)으로 옮긴다 — 시간으로만 섞으면 카메라가 눈높이를 떠나기도 전에 전체 보기의 노출·번짐이 먼저 와서 화면이 밝아졌다 어두워진다
+    const k = !lk ? 1 : anim?.k ?? 1 - Math.exp(-dt * 5);
+    const mix = (a, b) => a + (b - a) * k;
+    lk ??= { bloom: [], tint: [], ao: [] };
+    for (const key of ['exposure', 'contrast', 'saturation', 'vignette', 'grain']) lk[key] = mix(lk[key] ?? 0, lkTo[key]);
+    for (let i = 0; i < 3; i++) { lk.bloom[i] = mix(lk.bloom[i] ?? 0, lkTo.bloom[i]); lk.tint[i] = mix(lk.tint[i] ?? 0, lkTo.tint[i]); }
+    lk.fog = mix(lk.fog ?? 0, lkTo.fog[1]);
+    lk.ao[0] = mix(lk.ao[0] ?? 0, lkTo.ao[0]);
+    lk.ao[1] = mix(lk.ao[1] ?? lkTo.ao[1], lkTo.ao[1]);
+    if (gtao) {
+      gtao.enabled = lk.ao[0] > 0.01;
+      gtao.blendIntensity = lk.ao[0];
+      gtao.gtaoMaterial.uniforms.radius.value = lk.ao[1];
+    }
+    scene.fog.color.lerp(fogTo, k);
+    [bloom.strength, bloom.radius, bloom.threshold] = lk.bloom;
+    if (low) { bloom.radius *= 0.3; bloom.strength *= 0.8; } // 절반 해상도라 같은 반지름이 화면에서는 두 배로 퍼진다 — 좁혀서 high 와 같은 번짐 폭으로
+    const u = grade.uniforms;
+    u.exposure.value = lk.exposure; u.contrast.value = lk.contrast; u.saturation.value = lk.saturation;
+    u.vignette.value = lk.vignette; u.grain.value = lk.grain; u.tint.value.fromArray(lk.tint);
+    u.seed.value = (u.seed.value + 7.31) % 100;
+  }
+
+  // ---- 이벤트 ----
+  const handlers = {};
+  const emit = (type, arg) => { for (const cb of handlers[type] ?? []) cb(arg); };
+
+  // ---- 상태 ----
+  let model = null, sc = null, buildId = 0, building = false;
+  let mode = 'preview', payload = {};
+  let view = null; // sc.view() 결과(section·seat)
+  let look = null; // 눈높이 시야 {yaw0, pitch0, yaw, pitch}
+  const orbit = { az: OVERVIEW0.azimuth, az0: OVERVIEW0.azimuth, el: OVERVIEW0.elevation, el0: OVERVIEW0.elevation, zoom: 1, fits: null, sx: null, sy: null, target: new THREE.Vector3() };
+  let anim = null; // {from:{pos,target,fov}, t0, dur}
+  const curTarget = new THREE.Vector3();
+  const states = new Map();
+  let hoverExt = null;
+  const hoverPtr = { section: null, seat: null };
+  let zone = null;
+  let width = 1, height = 1;
+  const insets = { left: 0, right: 0, top: 0, bottom: 0 };
+  const shift = { x: 0, y: 0, snap: true }; // 화면을 옮기는 양(px, 오른쪽·아래가 +) — 지금 값. 전체 보기에서의 목표는 방위마다 orbit.sx · sy
+
+  // ---- 카메라 자리 ----
+  const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+
+  function orbitPose() {
+    const d = ringAt(orbit.fits, orbit.az, 300) * orbit.zoom;
+    const t = orbit.target;
+    return {
+      pos: new THREE.Vector3(t.x + d * Math.sin(orbit.az) * Math.cos(orbit.el), t.y + d * Math.sin(orbit.el), t.z + d * Math.cos(orbit.az) * Math.cos(orbit.el)),
+      target: new THREE.Vector3(t.x, t.y - d * LIFT, t.z),
+      fov: OVERVIEW_FOV,
+    };
+  }
+
+  function restPose() {
+    if (!view) return orbitPose();
+    if (!look) return { pos: v3(view.position), target: v3(view.target), fov: view.fov };
+    const yaw = look.yaw0 + look.yaw, pitch = look.pitch0 + look.pitch;
+    const pos = v3(view.position);
+    const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    return { pos, target: pos.clone().addScaledVector(dir, 40), fov: view.fov };
+  }
+
+  // 전체 보기 거리: 구역 윤곽(좌석 면) 점이 모두 화면 폭 84%·위아래 HUD 줄 안에 드는 거리를 방위 16곳에서 구해 두고,
+  // 도는 동안은 그 사이를 이어 쓴다(부채꼴 구장이 어느 방향에서도 화면을 고르게 채운다. 거리는 천천히 숨 쉬듯 바뀐다).
+  // 덮인 자리(setInsets)가 있으면 윤곽의 가운데를 남은 네모의 가운데로 옮길 양도 방위마다 구한다 — 가운데가 구도 중심에서 벗어난 행사장은
+  // 방위에 따라 화면에서 치우치는 쪽이 달라, 한 방위 값만 쓰면 돌릴 때 화면 밖으로 밀려난다
+  const FITS = 16;
+  function computeFit() {
+    if (!model) return;
+    const { min, max } = model.bounds;
+    orbit.target.set((min[0] + max[0]) / 2, 0, (min[2] + max[2]) / 2);
+    const corners = [];
+    for (const s of model.sections) {
+      // 윤곽이 긴 구역(야구장 좌석 띠)은 점을 건너뛰고, 꼭짓점 몇 개짜리(페스티벌 구역)는 다 쓴다
+      for (let i = 0; i < s.outline.length; i += s.outline.length > 12 ? 3 : 1) {
+        const [x, z] = s.outline[i];
+        corners.push(new THREE.Vector3(x, 0, z), new THREE.Vector3(x, s.center[1] * 1.5 + 2, z));
+      }
+    }
+    // 좌석 면 밖으로 크게 솟거나 퍼지는 것도 화면 안에 넣는다(위 HUD 줄에는 걸쳐도 된다): 돔(장면과 같은 타원 단면), 페스티벌 행사장 테두리와 무대 꼭대기. 장면이 준 점(frame — 야구장의 광장 둘레)은 HUD 줄 밑에 깔려도 되고 화면 안에만 있으면 된다
+    const extras = [];
+    const g = model.geo;
+    if (g?.dome) {
+      const { rim, rimY, apexY } = g.dome;
+      const cx = rim.reduce((a, p) => a + p[0], 0) / rim.length, cz = rim.reduce((a, p) => a + p[1], 0) / rim.length;
+      for (const th of [0, 0.5, 1]) for (const [x, z] of rim) extras.push(new THREE.Vector3(cx + (x - cx) * Math.cos(th), rimY + (apexY - rimY) * Math.sin(th), cz + (z - cz) * Math.cos(th)));
+    }
+    if (model.kind === 'festival') {
+      for (const [x, z] of g.ground.outline) extras.push(new THREE.Vector3(x, 0, z));
+      for (const s of g.stages) extras.push(new THREE.Vector3(s.pos[0], s.height, s.pos[1]));
+    }
+    const given = sc?.overview?.(width / height) ?? {};
+    const frame = (given.frame ?? []).map(([x, z]) => new THREE.Vector3(x, 0, z)); // HUD 줄에 덮여도 되지만 화면 밖으로 나가면 안 되는 것
+    if (!corners.length) for (const x of [min[0], max[0]]) for (const z of [min[2], max[2]]) corners.push(new THREE.Vector3(x, 0, z));
+    const cam = new THREE.PerspectiveCamera(OVERVIEW_FOV, width / height, 1, 1e5);
+    const p = new THREE.Vector3();
+    const ov = { ...OVERVIEW0, ...given };
+    // 좌석 면 밖의 것(돔·행사장 테두리)이 들어갈 폭: 장면이 fill 을 줬으면 그 값, 아니면 화면 끝까지
+    const xfill = given.fill ?? 0.97, ffill = given.xfill ?? 1;
+    // 덮인 자리(setInsets)가 있으면 화면 가장자리 대신 남은 네모의 크기에 맞춘다
+    const covered = insets.left + insets.right + insets.top + insets.bottom > 0;
+    // 좁은 화면에서 바닥 시트를 열면 남는 띠가 화면 높이의 15% 쯤이다 — 작아지더라도 그 안에 넣는다
+    const fw = Math.max(0.3, 1 - (insets.left + insets.right) / width), fh = Math.max(0.1, 1 - (insets.top + insets.bottom) / height);
+    const box = (pts) => {
+      const b = [Infinity, -Infinity, Infinity, -Infinity];
+      for (const c of pts) { p.copy(c).project(cam); b[0] = Math.min(b[0], p.x); b[1] = Math.max(b[1], p.x); b[2] = Math.min(b[2], p.y); b[3] = Math.max(b[3], p.y); }
+      return pts.length ? b : [0, 0, 0, 0];
+    };
+    // 사용자가 돌려 둔 각도는 두고, 기본 자리에 있던 것만 새 기본 자리로 옮긴다(가로·세로 화면이 바뀔 때)
+    if (orbit.el === orbit.el0) orbit.el = ov.elevation;
+    const azHome = orbit.az === orbit.az0;
+    const EL0 = orbit.el0 = ov.elevation;
+    const aim = (az, d) => {
+      cam.position.set(orbit.target.x + d * Math.sin(az) * Math.cos(EL0), d * Math.sin(EL0), orbit.target.z + d * Math.cos(az) * Math.cos(EL0));
+      cam.lookAt(orbit.target.x, -d * LIFT, orbit.target.z);
+      cam.updateMatrixWorld();
+    };
+    orbit.fits = [];
+    orbit.sx = [];
+    orbit.sy = [];
+    for (let k = 0; k < FITS; k++) {
+      const az = (k / FITS) * Math.PI * 2;
+      let lo = 10, hi = 5000;
+      for (let i = 0; i < 24; i++) {
+        const d = (lo + hi) / 2;
+        aim(az, d);
+        let ok;
+        if (covered) {
+          const a = box(corners), b = box(extras), c = box(frame);
+          ok = a[1] - a[0] <= 2 * ov.fill * fw && a[3] - a[2] <= 1.62 * fh && b[1] - b[0] <= 2 * xfill * fw && b[3] - b[2] <= 1.8 * fh && c[1] - c[0] <= 2 * ffill * fw && c[3] - c[2] <= 1.94 * fh;
+        } else {
+          ok = corners.every((c) => { p.copy(c).project(cam); return Math.abs(p.x) <= ov.fill && p.y <= 0.8 && p.y >= -0.82; })
+            && extras.every((c) => { p.copy(c).project(cam); return Math.abs(p.x) <= xfill && p.y <= 0.97 && p.y >= -0.82; })
+            && frame.every((c) => { p.copy(c).project(cam); return Math.abs(p.x) <= ffill && Math.abs(p.y) <= 0.97; });
+        }
+        if (ok) hi = d; else lo = d;
+      }
+      orbit.fits.push(hi);
+      aim(az, hi);
+      const a = covered ? box(model.kind === 'festival' && extras.length ? extras : corners) : null; // 페스티벌은 행사장 테두리의 가운데
+      orbit.sx.push(a ? ((insets.left - insets.right) / width - (a[0] + a[1]) / 2) * (width / 2) : 0);
+      orbit.sy.push(a ? ((insets.top - insets.bottom) / height + (a[2] + a[3]) / 2) * (height / 2) : 0);
+    }
+    // 세로 화면의 페스티벌은 관객 쪽 반원(무대가 화면 위)에서 가장 가까이 설 수 있는 방위로 본다 — 긴 행사장이 세로로 눕는다.
+    // 장면이 방위를 줬으면 그 값을 그대로 따른다
+    orbit.az0 = ov.azimuth;
+    if (model.kind === 'festival' && width < height && given.azimuth == null) {
+      let best = Infinity;
+      for (let k = 0; k < FITS; k++) {
+        const az = (k / FITS) * Math.PI * 2;
+        if (Math.cos(az) > 0 && orbit.fits[k] < best) { best = orbit.fits[k]; orbit.az0 = az; }
+      }
+    }
+    if (azHome) orbit.az = orbit.az0;
+  }
+
+  // 방위 az 에서의 값 — 방위 16곳에서 구해 둔 f(전체 보기 거리 · 화면 옮김)의 이웃한 두 값을 부드럽게 잇는다
+  function ringAt(f, az, none = 0) {
+    if (!f?.length) return none;
+    const u = (((az / (Math.PI * 2)) * FITS) % FITS + FITS) % FITS, i = Math.floor(u), w = u - i;
+    const s = w * w * (3 - 2 * w);
+    return f[i] * (1 - s) + f[(i + 1) % FITS] * s;
+  }
+
+  function applyPose(p) {
+    camera.position.copy(p.pos);
+    curTarget.copy(p.target);
+    camera.lookAt(curTarget);
+    if (camera.fov !== p.fov) camera.fov = p.fov;
+  }
+
+  // 지금 모드의 카메라 자리를 정하고(못 정하면 한 단계씩 물러난다) 날아가거나 바로 옮긴다
+  function enter(instant) {
+    const wasNear = !!view, wasLook = !!look;
+    view = null;
+    look = null;
+    if (mode === 'seat') {
+      view = sc.view('seat', payload, camera.aspect);
+      if (!view) mode = 'section';
+    }
+    if (mode === 'section') {
+      view = sc.view('section', payload, camera.aspect);
+      if (!view) mode = 'overview';
+    }
+    if (view?.look) {
+      const d = v3(view.target).sub(v3(view.position));
+      look = { yaw0: Math.atan2(d.x, d.z), pitch0: Math.atan2(d.y, Math.hypot(d.x, d.z)), yaw: 0, pitch: 0 };
+    }
+    clearPointerHover();
+    hoverAt ??= lastAt; // 포인터는 그대로여도 밑에 놓인 것이 바뀐다 — 카메라가 멈춘 프레임에 그 자리를 다시 집는다
+    refreshHighlight();
+    setLook(instant || reducedMotion);
+    if (instant || reducedMotion) {
+      anim = null;
+      shift.snap = true;
+      applyPose(restPose());
+      emit('modechange', { mode, settled: true });
+      return;
+    }
+    const from = { pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov };
+    const dist = from.pos.distanceTo(restPose().pos);
+    // 구역·좌석 사이는 서로 보이는 자리라 곧게 간다(솟아올랐다 내려오면 지붕을 뚫고 지나가 한 프레임이 하얗게 튄다)
+    anim = { from, t0: performance.now(), dur: 600 + 200 * clamp(dist / 300, 0, 1), flat: wasNear && !!view, hook: wasLook !== !!look && !(wasNear && !!view) && (sc.hook ?? 90) };
+    emit('modechange', { mode, settled: false });
+  }
+
+  function refreshHighlight() {
+    if (!sc) return;
+    // 좌석 상태 색은 구역 보기에서만 — 좌석 시야에서는 앞줄이 빛나는 타일로 시야를 가린다
+    const open = mode === 'section' ? payload.sectionId ?? null : null;
+    const ext = hoverExt?.sectionId ? hoverExt : null;
+    sc.setHighlight({
+      hover: hoverPtr.section ?? ext?.sectionId ?? null,
+      open,
+      seat: hoverPtr.seat ?? (ext && Number.isInteger(ext.row) && Number.isInteger(ext.seat) ? ext : null),
+      zone,
+      rest: !hoverPtr.section && !!ext, // 포인터가 아니라 앱이 걸어 둔 구역(고른 구역) — 장면은 나머지를 한 단 어둡게 해도 된다
+    });
+  }
+
+  function clearPointerHover() {
+    if (hoverPtr.section) emit('sectionhover', null);
+    if (hoverPtr.seat) emit('seathover', null);
+    hoverPtr.section = hoverPtr.seat = null;
+    canvas.style.cursor = '';
+  }
+
+  // ---- 입력 ----
+  canvas.style.touchAction = 'none';
+  const raycaster = new THREE.Raycaster();
+  const pointers = new Map();
+  let press = null; // {x, y, moved}
+  let pinch = 0;
+  let hoverAt = null, lastAt = null; // 다음 프레임에 집을 화면 좌표, 포인터가 마지막으로 있던 자리(카메라가 움직인 뒤 다시 집는다)
+
+  function rayAt(x, y) {
+    const r = canvas.getBoundingClientRect();
+    raycaster.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+    return raycaster;
+  }
+
+  const interactive = () => sc && !anim && mode !== 'preview';
+
+  function drag(dx, dy) {
+    if (mode === 'overview') {
+      orbit.az -= dx * 0.006;
+      orbit.el = clamp(orbit.el + dy * 0.005, EL[0], EL[1]);
+    } else if (look) {
+      look.yaw = clamp(look.yaw + dx * 0.004, -YAW_MAX, YAW_MAX);
+      look.pitch = clamp(look.pitch + dy * 0.004, PITCH[0], PITCH[1]);
+    }
+  }
+
+  function zoomBy(f) {
+    if (mode === 'overview') orbit.zoom = clamp(orbit.zoom * f, 0.42, 1.3);
+  }
+
+  function onDown(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return; // 우클릭은 메뉴가 떠서 pointerup 이 안 올 수 있다 — 남으면 그 뒤 누름이 전부 끌기·두 손가락으로 읽힌다
+    canvas.setPointerCapture?.(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) press = { x: e.clientX, y: e.clientY, moved: false, button: e.button };
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = Math.hypot(a.x - b.x, a.y - b.y);
+      if (press) press.moved = true;
+    }
+  }
+
+  function onMove(e) {
+    const p = pointers.get(e.pointerId);
+    if (e.pointerType === 'mouse' || !p) hoverAt = lastAt = { x: e.clientX, y: e.clientY };
+    if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX;
+    p.y = e.clientY;
+    if (!interactive()) return;
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch > 0 && d > 0) zoomBy(pinch / d);
+      pinch = d;
+      return;
+    }
+    if (press && !press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= DRAG) press.moved = true;
+    if (press?.moved) drag(dx, dy);
+  }
+
+  function onUp(e) {
+    pointers.delete(e.pointerId);
+    if (pointers.size === 0) {
+      if (press && !press.moved && press.button === 0 && e.type !== 'pointercancel') click(e.clientX, e.clientY); // 취소된 터치는 누름이 아니다
+      press = null;
+    }
+    if (pointers.size < 2) pinch = 0;
+  }
+
+  function onLeave(e) {
+    if (e.pointerType === 'mouse' && !pointers.size) {
+      hoverAt = lastAt = null;
+      if (hoverPtr.section || hoverPtr.seat) { clearPointerHover(); refreshHighlight(); }
+    }
+  }
+
+  function onWheel(e) {
+    if (!interactive() || mode !== 'overview') return;
+    e.preventDefault();
+    // deltaY 는 픽셀이 아닐 수 있다 — 파이어폭스 마우스 휠은 줄 단위(deltaMode 1), 드물게 쪽 단위(2)
+    zoomBy(Math.exp(e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? height : 1) * 0.0012));
+    hoverAt ??= lastAt;
+  }
+
+  function click(x, y) {
+    if (!interactive()) return;
+    const ray = rayAt(x, y);
+    const open = payload.sectionId;
+    if (mode === 'overview') {
+      const id = sc.pickSection(ray);
+      if (id) emit('sectionclick', { sectionId: id });
+      return;
+    }
+    if (mode === 'section') {
+      const seat = sc.pickSeat(ray, open);
+      if (seat) return emit('seatclick', { sectionId: open, row: seat.row, seat: seat.seat });
+      const id = sc.pickSection(ray);
+      if (id && id !== open) return emit('sectionclick', { sectionId: id });
+      const pt = sc.pickGround(ray, open);
+      if (pt) emit('groundclick', { sectionId: open, point: pt });
+    }
+  }
+
+  // 가리킨 것 — 프레임마다 한 번만 집는다
+  function pickHover() {
+    if (!hoverAt || !interactive()) return; // 카메라가 움직이는 동안에는 자리를 들고 있다가 멈춘 프레임에 집는다
+    const at = hoverAt;
+    hoverAt = null;
+    if (press?.moved || mode === 'seat') return;
+    camera.updateMatrixWorld(); // 이 프레임의 자세로 집는다(행렬은 그릴 때에야 갱신된다)
+    const ray = rayAt(at.x, at.y);
+    let seat = null, section = null;
+    if (mode === 'section') {
+      const s = sc.pickSeat(ray, payload.sectionId);
+      if (s) seat = { sectionId: payload.sectionId, row: s.row, seat: s.seat };
+    }
+    if (!seat) {
+      section = sc.pickSection(ray);
+      if (mode === 'section' && section === payload.sectionId) section = null;
+    }
+    const sameSeat = seat && hoverPtr.seat && seat.row === hoverPtr.seat.row && seat.seat === hoverPtr.seat.seat;
+    let changed = false;
+    if (!sameSeat && (seat || hoverPtr.seat)) {
+      hoverPtr.seat = seat;
+      emit('seathover', seat);
+      changed = true;
+    }
+    if (section !== hoverPtr.section) {
+      hoverPtr.section = section;
+      emit('sectionhover', section ? { sectionId: section } : null);
+      changed = true;
+    }
+    if (changed) refreshHighlight();
+    canvas.style.cursor = seat || section ? 'pointer' : '';
+  }
+
+  canvas.addEventListener('pointerdown', onDown);
+  canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerup', onUp);
+  canvas.addEventListener('pointercancel', onUp);
+  canvas.addEventListener('pointerleave', onLeave);
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+
+  // ---- 크기·가시성·컨텍스트 ----
+  function resize() {
+    width = Math.max(1, canvas.clientWidth);
+    height = Math.max(1, canvas.clientHeight);
+    // 화소 비율은 바뀔 수 있다(브라우저 확대·축소, 화소 밀도가 다른 모니터로 옮김) — 그때마다 다시 정한다
+    // 큰 창에서는 그리는 화소가 2048² 을 넘지 않게 한 번 더 누른다(1440x900 은 1.5 그대로)
+    const pr = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt((2048 * 2048) / (width * height)));
+    if (pr !== renderer.getPixelRatio()) { renderer.setPixelRatio(pr); composer.setPixelRatio(pr); }
+    renderer.setSize(width, height, false);
+    composer.setSize(width, height);
+    if (low) bloom.setSize((width * pr) / 2, (height * pr) / 2);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    computeFit();
+    hoverAt ??= lastAt;
+    // 구역 보기는 화면 폭에 맞춰 거리를 정하므로 다시 구한다
+    if (sc && mode === 'section' && view && !look) {
+      view = sc.view('section', payload, camera.aspect) ?? view;
+      if (!anim) applyPose(restPose());
+    }
+  }
+  const ro = new ResizeObserver(resize);
+  ro.observe(canvas);
+  resize();
+  // 창을 다른 모니터로 옮기면 크기는 그대로고 화소 밀도만 바뀐다 — 크기 관찰자가 안 울리니 밀도 질의로 듣는다(한 번 울리면 새 밀도로 다시 건다)
+  let dprQuery = null;
+  const onDpr = () => { watchDpr(); resize(); };
+  const watchDpr = () => { dprQuery = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`); dprQuery.addEventListener('change', onDpr, { once: true }); };
+  watchDpr();
+
+  let raf = 0, last = performance.now(), lost = false;
+  function start() {
+    if (!raf && !lost && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); }
+  }
+  function stop() {
+    cancelAnimationFrame(raf);
+    raf = 0;
+  }
+  const onVisibility = () => (document.hidden ? stop() : start());
+  document.addEventListener('visibilitychange', onVisibility);
+  const onLost = (e) => {
+    e.preventDefault();
+    lost = true;
+    stop();
+    emit('contextlost');
+  };
+  canvas.addEventListener('webglcontextlost', onLost);
+
+  // ---- 프레임 ----
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (sc) {
+      if (anim) {
+        const e = clamp((now - anim.t0) / anim.dur, 0, 1), s = ease(e);
+        const to = restPose(), f = anim.from;
+        if (!anim.quiet) { anim.k = (s - (anim.s ?? 0)) / (1 - (anim.s ?? 0) || 1); anim.s = s; }
+        const lift = (anim.flat ? sc.lift?.(f, to) ?? 0 : Math.min(40, f.pos.distanceTo(to.pos) * 0.22)) * Math.sin(Math.PI * s);
+        let pos = f.pos.clone().lerp(to.pos, s).add(new THREE.Vector3(0, lift, 0));
+        if (anim.hook) {
+          // 좌석 ↔ 전체 보기: 좌석이 보는 쪽(그라운드)으로 먼저 나갔다가 오르내린다 — 곧게 가면 지붕을 뚫고 지나가 두 프레임이 까맣다
+          const seat = look ? to : f, via = seat.pos.clone().addScaledVector(seat.target.clone().sub(seat.pos).setY(0).normalize(), anim.hook);
+          pos = f.pos.clone().multiplyScalar((1 - s) ** 2).addScaledVector(via, 2 * (1 - s) * s).addScaledVector(to.pos, s * s);
+        }
+        let target = f.target.clone().lerp(to.target, s);
+        if (anim.flat || anim.hook) {
+          // 보는 방향을 각도로 돌린다 — 목표점을 곧게 이으면 스탠드를 보던 눈이 그라운드 쪽으로 두 프레임 만에 뒤집혀 화면 밝기가 계단처럼 튄다.
+          // 갈고리 비행도 같다: 그라운드 안쪽으로 나간 카메라가 전체 보기의 목표점(구장 가운데 바닥) 바로 위를 지나며 잔디를 수직으로 내려다본다
+          const a = f.target.clone().sub(f.pos), b = to.target.clone().sub(to.pos);
+          const ya = Math.atan2(a.x, a.z), yb = Math.atan2(b.x, b.z), yaw = ya + Math.atan2(Math.sin(yb - ya), Math.cos(yb - ya)) * s;
+          const pa = Math.atan2(a.y, Math.hypot(a.x, a.z)), pitch = pa + (Math.atan2(b.y, Math.hypot(b.x, b.z)) - pa) * s;
+          const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+          // 갈고리 비행의 전체 보기 쪽 절반은 그 목표점(구장 가운데)을 바라보는 쪽으로 넘긴다 — 각도로만 돌리면 높이 오른 카메라가 구장을 화면 밖에 두고 그 너머 도시를 본다
+          if (anim.hook) dir.lerp((look ? f : to).target.clone().sub(pos).normalize(), THREE.MathUtils.smoothstep(look ? 1 - s : s, ...(sc.hookTurn ?? (camera.aspect < 1 ? [0.25, 0.55] : [0.35, 0.75])))).normalize();
+          target = dir.multiplyScalar(a.length() + (b.length() - a.length()) * s).add(pos);
+        }
+        applyPose({ pos, target, fov: f.fov + (to.fov - f.fov) * s });
+        if (e >= 1) {
+          if (!anim.quiet) emit('modechange', { mode, settled: true });
+          anim = null;
+        }
+      } else {
+        // 저절로 도는 것은 홈 미리보기뿐이다. 전체 보기는 멈춰 있다
+        if (mode === 'preview' && !reducedMotion) orbit.az += dt * 0.05;
+        applyPose(restPose());
+      }
+      pickHover();
+      sc.update(dt, now / 1000);
+      if (sc.shadowDirty) { renderer.shadowMap.needsUpdate = true; sc.shadowDirty = false; }
+    }
+    // 안개는 보는 거리에 맞춰 옅게 — 세로 화면처럼 멀리 물러난 전체 보기가 안개에 묻히지 않는다
+    applyLook(dt);
+    scene.fog.density = Math.min(lk.fog, 0.45 / camera.position.distanceTo(curTarget));
+    // 가까운 면: 눈높이 시야는 바짝, 멀리서는 깊이 정밀도를 위해 멀리
+    camera.near = look && !anim ? 0.1 : clamp(camera.position.distanceTo(curTarget) * 0.012, 0.1, 6);
+    // 덮인 자리만큼 화면 옮기기(전체 보기·미리보기에서만, 다른 모드로 가면 0 으로)
+    const orbiting = mode === 'overview' || mode === 'preview', sk = shift.snap ? 1 : 1 - Math.exp(-dt * 6);
+    shift.x += ((orbiting ? ringAt(orbit.sx, orbit.az) : 0) - shift.x) * sk;
+    shift.y += ((orbiting ? ringAt(orbit.sy, orbit.az) : 0) - shift.y) * sk;
+    shift.snap = false;
+    if (Math.abs(shift.x) + Math.abs(shift.y) > 0.25) camera.setViewOffset(width, height, -shift.x, -shift.y, width, height);
+    else if (camera.view) camera.clearViewOffset();
+    camera.updateProjectionMatrix();
+    composer.render(dt);
+    emit('frame');
+  }
+  start();
+
+  // ---- 공개 메서드 ----
+  const stage = {
+    async setVenue(next, { signage } = {}) {
+      const id = ++buildId;
+      building = true;
+      states.clear();
+      emit('progress', 0);
+      const build = next.kind === 'festival' ? buildFestival : buildBallpark;
+      let built;
+      try {
+        built = await build(next, {
+          quality,
+          signage: signage ?? { title: next.data?.name ?? '', lines: [] },
+          step: async (r) => {
+            if (id !== buildId) return false;
+            emit('progress', Math.min(0.95, r));
+            await new Promise((res) => setTimeout(res, 0));
+            return id === buildId;
+          },
+        });
+      } catch (err) {
+        if (id === buildId) building = false;
+        throw err;
+      }
+      if (!built) return;
+      if (id !== buildId) { built.dispose(); return; }
+      building = false;
+      if (sc) {
+        scene.remove(sc.group);
+        sc.dispose();
+      }
+      sc = built;
+      model = next;
+      scene.add(sc.group);
+      scene.environment = sc.environment ?? null;
+      // 데우기: 새 장면의 셰이더를 첫 프레임 전에 전부 짓고(안 보이는 재질까지) 한 번씩 써 둔다. 안 그러면 처음 그려지는 재질(구역 강조·좌석 표시)이
+      // 첫 조작의 프레임에서 지어지는데, 그때 GPU 에 되묻는 호출(유니폼·속성 자리)이 밀린 그리기가 다 끝나기를 기다려 화면이 몇 초 멈춘다.
+      // 그려질 때와 같은 조건(합성기 대상)으로 짓는다. 빛 수도 여기서 정해져 그림자를 다시 구울 때 깊이 셰이더가 새로 지어지지 않는다
+      const rt = renderer.getRenderTarget();
+      renderer.setRenderTarget(composer.renderTarget1);
+      renderer.compile(scene, camera);
+      renderer.setRenderTarget(rt);
+      for (const p of renderer.info.programs) p.getUniforms();
+      hoverPtr.section = hoverPtr.seat = null;
+      computeFit();
+      Object.assign(orbit, { az: orbit.az0, el: orbit.el0, zoom: 1 });
+      enter(true);
+      for (const [sid, st] of states) sc.setSeatStates(sid, st);
+      emit('progress', 1);
+      emit('ready');
+    },
+
+    setMode(m, p = {}) {
+      if (!MODES.includes(m)) return;
+      mode = m;
+      payload = { ...p };
+      // 짓는 중이면 기억만 했다가 다 지으면 바로 그 자리로 간다
+      if (sc && !building) enter(false);
+    },
+
+    setSeatStates(sectionId, arr) {
+      states.set(sectionId, arr);
+      if (!building) sc?.setSeatStates(sectionId, arr);
+    },
+
+    setHover(h) {
+      hoverExt = h ?? null;
+      refreshHighlight();
+    },
+
+    setZoneFilter(z) {
+      zone = z ?? null;
+      refreshHighlight();
+    },
+
+    setSignage(s) {
+      sc?.setSignage(s);
+    },
+
+    setInsets({ left = 0, right = 0, top = 0, bottom = 0 } = {}) {
+      const next = { left, right, top, bottom };
+      for (const k in next) next[k] = Math.max(0, Number(next[k]) || 0);
+      if (Object.keys(next).every((k) => next[k] === insets[k])) return;
+      Object.assign(insets, next);
+      if (!sc) return; // 아직 장면이 없으면 기억만 — setVenue 가 구도를 잡을 때 쓴다
+      const from = { pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov };
+      computeFit();
+      hoverAt ??= lastAt; // 구도가 바뀌면 포인터 밑의 구역도 바뀐다
+      // 거리가 바뀌므로 전체 보기에 서 있을 때는 부드럽게 옮겨 간다
+      if (!anim && !view && !reducedMotion) anim = { from, t0: performance.now(), dur: 500, quiet: true };
+      if (reducedMotion) shift.snap = true;
+    },
+
+    project([x, y, z]) {
+      const v = new THREE.Vector3(x, y, z).project(camera);
+      const front = new THREE.Vector3(x, y, z).sub(camera.position).dot(camera.getWorldDirection(new THREE.Vector3())) > 0;
+      return {
+        x: ((v.x + 1) / 2) * width,
+        y: ((1 - v.y) / 2) * height,
+        visible: front && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1,
+      };
+    },
+
+    resetLook() {
+      if (!sc) return;
+      const from = { pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov };
+      if (look) look.yaw = look.pitch = 0;
+      else if (mode === 'overview' || mode === 'preview') Object.assign(orbit, { az: orbit.az0, el: orbit.el0, zoom: 1 });
+      if (!reducedMotion) anim = { from, t0: performance.now(), dur: 700, quiet: anim ? !!anim.quiet : true }; // 모드를 바꾸며 나는 중이었으면 이 움직임이 끝날 때 settled 를 낸다
+    },
+
+    on(type, cb) {
+      (handlers[type] ??= new Set()).add(cb);
+      return () => handlers[type].delete(cb);
+    },
+
+    dispose() {
+      buildId++;
+      stop();
+      ro.disconnect();
+      dprQuery.removeEventListener('change', onDpr);
+      document.removeEventListener('visibilitychange', onVisibility);
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('pointerdown', onDown);
+      canvas.removeEventListener('pointermove', onMove);
+      canvas.removeEventListener('pointerup', onUp);
+      canvas.removeEventListener('pointercancel', onUp);
+      canvas.removeEventListener('pointerleave', onLeave);
+      canvas.removeEventListener('wheel', onWheel);
+      // GPU 정리는 컨텍스트를 잃었거나(브라우저·드라이버에 따라 gl 호출이 던진다) 두 번 불려도 예외를 밖으로 내지 않는다
+      const quiet = (fn) => { try { fn(); } catch { /* 잃은 컨텍스트의 자원은 이미 사라졌다 */ } };
+      scene.environment = null;
+      if (sc) {
+        scene.remove(sc.group);
+        quiet(() => sc.dispose());
+        sc = null;
+      }
+      quiet(() => gtao?.dispose());
+      quiet(() => bloom.dispose());
+      quiet(() => grade.dispose());
+      quiet(() => composer.dispose());
+      quiet(() => renderer.dispose());
+      for (const k of Object.keys(handlers)) delete handlers[k];
+    },
+
+    // 디버그용(stage-dev.html). 앱은 쓰지 않는다
+    renderer, scene, camera,
+    get state() { return { mode, payload, settled: !anim, venue: model?.id ?? null }; },
+  };
+  return stage;
+}
