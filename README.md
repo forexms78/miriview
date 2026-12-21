@@ -16,6 +16,8 @@ npm run build:single   # dist-single/index.html 한 파일 — 글꼴·스크립
 
 3D 단독 확인: `stage-dev.html?venue=jamsil&mode=overview|section|seat&section=112&row=5&seat=10`. 앱 주소에 `?2d=1` 을 붙이면 평면 화면으로 돈다.
 
+공개 주소: https://miriview.pages.dev — Cloudflare Pages(개인 계정 프로젝트 `miriview`), `npx vite build` 한 `dist/` 를 `npx wrangler pages deploy dist --project-name miriview --branch main --profile bhpark` 로 올린다. `public/_headers` 가 검색엔진 수집을 막는다(실제 구단·페스티벌 이름을 쓰는 가상 예매라서).
+
 ## 폴더
 
 ```
@@ -46,5 +48,6 @@ test/                 검사
 
 | 버전 | 날짜 | 요약 |
 |---|---|---|
+| v0.2.1 | 2026-12-21 | 펜타포트 무대 대형 화면을 제목 카드에서 밴드 공연 중계(역광 실루엣 · 16박마다 컷)로, 관객 테 빛이 박자에 맞춰 움직임, 공개 주소 miriview.pages.dev(검색엔진 차단) |
 | v0.2.0 | 2026-12-16 | EDM 페스티벌 2곳(S2O 코리아 · EDC 코리아) 추가와 EDM 무대 · 효과, 조명탑 방향대로 밝아지는 좌석과 관중, 구장별 좌석 색 · 고척 돔 · 광주 지붕, 좁은 화면 첫 화면 손질, 뒤로 가기에서 담은 좌석 지키기 |
 | v0.1.0 | 2026-12-15 | 야구장 9곳·페스티벌 3D 무대, 구역·좌석 시야, 가상 예매와 내 예매, 평면 대체 화면 |

@@ -485,6 +485,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
   const grass = g.ground.surface !== 'paved';
   const [L1, L2] = (model.data.lights ?? ['#4a9dff', '#ff4f8a']).map(col);
   const dj = model.data.act === 'dj';
+  const rock = model.data.genre === '록'; // 록 무대 화면은 제목 카드 대신 공연 중계 영상(무늬 5 가운데 · 6 옆)
   const dotTex = dotTexture();
   const time = { value: 0 };
   const vh = { value: 900 }; // 그리는 화면 높이(px) — 불빛 점 크기 계산용. 바닥이 그려질 때 갱신한다
@@ -887,7 +888,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
       // LED 화면: 가운데 큰 화면 + 양옆 세로 기둥 화면(둘씩) + 바깥 옆 화면
       const sh = (H - deckH) * 0.74, sw = Math.min(W * 0.52, sh * 2.5), sy = deckH + (H - deckH) * 0.5 + 0.2;
       const cw = Math.min(W * 0.075, 3), gap = W * 0.03;
-      screen(sw, sh, rect(st.i, false), st, 0, local(M, 0, sy, -D + 0.5));
+      screen(sw, sh, rect(st.i, false), st, rock ? 5 : 0, local(M, 0, sy, -D + 0.5));
       for (const sx of [-1, 1]) for (const k of [0, 1]) {
         const cx = sw / 2 + gap + cw / 2 + k * (cw + gap);
         if (cx + cw / 2 < W / 2 - 0.6) screen(cw, sh * (k ? 0.82 : 1), [0, 0, 0, 0], st, 1, local(M, sx * cx, sy, -D + 0.5));
@@ -898,7 +899,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
     aspects[st.i] = [ca, ww / wh];
     for (const sx of [-1, 1]) {
       const wx = sx * (W / 2 + T + 2.4 + ww / 2);
-      screen(ww, wh, rect(st.i, true), st, 2, local(M, wx, wy, -0.5, -sx * 0.2));
+      screen(ww, wh, rect(st.i, true), st, rock ? 6 : 2, local(M, wx, wy, -0.5, -sx * 0.2));
       add('solid', box(ww + 0.5, wh + 0.5, 0.35).rotateY(-sx * 0.2).translate(wx, wy, -0.75), C.black, M);
       for (const lx of [-1, 1]) add('truss', trussBox(T * 0.6, wy + wh / 2 + 0.6, T * 0.6).translate(wx + lx * (ww / 2 + 0.1), (wy + wh / 2 + 0.6) / 2, -1.3), C.metal, M);
       // 줄지어 매단 스피커(아래로 갈수록 안으로 굽는다)와 받침 보, 바닥 우퍼
@@ -2341,7 +2342,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
   let sig = signage;
   drawScreenText(tx, stages, aspects, sig);
   const textTex = texture(tcv);
-  // LED 화면: 움직이는 바탕(무늬 0 가운데 — 퍼지는 빛살과 고리, 1 기둥 — 오르내리는 막대, 2 옆 — 흐르는 빗금, 3 간판) 위에 글자, LED 알갱이
+  // LED 화면: 움직이는 바탕(무늬 0 가운데 — 퍼지는 빛살과 고리, 1 기둥 — 오르내리는 막대, 2 옆 — 흐르는 빗금, 3 간판, 4 EDM 벽, 5·6 록 가운데·옆 — 공연 중계) 위에 글자, LED 알갱이
   mats3.screen = shaderMat({
     uniforms: { map: { value: textTex }, time, calm: { value: reducedMotion ? 1 : 0 } }, // calm: 움직임 줄이기 — 영상은 느리게 흐르고 박자에 번쩍이지 않는다
     vertex: `
@@ -2356,6 +2357,90 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
     fragment: `
       uniform sampler2D map; uniform float time, calm;
       varying vec2 vUv; varying vec4 vAux; varying vec3 vA; varying vec3 vB;
+      float hash1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+      float sdBox(vec2 p, vec2 b) { vec2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
+      // 사람 윤곽 거리(원점 = 어깨 가운데, s = 어깨 반폭): 머리 · 목 · 비탈진 어깨 · 몸 · 다리
+      float body(vec2 p, float s) {
+        p /= s;
+        float d = min(length(p - vec2(0.0, 0.74)) - 0.38, sdBox(p - vec2(0.0, 0.3), vec2(0.17, 0.2)));
+        d = min(d, (length((p + vec2(0.0, 0.1)) / vec2(0.8, 0.4)) - 1.0) * 0.4);
+        return min(d, min(sdBox(p - vec2(0.0, -1.0), vec2(0.74, 0.9)) - 0.05, sdBox(p - vec2(0.0, -2.4), vec2(0.5, 0.6)))) * s;
+      }
+      // 윤곽 안을 빛 방향대로 칠한다: 머리는 공, 몸은 세운 원통으로 본 법선에 key 빛(l 쪽에서 옴) + 위 가장자리에 뒤에서 오는 테 빛(rc)
+      vec3 lit(vec2 p, float s, float d, vec3 cloth, vec3 key, vec3 l, vec3 rc) {
+        vec2 h = (p - vec2(0.0, 0.74 * s)) / (0.38 * s);
+        bool head = dot(h, h) < 1.0;
+        vec3 n = head ? vec3(h, sqrt(max(0.0, 1.0 - dot(h, h)))) : vec3(clamp(p.x / s, -0.95, 0.95), 0.0, sqrt(max(0.0, 1.0 - min(0.9, p.x * p.x / (s * s)))));
+        vec3 alb = head ? vec3(0.02) : cloth; // 화면 속 사람은 무대 빛을 등진 실루엣 — 얼굴을 칠하지 않는다
+        float rw = head ? dot(h, vec2(0.6, 0.8)) + 0.1 : n.x * 0.6 + p.y / s * 0.8; // 테 빛은 뒤 오른쪽 위에서 — 그쪽 가장자리만 밝다
+        return alb * (0.05 + key * max(dot(n, l), 0.0)) + rc * smoothstep(-0.07 * s, 0.0, d) * clamp(rw, 0.0, 1.0);
+      }
+      // 록 무대 중계 카메라: 16박마다 컷이 바뀐다 — 0 가수 가까이(뒤 무대 빛에 테가 선 실루엣) · 1 무대 전경(트러스 조명 줄, 밴드 넷, 앞 관객 뒤통수) · 2 무대에서 본 관객(빛줄기가 넘어가는 연무 앞 실루엣)
+      // 옆 화면(세로)은 늘 가수 가까이 — 넓은 컷을 세로로 자르면 가장자리에 잘린 사람이 걸린다
+      vec3 rockCam(vec2 p, float asp, float side, float beat, float calm) {
+        float t = beat / 16.0, shot = side > 0.5 ? 0.0 : mod(floor(t), 3.0);
+        vec2 q = vec2((p.x - 0.5) * asp, p.y);
+        q = (q - vec2(0.0, 0.5)) * (1.0 - 0.08 * fract(t)) + vec2(0.0, 0.5); // 컷 안에서 천천히 다가간다
+        q += 0.004 * vec2(sin(beat * 0.61), sin(beat * 0.83)) * (1.0 - calm); // 어깨에 멘 카메라의 흔들림
+        float kick = mix(0.85 + 0.3 * pow(1.0 - fract(beat), 4.0), 1.0, calm);
+        vec3 warm = vec3(1.0, 0.85, 0.68), col;
+        if (shot < 0.5) {
+          float x0 = asp > 1.2 ? -0.3 : 0.0, s = 0.4; // 화면 아래 1/4 은 관객 머리에 가리니 위로 잡는다
+          vec2 b = vec2(x0 + 0.3, 1.2);
+          float rays = pow(abs(sin(atan(q.x - b.x, b.y - q.y) * 9.0 + 0.4 * sin(beat * 0.1))), 20.0) * smoothstep(0.1, 1.0, q.y);
+          col = vA * (0.05 + 0.6 * exp(-length(q - vec2(x0 + 0.22, 0.82)) * 2.6)) * kick + vB * rays * 0.45;
+          vec2 o = q - vec2(x0, 0.36);
+          float d = body(o, s), aa = fwidth(d) + 1e-4;
+          col = mix(col, lit(o, s, d, vec3(0.025, 0.025, 0.03), warm * 0.3, normalize(vec3(-0.5, 0.35, 0.8)), (vA * 1.2 + 0.15) * kick), smoothstep(aa, -aa, d));
+          // 손에 쥔 마이크
+          float dm = min(length(o - vec2(0.14, 0.53) * s) - 0.08 * s, sdBox(o - vec2(0.18, 0.28) * s, vec2(0.045, 0.22) * s));
+          col = mix(col, vec3(0.015), smoothstep(aa, -aa, dm));
+        } else if (shot < 1.5) {
+          col = vA * (0.02 + 0.14 * smoothstep(0.15, 0.9, q.y));
+          for (int k = -1; k <= 1; k++) { // 트러스 조명이 무대로 내리꽂는 빛줄기(박자에 따라 천천히 기운다)
+            float i = floor(q.x * 3.0 + 0.5) + float(k), dy = 0.88 - q.y, lx = (q.x - i / 3.0 - sin(i * 2.3 + beat * 0.2) * 0.18 * dy) / (0.012 + dy * 0.07);
+            col += mix(vA, vB, mod(abs(i), 2.0)) * exp(-lx * lx) * step(0.0, dy) * (0.25 + 0.5 * dy) * kick;
+          }
+          float lx = fract(q.x * 7.0) - 0.5;
+          col += mix(warm, vB, step(0.5, fract(floor(q.x * 7.0) * 0.5))) * exp(-(lx * lx / 49.0 + (q.y - 0.9) * (q.y - 0.9)) * 6000.0) * 3.0; // 트러스 등 렌즈
+          col = mix(col, vec3(0.012) + vA * 0.25 * exp(-abs(q.y - 0.32) * 150.0), step(q.y, 0.32)); // 무대 바닥과 앞 턱(아래 1/4 은 관객 머리에 가린다)
+          for (int k = 0; k < 4; k++) { // 밴드: 드럼(가수 오른쪽 뒤 단 위 상반신) → 드럼 단 · 큰북 → 기타 · 가수 · 베이스
+            float s = k == 0 ? 0.065 : 0.085;
+            vec2 o = q - (k == 0 ? vec2(0.4, 0.55) : vec2(k == 2 ? -0.12 : (float(k) - 2.0) * 0.8, 0.32 + 3.0 * s));
+            float d = body(o, s);
+            if (k != 2 && k != 0) { // 기타 · 베이스: 허리에 비스듬히 멘 몸통과 넥
+              vec2 g = mat2(0.87, 0.5, -0.5, 0.87) * (o - vec2(0.1, -1.25) * s);
+              d = min(d, min((length(g / vec2(0.75, 0.5)) - s) * 0.5, sdBox(g - vec2(-1.6, 0.0) * s, vec2(1.1, 0.09) * s)));
+            }
+            float aa = fwidth(d) + 1e-4;
+            col = mix(col, lit(o, s, d, vec3(0.06), warm * 0.35, normalize(vec3(0.0, 0.5, 0.85)), vB * 0.8 * kick), smoothstep(aa, -aa, d));
+            if (k == 0) col = mix(col, vec3(0.01) + vA * 0.3 * smoothstep(0.01, 0.0, abs(q.y - 0.44)), smoothstep(aa, -aa, min(sdBox(q - vec2(0.4, 0.38), vec2(0.3, 0.06)), length(q - vec2(0.4, 0.49)) - 0.05)));
+          }
+          for (int k = -1; k <= 1; k++) { // 앞 관객 뒤통수(무대 빛이 머리 위 테로만 닿는다), 몇은 손을 든다
+            float c = floor(q.x * 6.0) + float(k), hs = hash1(c);
+            vec2 o = q - vec2((c + 0.5) / 6.0 + (hs - 0.5) * 0.06, 0.1 + hs * 0.04);
+            float d = body(o, 0.1);
+            if (hs > 0.55) d = min(d, sdBox(vec2(o.x - 0.1 - 0.03 * o.y, o.y - 0.18 - 0.03 * sin(beat * 1.5708 + c)), vec2(0.016, 0.12)));
+            float aa = fwidth(d) + 1e-4;
+            col = mix(col, vec3(0.006) + vA * 0.5 * kick * smoothstep(-0.012, 0.0, d) * step(0.06, o.y), smoothstep(aa, -aa, d));
+          }
+        } else {
+          col = vA * (0.03 + 0.3 * exp(-abs(q.y - 0.72) * 5.0)) * kick + vB * 0.3 * pow(abs(sin(atan(q.x, q.y + 0.3) * 5.0 + beat * 0.05)), 30.0) * smoothstep(0.3, 0.9, q.y); // 관객 뒤 연무와 머리 위로 지나가는 빛줄기
+          for (int j = 0; j < 8; j++) { // 먼 줄부터 그린다
+            float fj = float(j), s0 = 0.025 * (1.0 + fj * 0.7), w = s0 * 1.8, ph = hash1(fj * 3.1) * w; // 줄마다 어긋나게, 줄도 물결지게 — 좌석처럼 늘어서지 않는다
+            float y = 0.62 - fj * 0.085 + 0.025 * sin(q.x * 4.0 + fj * 1.7);
+            for (int k = -1; k <= 1; k++) {
+              float c = floor((q.x - ph) / w) + float(k), hs = hash1(c + fj * 17.0), s = s0 * (0.8 + 0.4 * fract(hs * 13.0));
+              vec2 o = q - vec2((c + 0.5) * w + ph + (hs - 0.5) * w * 0.7, y + (fract(hs * 5.3) - 0.5) * s0 * 2.5);
+              float d = body(o, s);
+              if (j > 3 && hs > 0.75) d = min(d, sdBox(vec2(o.x + (hs > 0.87 ? 1.0 : -1.0) * (0.8 * s + 0.3 * (o.y - 1.4 * s)), o.y - 1.4 * s - 0.3 * s * sin(beat * 1.5708 + c)), vec2(0.12, 0.9) * s)); // 가까운 줄 몇만 손을 든다(바깥으로 비스듬히)
+              float aa = fwidth(d) + 1e-4;
+              col = mix(col, lit(o, s, d, vec3(0.02), warm * 0.04, normalize(vec3(0.2, 0.35, 0.9)), vA * (0.5 + 0.05 * fj) * kick), smoothstep(aa, -aa, d));
+            }
+          }
+        }
+        return col;
+      }
       void main() {
         vec2 p = vAux.xy; float style = vAux.z, asp = vAux.w;
         vec3 bg;
@@ -2376,6 +2461,8 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
           bg = vA * 0.07 + vB * 0.32 * smoothstep(0.42, 0.5, s) * smoothstep(1.0, 0.92, s) * (0.4 + 0.6 * p.y);
         } else if (style < 3.5) {
           bg = vA * 0.05;
+        } else if (style > 4.5) {
+          bg = rockCam(p, asp, step(5.5, style), time * 2.1333 * (1.0 - 0.92 * calm), calm);
         } else {
           // EDM 벽(p 는 벽 전체 안의 자리): 128bpm 박자에 맞춰 16박마다 그림이 바뀐다 — 퍼지는 고리와 빛살 · 밀려 나오는 네모 터널 · 밀려 오르는 갈매기 무늬. 킥마다 밝아진다
           float beat = time * 2.1333 * (1.0 - 0.92 * calm), scene = mod(floor(beat / 16.0), 3.0);
@@ -2397,11 +2484,11 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
           bg = (bg * 0.75 + vA * 0.05) * mix(0.7 + 0.6 * pow(1.0 - fract(beat), 3.0), 1.0, calm);
         }
         vec4 t = texture2D(map, vUv);
-        if (style > 3.5 && calm < 0.5) t *= smoothstep(123.0, 124.0, mod(time * 2.1333, 128.0)); // EDM 벽: 글자는 1분(128박)에 한 번, 터지기 전 넉 박만 뜬다
-        float tk = style > 1.5 && style < 2.5 ? 0.5 : 1.0; // 바깥 옆 화면의 글자는 가운데 제목보다 어둡게 — 번짐(블룸)에 걸리지 않는 밝기까지만
+        if (style > 3.5 && calm < 0.5) t *= smoothstep(123.0, 124.0, mod(time * 2.1333, 128.0)); // EDM 벽 · 록 중계: 글자는 1분(128박)에 한 번, 터지기 전 넉 박만 뜬다
+        float tk = (style > 1.5 && style < 2.5) || style > 5.5 ? 0.5 : 1.0; // 바깥 옆 화면의 글자는 가운데 제목보다 어둡게 — 번짐(블룸)에 걸리지 않는 밝기까지만
         vec3 c = bg * (1.0 - 0.8 * t.r) + (vec3(1.15) * t.r + (vB * 0.9 + 0.25) * t.g * 1.3) * tk;
         // LED 알갱이(가까이서만 — 멀면 고르게)
-        vec2 led = p * vec2(asp, 1.0) * (style > 3.5 ? 110.0 : 46.0);
+        vec2 led = p * vec2(asp, 1.0) * (style > 3.5 && style < 4.5 ? 110.0 : 46.0);
         float fw = fwidth(led.y);
         vec2 cell = abs(fract(led) - 0.5);
         float dots = smoothstep(0.5, 0.3, max(cell.x, cell.y));
@@ -2931,6 +3018,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
         crowdMat.uniforms.kick.value = 0.82 + 0.4 * (1 - (beat % 1)) ** 3;
         if (bandM) bandM.material.uniforms.opacity.value = 0.3 + 1.1 * (1 - (beat % 1)) ** 2;
       }
+      if (rock && !reducedMotion) crowdMat.uniforms.kick.value = 0.92 + 0.3 * (1 - ((t * 128) / 60) % 1) ** 4; // 록: 관객 테 빛이 대형 화면(rockCam kick)과 같은 박자로 숨 쉰다
       effects.update(t);
       if (fxLight) { fxLight.color.copy(fxC); fxLight.intensity = fxP.w * fxP.w * 0.05; }
     },
