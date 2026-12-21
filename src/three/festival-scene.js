@@ -660,6 +660,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
   // 사람 하나. kind 'stand'|'sit'|'chair'|'empty'. st 는 바라보는 무대, extra 는 그 자리의 다른 빛(천막 전구 등)
   const person = (x, y, z, kind, st, extra, cellFixed) => {
     const l = stageLight(x, z);
+    const lv = rock ? 0.65 + 0.7 * hash(x * 0.93, z * 1.07) : 1; // 록: 사람마다 무대 빛 세기를 흔든다(자리에서 나온 값, 난수 흐름은 그대로) — 관객이 한 덩어리로 칠해지지 않게. 무대를 보는 관객만, 무대에서 멀수록(e 가 작을수록) 빨강을 더하고 초록을 빼 보라 쪽으로 식는다
     let e = 0, fx = rnd() - 0.5, fz = rnd() - 0.5;
     if (st) {
       fx = st.look[0] - x; fz = st.look[2] - z;
@@ -668,7 +669,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
     const fl = Math.hypot(fx, fz) || 1;
     const cell = cellFixed ?? (kind === 'stand' ? pick1(rnd() < 0.08 + e * 0.5 ? STAND_UP : STAND_CALM) : kind === 'sit' ? pick1(SIT) : kind === 'chair' ? pick1(CHAIR) : 14);
     crowd.push(x, y, z, 0.9 + rnd() * 0.2, cell, rnd() * 6.283, kind === 'stand' ? (st ? 0.25 + e : -0.25) : 0, // 들썩임이 음수면 무대 없이 오가는 사람(전체 보기에서 밝히지 않는다)
-      l[0] + (extra?.r ?? 0), l[1] + (extra?.g ?? 0), l[2] + (extra?.b ?? 0), fx / fl, fz / fl, 0.5 + rnd() * 1.1);
+      l[0] * lv * (rock && st ? 1 + 0.8 * (1 - e) : 1) + (extra?.r ?? 0), l[1] * lv * (rock && st ? 1 - 0.35 * (1 - e) : 1) + (extra?.g ?? 0), l[2] * lv + (extra?.b ?? 0), fx / fl, fz / fl, 0.5 + rnd() * 1.1);
     if (kind === 'stand' && rnd() < (cell === 5 ? 0.25 : 0.006)) glow('phone', x, y + 1.98, z, ICE, 0.5 + rnd() * 0.7);
     // EDM: 다섯에 하나는 무대 색으로 켜지는 손목 밴드 — 든 팔이면 머리 위, 아니면 가슴께. 박자에 맞춰 같이 숨 쉰다(show)
     if (dj && st && kind === 'stand' && rnd() < 0.2) glow('band', x + (rnd() - 0.5) * 0.3, y + (STAND_UP.includes(cell) ? 2.0 : 1.5), z, rnd() < 0.5 ? st.hue : st.hue2, 1.3);
@@ -856,6 +857,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
       add('solid', box(W + 2 * T + 1.2, 0.3, D + 1.6).rotateX(-0.05).translate(0, H + T * 1.5 + 0.45, -D / 2), C.roof, M);
 
       // 조명 줄 셋(앞 보 밑, 가운데, 뒤): 기구 몸통 + 빛나는 렌즈 + 번짐. 앞줄은 관객 쪽으로, 지붕 위에서는 하늘로 빛줄기
+      const spill = []; // 조명 기구 자리와 색(록 무대 지붕 밑면 빛)
       [[-T / 2, H - 0.45], [-D * 0.42, H - 1.5], [-D * 0.74, H - 1.0]].forEach(([z, y], ri) => {
         if (ri) add('truss', trussBox(W - 2, T * 0.6, T * 0.6).translate(0, y + T * 0.3 + 0.28, z), C.metal, M);
         const n = Math.max(4, Math.round(W / (ri ? 2.6 : 1.9)));
@@ -866,10 +868,17 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
           add('lit', new THREE.CircleGeometry(0.17, 8).rotateX(0.5).translate(u, y - 0.12, z + 0.23), c.clone().multiplyScalar(2.2), M);
           P(u, y - 0.1, z + 0.3);
           glow('fix', V.x, V.y, V.z, c, 0.9);
+          spill.push([u, z, c]);
           if (ri === 0 && i % 3 === 1) beams.push({ o: V.toArray(), st, kind: 1, ph: rnd() * 6.28, u: u / W, c });
           if (ri === 0 && i % 3 === 0) { P(u, H + T * 1.5 + 0.8, -T); beams.push({ o: V.toArray(), st, kind: 0, ph: rnd() * 6.28, u: u / W, c: i % 6 === 0 ? WHITE : i % 4 ? hue : hue2 }); }
         }
       });
+      // 록 무대: 지붕 밑면이 바로 밑 조명 줄의 새는 빛과 뒤 LED 화면 빛을 받는다 — 조명 옆인데 검게 남지 않게(밑면에 얇게 붙인 빛 판, 지붕과 같은 기울기)
+      if (rock) add('lit', new THREE.PlaneGeometry(W + 2 * T, D, Math.round(W), Math.round(D)).rotateX(Math.PI / 2 - 0.05).translate(0, H + T * 1.5 + 0.28, -D / 2), (x, y, z) => {
+        const k = hue.clone().multiplyScalar(0.012 + 0.05 * Math.exp(-(((z + D * 0.85) / 4) ** 2))); // 뒤 화면 쪽이 조금 더 밝다
+        for (const [u, w, c] of spill) { const e = Math.exp(-((x - u) ** 2 + (z - w) ** 2) / 3); if (e > 0.01) k.add(K.copy(c).multiplyScalar(0.07 * e)); }
+        return k;
+      }, M);
       // 눈부심 등(따뜻한 흰빛 두 줄 묶음)
       for (const sx of [-0.3, -0.1, 0.1, 0.3]) {
         add('lit', box(0.9, 0.45, 0.1).translate(sx * W, H + T * 0.75, 0.06), WHITE.clone().lerp(WARM, 0.35).multiplyScalar(4.5), M);
@@ -915,7 +924,8 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
     for (const sx of [-1, 1]) add('solid', box(0.12, 1.15, 5).translate(sx * (W / 2 + 7), 0.58, 1.1), C.rail, M);
 
     // 무대 위: 밴드면 드럼 단·앰프·모니터, 디제이면 부스. 연주자 윤곽 몇
-    const actLight = WHITE.clone().multiplyScalar(0.9).add(hue.clone().multiplyScalar(0.5));
+    // 록 무대 연주자는 스스로 빛나는 흰 인형이 아니라 앞 트러스 조명을 머리·어깨로 받고 뒤 화면에 테가 서는 사람 — 흰빛을 줄이고 무대 색을 섞는다
+    const actLight = rock ? WARM.clone().multiplyScalar(0.06).add(hue.clone().multiplyScalar(0.16)) : WHITE.clone().multiplyScalar(0.9).add(hue.clone().multiplyScalar(0.5));
     const onStage = (u, v, cell, dy = 0) => {
       const [x, z] = st.at(u, v), n = crowd.length;
       person(x, deckH + dy + (cell === 8 ? 0.6 : 0), z, 'stand', null, null, cell);
@@ -2373,7 +2383,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
         vec3 n = head ? vec3(h, sqrt(max(0.0, 1.0 - dot(h, h)))) : vec3(clamp(p.x / s, -0.95, 0.95), 0.0, sqrt(max(0.0, 1.0 - min(0.9, p.x * p.x / (s * s)))));
         vec3 alb = head ? vec3(0.02) : cloth; // 화면 속 사람은 무대 빛을 등진 실루엣 — 얼굴을 칠하지 않는다
         float rw = head ? dot(h, vec2(0.6, 0.8)) + 0.1 : n.x * 0.6 + p.y / s * 0.8; // 테 빛은 뒤 오른쪽 위에서 — 그쪽 가장자리만 밝다
-        return alb * (0.05 + key * max(dot(n, l), 0.0)) + rc * smoothstep(-0.07 * s, 0.0, d) * clamp(rw, 0.0, 1.0);
+        return alb * (0.05 + key * max(dot(n, l), 0.0)) + rc * smoothstep(-max(0.07 * s, 2.0 * fwidth(d)), 0.0, d) * clamp(rw, 0.0, 1.0); // 테는 멀리서도 두 화소 이상 — 작은 사람도 하나하나 떨어져 읽힌다
       }
       // 록 무대 중계 카메라: 16박마다 컷이 바뀐다 — 0 가수 가까이(뒤 무대 빛에 테가 선 실루엣) · 1 무대 전경(트러스 조명 줄, 밴드 넷, 앞 관객 뒤통수) · 2 무대에서 본 관객(빛줄기가 넘어가는 연무 앞 실루엣)
       // 옆 화면(세로)은 늘 가수 가까이 — 넓은 컷을 세로로 자르면 가장자리에 잘린 사람이 걸린다
@@ -2426,16 +2436,17 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
           }
         } else {
           col = vA * (0.03 + 0.3 * exp(-abs(q.y - 0.72) * 5.0)) * kick + vB * 0.3 * pow(abs(sin(atan(q.x, q.y + 0.3) * 5.0 + beat * 0.05)), 30.0) * smoothstep(0.3, 0.9, q.y); // 관객 뒤 연무와 머리 위로 지나가는 빛줄기
-          for (int j = 0; j < 8; j++) { // 먼 줄부터 그린다
-            float fj = float(j), s0 = 0.025 * (1.0 + fj * 0.7), w = s0 * 1.8, ph = hash1(fj * 3.1) * w; // 줄마다 어긋나게, 줄도 물결지게 — 좌석처럼 늘어서지 않는다
-            float y = 0.62 - fj * 0.085 + 0.025 * sin(q.x * 4.0 + fj * 1.7);
+          for (int j = 0; j < 6; j++) { // 먼 줄부터 그린다
+            float fj = float(j), s0 = 0.035 * (1.0 + fj * 0.75), w = s0 * 1.9, ph = hash1(fj * 3.1) * w; // 줄마다 어긋나게, 줄도 물결지게 — 좌석처럼 늘어서지 않는다
+            float y = 0.6 - fj * 0.11 + 0.025 * sin(q.x * 4.0 + fj * 1.7);
             for (int k = -1; k <= 1; k++) {
               float c = floor((q.x - ph) / w) + float(k), hs = hash1(c + fj * 17.0), s = s0 * (0.8 + 0.4 * fract(hs * 13.0));
               vec2 o = q - vec2((c + 0.5) * w + ph + (hs - 0.5) * w * 0.7, y + (fract(hs * 5.3) - 0.5) * s0 * 2.5);
               float d = body(o, s);
-              if (j > 3 && hs > 0.75) d = min(d, sdBox(vec2(o.x + (hs > 0.87 ? 1.0 : -1.0) * (0.8 * s + 0.3 * (o.y - 1.4 * s)), o.y - 1.4 * s - 0.3 * s * sin(beat * 1.5708 + c)), vec2(0.12, 0.9) * s)); // 가까운 줄 몇만 손을 든다(바깥으로 비스듬히)
+              float da = j > 2 && hs > 0.75 ? sdBox(vec2(o.x + (hs > 0.87 ? 1.0 : -1.0) * (0.8 * s + 0.3 * (o.y - 1.4 * s)), o.y - 1.4 * s - 0.3 * s * sin(beat * 1.5708 + c)), vec2(0.09, 0.9) * s) : 1.0; // 가까운 줄 몇만 손을 든다(바깥으로 비스듬히)
               float aa = fwidth(d) + 1e-4;
-              col = mix(col, lit(o, s, d, vec3(0.02), warm * 0.04, normalize(vec3(0.2, 0.35, 0.9)), vA * (0.5 + 0.05 * fj) * kick), smoothstep(aa, -aa, d));
+              col = mix(col, lit(o, s, d, vec3(0.02), warm * 0.04, normalize(vec3(0.2, 0.35, 0.9)), (vA * 0.8 + 0.08) * kick), smoothstep(aa, -aa, d));
+              col = mix(col, vec3(0.015), smoothstep(aa, -aa, da)); // 든 팔은 테 없는 어두운 실루엣 — 테를 두르면 흰 사선 막대(긁힘)로 읽힌다
             }
           }
         }
@@ -2528,8 +2539,9 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
   }
   cg.setAttribute('iSpot', new THREE.InstancedBufferAttribute(cs, 3));
   cg.instanceCount = NP;
+  // 록: 등진 관객의 옷이 하늘빛·주변 빛을 조금 더 받아 사람마다 옷 밝기(iFace.z)가 갈려 보인다 — 아래쪽 관객이 한 덩어리 남색 판으로 읽히지 않게
   const crowdMat = shaderMat({
-    uniforms: { map: { value: crowdAtlas() }, time, amb: { value: new THREE.Color(0.0035, 0.0055, 0.011) }, eyeY: { value: 1.65 }, nearHi, seatP: { value: [new THREE.Vector3(1e6), new THREE.Vector3(1e6)] }, seatL: { value: [new THREE.Vector3(1e6), new THREE.Vector3(1e6)] }, back: { value: 1 }, kick: { value: 1 }, hands: { value: 0 }, fxP: { value: fxP }, fxC: { value: fxC } }, // 처음에는 먼 곳의 길이 0 인 시선(아무도 가리지 않는다)
+    uniforms: { map: { value: crowdAtlas() }, time, amb: { value: new THREE.Color(0.0035, 0.0055, 0.011).multiplyScalar(rock ? 2.5 : 1) }, eyeY: { value: 1.65 }, nearHi, seatP: { value: [new THREE.Vector3(1e6), new THREE.Vector3(1e6)] }, seatL: { value: [new THREE.Vector3(1e6), new THREE.Vector3(1e6)] }, back: { value: 1 }, kick: { value: 1 }, hands: { value: 0 }, fxP: { value: fxP }, fxC: { value: fxC } }, // 처음에는 먼 곳의 길이 0 인 시선(아무도 가리지 않는다)
     vertex: `
       attribute vec3 iPos; attribute vec4 iInfo; attribute vec3 iLight; attribute vec3 iFace; attribute vec3 iSpot;
       uniform float time, eyeY, back, kick, hands; uniform vec3 seatP[2], seatL[2], fxC; uniform vec4 fxP;
@@ -2627,8 +2639,8 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
       const fx = st.look[0] - x, fz = st.look[2] - z, fl = Math.hypot(fx, fz) || 1, e = Math.exp(-fl / (st.width * 0.9));
       // 무대 앞은 이미 빽빽하다 — 뒤로 갈수록, 선 자리에 가까울수록 더 채운다
       if (r < 3.8 || r > 13 || hash(z, x) > Math.max((1 - e) * (1 - r / 16) * 0.7, r < 8 ? 0.5 : 0) || !inPoly(x, z, poly) || blocked(x, z)) continue;
-      const l = stageLight(x, z), k = hash(x * 1.7, z * 1.3);
-      list.push([r, x, 0, z, -(0.84 + 0.12 * k), (k < 0.1 + e * 0.5 ? STAND_UP : STAND_CALM)[Math.floor(h * 6)], k * 6.283, 0.25 + e, l[0], l[1], l[2], fx / fl, fz / fl, 0.5 + h * 1.1]);
+      const l = stageLight(x, z), k = hash(x * 1.7, z * 1.3), lv = rock ? 0.65 + 0.7 * hash(x * 0.93, z * 1.07) : 1; // 록: 관객과 같은 흔들림
+      list.push([r, x, 0, z, -(0.84 + 0.12 * k), (k < 0.1 + e * 0.5 ? STAND_UP : STAND_CALM)[Math.floor(h * 6)], k * 6.283, 0.25 + e, l[0] * lv * (rock ? 1 + 0.8 * (1 - e) : 1), l[1] * lv * (rock ? 1 - 0.35 * (1 - e) : 1), l[2] * lv, fx / fl, fz / fl, 0.5 + h * 1.1]);
     }
     // 가까운 사람부터 그린다(뒤 사람은 깊이 검사에서 걸러진다 — 화면을 크게 덮는 판이라 겹쳐 칠하는 값이 크다). 넘치면 먼 쪽을 버린다
     list.sort((p, q) => p[0] - q[0]);
