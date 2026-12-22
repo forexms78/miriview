@@ -2722,7 +2722,9 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
         const b0 = Math.min(...bs), b1 = Math.max(...bs), far = Math.max(...s.outline.map(([x, z]) => Math.hypot(x - px, z - pz)));
         return g.foulPoles.some((fp) => Math.hypot(fp.x - px, fp.z - pz) < far && b(fp.x, fp.z) > b0 + (b1 - b0) * 0.1 && b(fp.x, fp.z) < b1 - (b1 - b0) * 0.1);
       };
-      const [px, pz] = cut(at(sg0)) && !cut(at(-sg0)) ? at(-sg0) : at(sg0);
+      // 폴 옆이 이어진 구장(joins)의 아래층 끝 구역은 늘 안쪽으로 비낀다 — 바깥쪽에 서면 이어진 외야석이 화면 앞을 채우고 폴대가 좌석을 가른다
+      const lo = Math.min(...sh.t) - span[0] < 1e-6, hi = span[1] - Math.max(...sh.t) < 1e-6, inner = g.joins && sh.curve === 'infield' && !here.canopy && lo !== hi;
+      const [px, pz] = inner ? at(lo === up ? 1 : -1) : cut(at(sg0)) && !cut(at(-sg0)) ? at(-sg0) : at(sg0);
       seatCrowd([px, py, pz], -1);
       cur.viewP = s.center;
       cur.viewF = [fx, fz];
