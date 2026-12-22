@@ -114,9 +114,8 @@ test('처음 여는 곳이 페스티벌이어도 첫 장부터 조명이 켜져 
   for (const quality of ['high', 'low']) {
     const { stage } = open({ quality }), lights = (g) => { const a = []; g.traverse((o) => { if (o.isLight) a.push(o.intensity); }); return a; };
     taken.length = 0;
-    let was, now;
-    THREE.Scene.prototype.add = ((prev) => function (...a) { was ??= a[0]?.isGroup ? lights(a[0]) : undefined; return prev.apply(this, a); })(THREE.Scene.prototype.add);
-    stage.on('ready', () => { now = lights(taken[0].g); });
+    let was, now; // 데우기에 걸 때 · 무대에 올릴 때(첫 장을 그리면 장면이 카메라 높이에 맞춰 스스로 바꾼다)
+    THREE.Scene.prototype.add = ((prev) => function (...a) { if (a[0]?.isGroup) { now = lights(a[0]); was ??= now; } return prev.apply(this, a); })(THREE.Scene.prototype.add);
     await stage.setVenue(buildVenueModel(FESTIVALS.find((f) => f.id === 'seouljazz')), {});
     assert.ok(was.some((v) => v > 100), quality);
     assert.deepEqual(now, was, quality);
@@ -150,4 +149,14 @@ test('전체 보기에서 구역 · 좌석으로 처음 날아가는 동안 처�
     assert.equal(st.linked, linked);
     stage.dispose();
   }
+});
+
+test('첫 구장은 첫 장이 다 그려진 뒤에 알린다', async () => {
+  const { stage, st } = open(), log = [];
+  let at = 0;
+  stage.on('frame', () => { if (stage.state.venue && !at) { at = st.fences; log.push('frame'); } });
+  stage.on('ready', () => log.push(st.fences > at ? 'ready' : '신호를 안 봤다'));
+  await stage.setVenue(jamsil, {});
+  assert.deepEqual(log, ['frame', 'ready']);
+  stage.dispose();
 });

@@ -688,6 +688,14 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   }
   start();
 
+  // 맡긴 그리기가 다 끝날 때까지 기다린다(신호를 못 받으면 limit 까지)
+  async function drained(limit) {
+    const gl = renderer.getContext(), done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    do await new Promise((res) => setTimeout(res, 8)); while (done && performance.now() < limit && gl.getSyncParameter(done, gl.SYNC_STATUS) !== gl.SIGNALED);
+    gl.deleteSync(done);
+  }
+
   // ---- 공개 메서드 ----
   const stage = {
     async setVenue(next, { signage } = {}) {
@@ -755,10 +763,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
         renderer.render(warm, camera);
         renderer.setRenderTarget(null);
         for (const o of now) o.visible = false;
-        const gl = renderer.getContext(), done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-        gl.flush();
-        do await new Promise((res) => setTimeout(res, 8)); while (done && performance.now() < limit && gl.getSyncParameter(done, gl.SYNC_STATUS) !== gl.SIGNALED);
-        gl.deleteSync(done);
+        await drained(limit);
       }
       put(false);
       for (const [l, v] of lit) l.intensity = v; // 페스티벌은 바닥을 그릴 때 카메라 높이로 달빛과 스포트를 정한다 — 두면 첫 장이 조명 없이 나온다
@@ -766,6 +771,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       await new Promise((res) => setTimeout(res, 0)); // 여기까지와 장면 바꾸기(첫 프레임에 버퍼를 올린다)를 다른 프레임으로 나눈다
       if (id !== buildId) { built.dispose(); return; }
       building = false;
+      const first = !sc;
       if (sc) {
         scene.remove(sc.group);
         sc.dispose();
@@ -782,6 +788,12 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       enter(true);
       for (const [sid, st] of states) sc.setSeatStates(sid, st);
       document.fonts?.ready.then(wake); // 글꼴이 늦게 실리면 장면이 전광판을 다시 그린다
+      // 첫 구장의 첫 장에는 그림자 · 그늘 · 후처리의 그래픽 쪽 준비가 몰린다(0.2초). 그 한 장이 다 그려진 뒤에 알려, 기다리는 화면이 걷힌 다음에 멈추지 않게 한다
+      if (first) {
+        await new Promise((res) => { const off = stage.on('frame', () => { off(); res(); }); setTimeout(res, 1000); }); // 숨은 탭에서는 장이 안 그려진다 — 1초까지만
+        await drained(performance.now() + 1000);
+        if (id !== buildId) return;
+      }
       emit('progress', 1);
       emit('ready');
     },
