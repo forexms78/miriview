@@ -786,7 +786,7 @@ export async function buildScene(model, { quality, signage, step }) {
   owned.push(environment);
 
   const mow = { value: 0 }, seatV = { value: 1 }, skyK = { value: SKY.overview }, domeK = { value: g.dome ? 0.6 : 0 }, domeOpen = { value: 1 }, domeBounce = { value: 1 }, skyFog = new THREE.Color(); // 하늘은 좌석 시야에서만 제 밝기. domeK: 돔 천장과 안쪽 벽이 등 빛을 받는 만큼(update 가 모드에 맞춰 섞는다). domeOpen: 전체 보기에서 돔을 잘라 여는 만큼
-  let domeWash = null, roofTop = null;
+  let domeWash = null, roofTop = null, netMat = null;
   // 모형 재질: 좌석 시야에서는 실물 색(낮 사진에서 콘크리트 REAL.conc 를 기준으로 잰 비율), 전체 · 구역 보기에서는 지금 철골과 같은 색(night)
   const kitMat = (rgb, night, o, roof) => {
     const mat = standard({ vertexColors: true, color: new THREE.Color(...rgb), ...o }), k = night.toArray().map((v, i) => v / rgb[i]);
@@ -2200,7 +2200,7 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   if (M.net.count) {
     // 그물: 한 장(0.8m)에 16눈. 실은 눈 폭의 1/16 — 앞 열 바로 앞에서도 가는 그물로 읽히고 멀리서는 옅은 막(평균 5% 남짓)이 된다.
     // 실은 조명을 받는 은회색(검은 실은 밤하늘에 묻혀 면이 안 보이고 윗줄만 전선처럼 남았다)
-    const netMat = standard({ color: color('#aeb6c4'), map: paint(256, 256, (x) => {
+    netMat = standard({ color: SILVER, map: paint(256, 256, (x) => {
       x.strokeStyle = 'rgba(255,255,255,0.85)';
       x.lineWidth = 1;
       for (let i = 0; i < 256; i += 16) { x.beginPath(); x.moveTo(i + 0.5, 0); x.lineTo(i + 0.5, 256); x.moveTo(0, i + 0.5); x.lineTo(256, i + 0.5); x.stroke(); }
@@ -2817,6 +2817,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       // 탑을 바꿔 꽂거나 그림자 범위를 바꾸는 프레임(swapIn 0)에는 그림자가 풀려 있게 — 앞 0.2초에 풀고 뒤 0.25초에 다시 건다. 스탠드 그늘이 한 프레임에 생기거나 사라지지 않는다
       cur.shade = cur.swapIn > 0 && cur.dip ? Math.min(cur.shade, cur.swapIn / 0.2) : Math.min(1, cur.shade + dt / 0.25);
       const boost = model.data.lights.at ? 1 + (low ? 0.3 : 0.8) * cur.seat : 1; // 탑을 실제 자리에 둔 구장의 좌석 시야: 화면 밝기를 야간 경기 사진(평균 0.31~0.49) 가까이로. 구역 보기는 그대로다. 폰은 원래 더 밝아 조금만 올린다(더 올리면 홈플레이트가 하얗게 번진다)
+      netMat?.color.copy(SILVER).multiplyScalar(1 / boost); // 홈 뒤 그물은 올린 빛을 받지 않은 밝기로 — 하늘 앞에서 하얗게 떠 그라운드를 가린다
       for (const l of towers) {
         const p = l.userData.p;
         p.key = THREE.MathUtils.clamp(p.key + (l.castShadow ? dt : -dt) / 0.35, 0, 1);
