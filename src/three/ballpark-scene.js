@@ -21,7 +21,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAP, loadKit, kitSeats, kitRails, kitTowers, kitGirders, kitFront, kitNet, kitBullpen, railFits, towerY } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
-import { drawGround, drawBoard, drawRibbon, drawWord, paint, padTexture, adAtlas, AD_COUNT, roomTexture, lampTexture, NUM } from './ballpark-paint.js';
+import { drawGround, drawBoard, drawRibbon, drawWord, paint, padTexture, adAtlas, AD_COUNT, roomTexture, lampTexture, NUM, NAVY } from './ballpark-paint.js';
 
 const D2R = Math.PI / 180;
 const color = (hex) => new THREE.Color(hex);
@@ -653,7 +653,7 @@ export async function buildScene(model, { quality, signage, step }) {
   const dispose = () => { disposeTree(group); for (const o of owned) o.dispose(); };
   const bail = () => { dispose(); return null; };
   // 실물 모형(의자 · 받침 · 손잡이 · 탑 · 지붕보). 못 읽거나 low 면 null — 아래의 지금 모양을 그대로 쓴다. real: 탑 · 지붕보 · 앞 난간 · 그물 기둥 · 불펜은 사진으로 맞춘 잠실에만
-  const kit = low ? null : await loadKit(), real = kit && model.id === 'jamsil';
+  const jamsil = model.id === 'jamsil', kit = low ? null : await loadKit(), real = kit && jamsil;
   const surf = low ? null : surfaces(); // 좌석 시야의 표면 결
   if (surf) owned.push(surf);
   const seatCount = model.seatCount;
@@ -1049,7 +1049,7 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
     const innerBack = Math.max(...inner.map((o) => o.back.d));
     // 내민 앞벽은 앞 층 뒷벽 안쪽 면까지만(앞 층 좌석을 덮지 않는다)
     const ledge = THREE.MathUtils.clamp(front - 0.3 - innerBack, 0.6, 1.6);
-    const segs = tierProfile(tier, inner.length ? Math.max(...inner.map((o) => o.back.y + WALL)) : null, innerBack, tier.curve === 'infield', tier === lowest, ledge, outer, low && cn ? cn.d[0] : Infinity);
+    const segs = tierProfile(tier, inner.length ? Math.max(...inner.map((o) => o.back.y + WALL)) : null, innerBack, tier.curve === 'infield' && !(jamsil && tier === lowest), tier === lowest, ledge, outer, low && cn ? cn.d[0] : Infinity);
     const fw = front - 0.3, top0 = tier.bands[0].y[0] + 0.75, roofY = cn ? cn.y + ROOF_LIFT : 0;
     for (const [t0, t1] of tier.spans) {
       const ts = tSamples(g, tier.curve, t0, t1, back.d, 2);
@@ -1099,7 +1099,8 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
         const q = g.pointAt(tier.curve, a, 0), fn = [-q.nx, 0, -q.nz];
         const P = (d, y, side) => [q.x + q.nx * d + q.nz * side, y, q.z + q.nz * d - q.nx * side];
         // 통로 계단: 한 줄에 반 단씩 두 칸(밝은 디딤판, 조금 어두운 챌판). uv.x 에 그 줄의 지붕 그늘을 싣는다(좌석 aLit.x 와 같은 식 — 통로가 좌석보다 밝게 뜨지 않게)
-        for (let r = 0; r < n; r++) {
+        // 잠실은 맨 앞줄 칸을 뺀다 — 면을 앞으로 당겨 그려(polygonOffset) 낮은 데서 보면 앞 담장의 글자 위로 흰 줄이 비친다
+        for (let r = +(jamsil && tier === lowest && band === tier.bands[0]); r < n; r++) {
           const d = band.d[0] + r * dep, y = band.y[0] + r * rise, H = 0.65;
           const sh = cn && a >= cn.t[0] && a <= cn.t[1] ? 1 - 0.7 * THREE.MathUtils.smoothstep(d + dep / 2 - cn.d[0], 0, 6) : 1, U4 = [[sh, 0], [sh, 0], [sh, 0], [sh, 0]];
           M.aisle.flat(P(d, y - rise / 2, -H), P(d, y - rise / 2, H), P(d, y, H), P(d, y, -H), fn, AISLE_RISER, U4);
@@ -1807,11 +1808,13 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
       segs.push([ax, az, ah, nn, len - l, l]);
       M.conc.flat([ax, ah - 0.14, az], [bx, bh - 0.14, bz], [bx, bh, bz], [ax, ah, az], nn, yellow);
     }
+    // 거리 숫자 자리 — 잠실은 폴 앞의 것을 폴에 가리지 않게 안쪽으로 2.5m 옮긴다
+    const marks = g.distanceMarkers.map((mk) => { const e = 2.5 / oo.length, t = jamsil ? THREE.MathUtils.clamp(mk.t, e, 1 - e) : mk.t; return t === mk.t ? mk : { ...g.pointAt('outfield', t, 0), t, label: mk.label }; });
     // 광고판: 7.25m 마다(판 사이 1.25m) 6m × 1.5m 판(지어낸 광고 8종을 돌려 가며), 패드 앞 4cm. 판 가운데가 거리 숫자에서 4.6m 안이면 비우고, 폴 쪽 끝은 1.5m 만 비운다(폴 옆 담장이 빈 검은 면으로 남지 않게). 판은 조명을 받는 면이라 탑을 등지면 어둡다
     const at = (sl) => { const sg = segs.find((q) => sl <= q[4] + q[5]) ?? segs[segs.length - 1], f = THREE.MathUtils.clamp((sl - sg[4]) / sg[5], 0, 1), nx = segs[segs.indexOf(sg) + 1] ?? sg; return [sg[0] + (nx[0] - sg[0]) * f, sg[1] + (nx[1] - sg[1]) * f, sg[2] + (nx[2] - sg[2]) * f, sg[3]]; };
     for (let s0 = 1.5, i = 0; s0 + 6 <= len - 1.5; s0 += 7.25) {
       const mid = at(s0 + 3);
-      if (g.distanceMarkers.some((mk) => Math.hypot(mk.x - mid[0], mk.z - mid[1]) < 4.6)) continue;
+      if (marks.some((mk) => Math.hypot(mk.x - mid[0], mk.z - mid[1]) < (jamsil ? 3.9 : 4.6))) continue;
       const k = (i++ * 3) % AD_COUNT, u0 = (k % 2) / 2, v0 = 1 - (Math.floor(k / 2) + 1) / 4, yc = Math.max(0.95, (mid[2] - 0.14) / 2);
       for (let j = 0; j < 6; j++) {
         const a = at(s0 + j), b = at(s0 + j + 1), P = (q, y) => [q[0] + q[3][0] * 0.04, y, q[1] + q[3][2] * 0.04];
@@ -1820,19 +1823,19 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
     }
     for (const fp of g.foulPoles) M.steel.beam([fp.x, 0, fp.z], [fp.x, fp.height, fp.z], 0.28, color('#e8c33a'));
     // 거리 숫자: 담장 높이에 맞춰 크게(높이의 70%, 최대 2.8m)
-    for (const mk of g.distanceMarkers) {
+    for (const mk of marks) {
       const [c, x] = canvas2d(256, 128);
-      x.fillStyle = '#081a26'; // 패드 색 바탕 — 숫자가 색 판(광고 자리)과 겹쳐 읽히지 않는 일이 없게
+      x.fillStyle = jamsil ? NAVY : '#081a26'; // 패드 색 바탕 — 숫자가 색 판(광고 자리)과 겹쳐 읽히지 않는 일이 없게
       x.fillRect(0, 0, 256, 128);
       x.fillStyle = '#ffffff';
       x.font = `700 124px ${NUM}`;
       x.textAlign = 'center';
       x.textBaseline = 'middle';
-      x.fillText(mk.label, 128, 70, 248);
+      x.fillText(jamsil ? `${mk.label} m` : mk.label, 128, 70, 248);
       const q = g.pointAt('outfield', mk.t, 0);
-      const h = H[Math.round(mk.t * (H.length - 1))] ?? 3, ph = Math.min(2.8, (h - 0.16) * 0.7);
+      const h = H[Math.round(mk.t * (H.length - 1))] ?? 3, ph = jamsil ? 0.6 : Math.min(2.8, (h - 0.16) * 0.7); // 잠실은 담장 위쪽의 작은 '100 m'
       const m = new THREE.Mesh(new THREE.PlaneGeometry(ph * 2, ph), standard({ map: texture(c), roughness: 0.7 }));
-      m.position.set(mk.x - q.nx * 0.08, (h - 0.16) / 2, mk.z - q.nz * 0.08);
+      m.position.set(mk.x - q.nx * 0.08, jamsil ? h - 0.75 : (h - 0.16) / 2, mk.z - q.nz * 0.08);
       m.rotation.y = Math.atan2(-q.nx, -q.nz);
       m.receiveShadow = true;
       group.add(m);
@@ -2032,9 +2035,9 @@ $2`);
     if (surf) wearConc(sh, surf.u, 'aisle', `${glsl3(REAL.conc)} * diffuseColor.g / ${AISLE.g.toFixed(4)}`);
   };
   solid(M.aisle.geometry(), aisleMat, false);
-  solid(M.pad.geometry(), standard({ map: padTexture(), roughness: 0.7, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }));
-  solid(M.fence.geometry(), standard({ map: padTexture(true), roughness: 0.7, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }));
-  if (M.ad.count) solid(M.ad.geometry(), standard({ map: adAtlas(), roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), false);
+  solid(M.pad.geometry(), standard({ map: padTexture(false, jamsil), roughness: 0.7, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }));
+  solid(M.fence.geometry(), standard({ map: padTexture(true, jamsil), roughness: 0.7, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }));
+  if (M.ad.count) solid(M.ad.geometry(), standard({ map: adAtlas(jamsil), roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), false);
   if (M.sign.count) solid(M.sign.geometry(), standard({ map: adAtlas(), roughness: 0.6 }), false);
   group.add(new THREE.Mesh(M.glow.geometry(), basic({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })));
   const ribbonMat = basic({ map: ribbonTex, color: gray(1.5) });

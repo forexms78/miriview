@@ -351,9 +351,10 @@ export function paint(w, h, draw, repeat = true) {
 
 // 담장·앞벽 패드: 어두운 청록 패드와 이음매(2.4m 마다 어두운 골 + 옆의 밝은 턱). 48m 를 한 장으로 되풀이한다.
 // plain: 외야 담장용 — 패드와 이음매만(광고는 adAtlas 판을 따로 붙인다). 아니면(내야 앞벽) 광고 다섯 장을 패드 위에 그린다(2048×128 — 광고 글자가 읽히게)
-export const padTexture = (plain = false) => paint(plain ? 1024 : 2048, plain ? 64 : 128, (x) => {
+// navy: 잠실 — 짙은 남색 완충재에 광고 글자를 바로 칠한다
+export const padTexture = (plain = false, navy = false) => paint(plain ? 1024 : 2048, plain ? 64 : 128, (x) => {
   if (!plain) x.scale(2, 2);
-  x.fillStyle = '#081a26';
+  x.fillStyle = navy ? NAVY : '#081a26';
   x.fillRect(0, 0, 1024, 64);
   for (let i = 0; i < 20; i++) {
     x.fillStyle = 'rgba(0,0,0,0.5)';
@@ -362,28 +363,32 @@ export const padTexture = (plain = false) => paint(plain ? 1024 : 2048, plain ? 
     x.fillRect(i * 51.2 + 2, 0, 1.5, 64);
   }
   if (plain) return;
-  const m = 1024 / 48, ads = adCanvas();
+  const m = 1024 / 48, ads = adCanvas(navy);
   [[2.5, 0], [12.5, 3], [22.5, 5], [32.5, 6], [42, 1]].forEach(([at, k]) => x.drawImage(ads, (k % 2) * 1024, Math.floor(k / 2) * 256, 1024, 256, at * m, 9, 5.2 * m, 46));
 });
 
 // 외야 광고판 8종(지어낸 이름 · 도형 로고 · 굵은 글자, 실제 상표 없음) — 2048×1024 한 장에 2열 4줄, 한 칸 1024×256(가로세로 4:1 = 담장 판 6m × 1.5m).
 // k 번 칸의 uv 는 [k % 2 / 2, 1 - (floor(k / 2) + 1) / 4] 부터 [1/2, 1/4] 크기(캔버스 위가 v 1)
 export const AD_COUNT = 8;
-let adCache = null; // 캔버스는 한 번만 그린다(내야 앞벽 패드가 같은 그림을 옮겨 쓴다)
-function adCanvas() {
-  if (adCache) return adCache;
+export const NAVY = '#18203a';
+const CREAM = '#e9e3cf'; // 잠실 담장(Commons 'Doosan Bears vs LG Twins' 2018 사진에서 잰 색)
+// navy: 판 없이 남색 바탕에 크림색 이름과 도형만(잠실 담장)
+const adCache = []; // [색 판, 남색] 캔버스는 한 번씩만 그린다(내야 앞벽 패드가 같은 그림을 옮겨 쓴다)
+function adCanvas(navy = false) {
+  if (adCache[+navy]) return adCache[+navy];
   const W = 1024, H = 256, [c, x] = canvas2d(2048, 1024);
   const ads = [
     { bg: '#f2f4f6', fg: '#1d4fa8', name: '다솜우유', sub: '아침마다 한 잔', logo: (cx, cy) => { x.beginPath(); x.moveTo(cx, cy - 70); x.bezierCurveTo(cx + 62, cy + 5, cx + 50, cy + 70, cx, cy + 70); x.bezierCurveTo(cx - 50, cy + 70, cx - 62, cy + 5, cx, cy - 70); x.fill(); } },
-    { bg: '#0b2a6b', fg: '#ffffff', name: 'VIOLINK', sub: '5G 데이터 무제한', logo: (cx, cy) => { x.lineWidth = 16; x.strokeStyle = '#4fd1ff'; for (let k = 0; k < 3; k++) { x.beginPath(); x.arc(cx - 40, cy + 40, 30 + k * 34, -Math.PI / 2, 0); x.stroke(); } } },
-    { bg: '#f07a1a', fg: '#2a1204', name: '바삭골 치킨', sub: '배달 1588-0000', logo: (cx, cy) => { x.beginPath(); x.arc(cx, cy, 72, 0, Math.PI * 2); x.fill(); x.fillStyle = '#f07a1a'; x.beginPath(); x.arc(cx + 18, cy - 14, 26, 0, Math.PI * 2); x.fill(); } },
+    { bg: '#0b2a6b', fg: '#ffffff', name: 'VIOLINK', sub: '5G 데이터 무제한', logo: (cx, cy) => { x.lineWidth = 16; x.strokeStyle = navy ? CREAM : '#4fd1ff'; for (let k = 0; k < 3; k++) { x.beginPath(); x.arc(cx - 40, cy + 40, 30 + k * 34, -Math.PI / 2, 0); x.stroke(); } } },
+    { bg: '#f07a1a', fg: '#2a1204', name: '바삭골 치킨', sub: '배달 1588-0000', logo: (cx, cy) => { x.beginPath(); x.arc(cx, cy, 72, 0, Math.PI * 2); x.fill(); x.fillStyle = navy ? NAVY : '#f07a1a'; x.beginPath(); x.arc(cx + 18, cy - 14, 26, 0, Math.PI * 2); x.fill(); } },
     { bg: '#111317', fg: '#ffd21f', name: 'STRIKO', sub: 'SPORTS GEAR', logo: (cx, cy) => { x.beginPath(); x.moveTo(cx - 80, cy + 60); x.lineTo(cx - 20, cy - 70); x.lineTo(cx + 20, cy - 70); x.lineTo(cx - 40, cy + 60); x.fill(); x.beginPath(); x.moveTo(cx - 5, cy + 60); x.lineTo(cx + 55, cy - 70); x.lineTo(cx + 85, cy - 70); x.lineTo(cx + 25, cy + 60); x.fill(); } },
-    { bg: '#0f7a4a', fg: '#ffffff', name: '솔모은행', sub: '함께 자라는 저축', logo: (cx, cy) => { x.beginPath(); x.moveTo(cx, cy - 75); x.lineTo(cx + 70, cy + 55); x.lineTo(cx - 70, cy + 55); x.closePath(); x.fill(); x.fillStyle = '#0f7a4a'; x.fillRect(cx - 8, cy - 10, 16, 66); } },
-    { bg: '#c8202e', fg: '#ffffff', name: '모아카드', sub: '쓸 때마다 쌓이는 적립', logo: (cx, cy) => { x.save(); x.translate(cx, cy); x.rotate(-0.25); x.fillRect(-80, -50, 160, 100); x.fillStyle = '#c8202e'; x.fillRect(-80, -22, 160, 18); x.restore(); } },
+    { bg: '#0f7a4a', fg: '#ffffff', name: '솔모은행', sub: '함께 자라는 저축', logo: (cx, cy) => { x.beginPath(); x.moveTo(cx, cy - 75); x.lineTo(cx + 70, cy + 55); x.lineTo(cx - 70, cy + 55); x.closePath(); x.fill(); x.fillStyle = navy ? NAVY : '#0f7a4a'; x.fillRect(cx - 8, cy - 10, 16, 66); } },
+    { bg: '#c8202e', fg: '#ffffff', name: '모아카드', sub: '쓸 때마다 쌓이는 적립', logo: (cx, cy) => { x.save(); x.translate(cx, cy); x.rotate(-0.25); x.fillRect(-80, -50, 160, 100); x.fillStyle = navy ? NAVY : '#c8202e'; x.fillRect(-80, -22, 160, 18); x.restore(); } },
     { bg: '#0c8c8c', fg: '#ffffff', name: 'RUNNA', sub: '이온 음료', logo: (cx, cy) => { x.beginPath(); x.moveTo(cx + 20, cy - 80); x.lineTo(cx - 45, cy + 10); x.lineTo(cx - 2, cy + 10); x.lineTo(cx - 22, cy + 80); x.lineTo(cx + 48, cy - 12); x.lineTo(cx + 6, cy - 12); x.closePath(); x.fill(); } },
     { bg: '#e9e2d0', fg: '#14234a', name: '하늘결 항공', sub: '제주 매일 40편', logo: (cx, cy) => { x.beginPath(); x.moveTo(cx - 85, cy + 10); x.lineTo(cx + 85, cy - 40); x.lineTo(cx - 10, cy + 25); x.lineTo(cx - 30, cy + 70); x.lineTo(cx - 45, cy + 22); x.closePath(); x.fill(); } },
   ];
   ads.forEach((ad, k) => {
+    if (navy) Object.assign(ad, { bg: NAVY, fg: ad.name === 'STRIKO' ? ad.fg : CREAM });
     const ox = (k % 2) * W, oy = Math.floor(k / 2) * H;
     x.save();
     x.translate(ox, oy);
@@ -397,17 +402,18 @@ function adCanvas() {
     x.fillStyle = ad.fg;
     x.textBaseline = 'middle';
     x.textAlign = 'left';
-    x.font = `800 112px ${FONT}`;
-    x.fillText(ad.name, 270, H * 0.44, W - 310);
+    x.font = `800 ${navy ? 150 : 112}px ${FONT}`;
+    x.fillText(ad.name, 270, H * (navy ? 0.52 : 0.44), W - 310);
+    if (navy) return x.restore();
     x.globalAlpha = 0.8;
     x.font = `600 40px ${FONT}`;
     x.fillText(ad.sub, 274, H * 0.8, W - 310);
     x.restore();
   });
-  if (document.fonts?.status === 'loaded') adCache = c; // 글꼴이 실리기 전에 그린 것은 남기지 않는다(다음 장면에서 제 글꼴로 다시 그린다)
+  if (document.fonts?.status === 'loaded') adCache[+navy] = c; // 글꼴이 실리기 전에 그린 것은 남기지 않는다(다음 장면에서 제 글꼴로 다시 그린다)
   return c;
 }
-export const adAtlas = () => texture(adCanvas());
+export const adAtlas = (navy = false) => texture(adCanvas(navy));
 
 // 층 사이 방의 안쪽 벽(발광 면): 천장 등이 위에서 비춘다 — 위가 밝고 아래로 가라앉는다. 길게 보면 밝기가 조금씩 다르고 꺼진 칸이 섞인다
 export const roomTexture = () => paint(512, 64, (x) => {
