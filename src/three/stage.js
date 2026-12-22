@@ -698,8 +698,12 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       renderer.setRenderTarget(composer.renderTarget2);
       renderer.compile(warm, camera);
       renderer.setRenderTarget(rt);
-      await new Promise((res) => setTimeout(res, 0));
-      if (id !== buildId) { built.dispose(); return; }
+      // 처음 여는 사람은 셰이더를 GPU 쪽에서 새로 짓느라 0.4~3초가 든다. 다 지어질 때까지 앞 구장을 그리며 기다린다(3초까지만 — 그 뒤로는 되묻기가 기다린다)
+      const until = performance.now() + 3000;
+      do {
+        await new Promise((res) => setTimeout(res, 16));
+        if (id !== buildId) { built.dispose(); return; }
+      } while (performance.now() < until && renderer.info.programs.some((p) => !p.isReady()));
       for (const p of renderer.info.programs) p.getUniforms();
       await new Promise((res) => setTimeout(res, 0)); // 여기까지와 장면 바꾸기(첫 프레임에 버퍼를 올린다)를 다른 프레임으로 나눈다
       if (id !== buildId) { built.dispose(); return; }
