@@ -363,7 +363,7 @@ function crowdGeometry() {
 
 // 도시: 작은 창 불빛 무리(크기·모양·촘촘함이 제각각인 블록)가 푸른 점으로 깔리고, 길가의 밝은 흰 홑점이 드문드문 섞인다.
 // 가까운 블록(900m 안)은 낮은 건물 상자 위에 불빛이 얹힌다(상자는 조명을 받아 어렴풋이 보이고 불빛에 높낮이를 준다).
-// 동네마다 밀도가 달라 빈 어둠이 끼고, 멀어질수록 어둠에 묻힌다. clear(x, z) 가 참인 자리(광장·경기장)는 비운다. 아주 약하게 반짝인다
+// 동네마다 밀도가 달라 빈 어둠이 끼고, 멀어질수록 어둠에 묻힌다. clear(x, z) 가 참인 자리(광장·경기장)는 비운다
 // towers: 조명탑 방위(경기장 가운데에서, 라디안) — 그 뒤 건물은 낮게 둬 탑 실루엣을 묻지 않는다. 높은 건물은 탑 사이 빈 하늘 두 곳(외야 너머 쪽을 먼저)에 무리 짓는다
 async function cityLights(cx, cz, clear, low, px, glowTex, towers, step) {
   const rb = random(77); // 건물 키는 따로 뽑는다 — 점(창 불빛) 배치는 전과 같은 난수 줄을 그대로 쓴다(전체 보기 야경을 바꾸지 않게)
@@ -440,13 +440,13 @@ async function cityLights(cx, cz, clear, low, px, glowTex, towers, step) {
   dash.magFilter = dash.minFilter = THREE.NearestFilter;
   dash.generateMipmaps = false;
   const mat = new THREE.PointsMaterial({ size: 6, map: dash, vertexColors: true, transparent: true, depthWrite: false, fog: false });
-  const time = { value: 0 }, gain = { value: 1 }, near = { value: 0 }; // near: 구역 보기 몫(update 가 cur.focus 를 넣는다)
+  const gain = { value: 1 }, near = { value: 0 }; // near: 구역 보기 몫(update 가 cur.focus 를 넣는다)
   mat.onBeforeCompile = (sh) => {
     // 구장마다 다른 값(화소 비율 · 경기장 가운데 · 그라운드 폭)은 글자로 박지 않고 유니폼으로 — 구장을 바꿀 때 앞 구장의 셰이더를 물려받는다(열쇠에는 이 함수의 글만 들어가고 끼운 값은 안 들어간다)
-    Object.assign(sh.uniforms, { uTime: time, uCity: gain, uPx: { value: px } });
+    Object.assign(sh.uniforms, { uCity: gain, uPx: { value: px } });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aux;\nuniform float uTime, uCity, uPx;')
-      .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb *= (0.82 + 0.18 * sin(uTime * 1.7 + aux)) * uCity;')
+      .replace('#include <common>', '#include <common>\nattribute float aux;\nuniform float uCity, uPx;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb *= (0.82 + 0.18 * sin(aux)) * uCity;')
       // 멀리 물러나 점이 최소 크기에 걸리면 그만큼 어둡게 — 화면이 불빛으로 덮이지 않는다
       .replace('#include <fog_vertex>', '#include <fog_vertex>\nvColor.rgb *= clamp(gl_PointSize / (2.0 * uPx), 0.3, 1.0);\ngl_PointSize = clamp(gl_PointSize, 1.7 * uPx, 4.0 * uPx);');
   };
@@ -494,22 +494,21 @@ if (vWin.z > 0.5) {
     points.add(mesh);
   }
   if (red.length) {
-    // 항공 장애등: 빨간 점이 3.3초에 한 번 천천히 숨 쉰다(건물마다 박자가 어긋난다)
+    // 항공 장애등: 빨간 점. 건물마다 밝기가 다르다(움직이지 않는다 — 멈춘 화면은 그리기를 끈다)
     const beacon = glowPoints(red, 7, new THREE.Color(2.4, 0.18, 0.12), glowTex);
     beacon.geometry.setAttribute('aux', new THREE.Float32BufferAttribute(red.filter((_, i) => i % 3 === 0).map((v) => (v * 0.37) % 6.283), 1));
     beacon.material.onBeforeCompile = (sh) => {
-      sh.uniforms.uTime = time;
       sh.uniforms.uCity = gain;
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aux;\nuniform float uTime, uCity;\nvarying float vBreath;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nfloat b = 0.5 + 0.5 * sin(uTime * 1.9 + aux);\nvBreath = uCity * (0.15 + 0.85 * b * b * b);');
+        .replace('#include <common>', '#include <common>\nattribute float aux;\nuniform float uCity;\nvarying float vBreath;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nfloat b = 0.5 + 0.5 * sin(aux);\nvBreath = uCity * (0.15 + 0.85 * b * b * b);');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying float vBreath;')
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vBreath;');
     };
     points.add(beacon);
   }
-  return { points, time, gain, near, dots: mat, single: single.material };
+  return { points, gain, near, dots: mat, single: single.material };
 }
 
 // 반사용 환경 그림(등장방형 64×32, 반정밀 실수): 밤하늘 그라데이션 + 빛이 오는 쪽의 밝은 얼룩. three 가 처음 쓸 때 PMREM 으로 바꾼다
@@ -645,7 +644,7 @@ const AREA = { section: 1.6, seat: 0.1 };
 const TOWER = { power: 5, angle: 27, seatAngle: 62, aim: 0.98, spread: 0.6, side: 20, reach: 1.75, decay: 0.7, ref: 100 };
 const MOON = 0.35;
 
-export async function buildScene(model, { quality, signage, step, reducedMotion }) {
+export async function buildScene(model, { quality, signage, step }) {
   const g = model.geo;
   const low = quality === 'low';
   const group = new THREE.Group();
@@ -2605,7 +2604,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
     // 구도는 구장마다 저절로: 가로 화면은 경기장 + 광장 둘레가, 세로 화면은 경기장 건물이 화면 폭에 들게(좌석 면은 fill 로 묶지 않는다)
     overview: (aspect) => (aspect < 1 ? { elevation: 70 * D2R, fill: 0.99, xfill: 0.98, azimuth: 0, frame: hull } : { elevation: 48 * D2R, fill: 0.99, xfill: 0.8, frame: ring(PLAZA + (g.dome ? 14 : 0)) }), // 돔은 남은 지붕 꼭대기까지 화면에 들게 조금 더 물러난다
 
-    update(dt, time) {
+    update(dt) {
       const k = cur.snap ? 1 : 1 - Math.exp(-dt * 7), mode = cur.mode ?? 'overview'; // 날지 않고 바로 옮겨진 뒤 첫 프레임은 서서히 따라가지 않고 곧장 그 모드의 값이다
       cur.snap = false;
       if (cur.swapIn > 0 && (cur.swapIn -= dt) <= 0) aim();
@@ -2694,14 +2693,12 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       domeOpen.value += ((mode === 'overview' || mode === 'preview' ? 1 : 0) - domeOpen.value) * k;
       mow.value += ((mode === 'seat' ? 0.2 : 0) - mow.value) * k;
       board.face.color.setScalar(1.5 - (0.8 - 0.4 * cur.wide) * cur.focus); // 구역 보기에서 전광판이 고른 구역보다 밝지 않게(지붕 없는 스탠드에서는 덜 줄인다 — 바로 옆에 서 있어 검게 죽는다)
-      if (!reducedMotion) city.time.value = time; // 움직임 줄이기: 창 불빛 반짝임·장애등 숨쉬기를 멈춘 모양으로
       // 구역 보기에서는 스탠드 너머 도시가 좌석보다 튀지 않게 가라앉힌다. low 는 불빛을 가려 줄 건물 상자가 없어 좌석 시야의 지평선이 불빛 띠가 되므로 더 낮춘다
       city.gain.value += ((mode === 'section' ? 0.3 : mode === 'seat' ? (low ? 0.2 : 0.4) : 1) - city.gain.value) * k;
       city.dots.opacity = 1 - 0.85 * cur.seat; // 옥상 불빛 점: 낮은 눈높이에서는 건물 윗변의 끊긴 푸른 선으로 읽힌다
       city.near.value = cur.focus;
       city.points.visible = !(g.dome && cur.seat > 0.97); // 돔 안에 앉으면 바깥 건물이 반투명한 벽에 얼룩으로 비친다
       city.single.opacity = city.gain.value;
-      ribbonTex.offset.x = (ribbonTex.offset.x + dt * 0.06) % 1;
     },
 
     dispose,

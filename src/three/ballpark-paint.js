@@ -295,7 +295,7 @@ export function drawBoard(ctx, W, H, signage) {
   for (let y = 0; y < H; y += 4) ctx.fillRect(0, y, W, 1);
 }
 
-// 띠 전광판: 검은 바탕에 흰 굵은 폭 좁은 글자가 가운뎃점으로 나뉘어 흐른다
+// 띠 전광판: 검은 바탕에 흰 굵은 폭 좁은 글자가 가운뎃점으로 나뉘어 이어진다
 export function drawRibbon(ctx, W, H, signage) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#060c1c';

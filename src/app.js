@@ -660,6 +660,7 @@ function drawLabel(s, inVenue) {
       replay(ghostEl, 'out');
     }
     labelKey = key;
+    stage?.wake?.(); // 라벨 자리는 프레임마다 놓는다 — 그리기가 멈춰 있으면 깨운다
     labelEl.dataset.kind = t?.row != null ? 'seat' : 'section';
     if (key && !reducedMotion) replay(labelEl, 'in');
   }

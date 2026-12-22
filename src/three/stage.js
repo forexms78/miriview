@@ -25,7 +25,7 @@
 //                                     덮인 자리가 바뀌면 다시 부른다(stage 가 그 가운데로 화면을 옮긴다)
 //                                     못 만들면 null — stage 는 seat→section→overview 순서로 물러난다.
 //                                     전체 보기('overview'·'preview')는 stage 가 model.bounds 로 정한다
-//     update(dt, time)              매 프레임(흐르는 글자, 시계)
+//     update(dt, time)              그리는 프레임마다(섞는 값, 시계). 야구장은 멈추면 그리기를 끄므로(wake) 저절로 움직이는 것을 두지 않는다
 //     look(mode, instant)           (없어도 된다) → 그 모드의 화면 톤. 모드에 들어갈 때마다 한 번 부르고 stage 가 카메라 이동과 함께 부드럽게 옮긴다.
 //                                     instant 는 카메라가 날지 않고 바로 옮겨질 때 true(처음 그릴 때·reducedMotion) — 안 써도 된다
 //                                     { exposure, bloom:[strength, radius, threshold], fog:[hex, density], contrast, saturation, tint:[r,g,b], vignette, grain, ao:[세기, 반지름 m] }
@@ -381,6 +381,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   }
 
   function refreshHighlight() {
+    wake();
     if (!sc) return;
     // 좌석 상태 색은 구역 보기에서만 — 좌석 시야에서는 앞줄이 빛나는 타일로 시야를 가린다
     const open = mode === 'section' ? payload.sectionId ?? null : null;
@@ -444,6 +445,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   }
 
   function onMove(e) {
+    wake();
     const p = pointers.get(e.pointerId);
     if (e.pointerType === 'mouse' || !p) hoverAt = lastAt = { x: e.clientX, y: e.clientY };
     if (!p) return;
@@ -481,6 +483,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   function onWheel(e) {
     if (!interactive() || mode !== 'overview') return;
     e.preventDefault();
+    wake();
     // deltaY 는 픽셀이 아닐 수 있다 — 파이어폭스 마우스 휠은 줄 단위(deltaMode 1), 드물게 쪽 단위(2)
     zoomBy(Math.exp(e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? height : 1) * 0.0012));
     hoverAt ??= lastAt;
@@ -566,16 +569,24 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       if (!anim) applyPose(restPose());
     }
   }
-  const ro = new ResizeObserver(resize);
+  const ro = new ResizeObserver(() => { resize(); wake(); });
   ro.observe(canvas);
   resize();
   // 창을 다른 모니터로 옮기면 크기는 그대로고 화소 밀도만 바뀐다 — 크기 관찰자가 안 울리니 밀도 질의로 듣는다(한 번 울리면 새 밀도로 다시 건다)
   let dprQuery = null;
-  const onDpr = () => { watchDpr(); resize(); };
+  const onDpr = () => { watchDpr(); resize(); wake(); };
   const watchDpr = () => { dprQuery = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`); dprQuery.addEventListener('change', onDpr, { once: true }); };
   watchDpr();
 
   let raf = 0, last = performance.now(), lost = false;
+  // 멈추면 그리기를 끈다: 화면이 달라질 일이 생길 때마다 wake 를 부르고, 마지막 wake 나 비행 끝에서 SETTLE 이 지나면(장면이 섞던 값이 다 가라앉는다 —
+  // 가장 늦은 것이 전체 보기 도착 0.9초 뒤에 풀리는 거르기) 마지막 한 장을 그리고 순환을 멈춘다. 저절로 움직이는 화면(페스티벌 · 도는 홈 미리보기)은 멈추지 않는다
+  const SETTLE = 1500;
+  let stillAt = 0;
+  function wake() {
+    stillAt = performance.now() + SETTLE;
+    start();
+  }
   function start() {
     if (!raf && !lost && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); }
   }
@@ -583,7 +594,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     cancelAnimationFrame(raf);
     raf = 0;
   }
-  const onVisibility = () => (document.hidden ? stop() : start());
+  const onVisibility = () => (document.hidden ? stop() : wake());
   document.addEventListener('visibilitychange', onVisibility);
   const onLost = (e) => {
     e.preventDefault();
@@ -599,8 +610,10 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
 
   // ---- 프레임 ----
   function frame(now) {
-    raf = requestAnimationFrame(frame);
-    const dt = Math.min(0.1, (now - last) / 1000);
+    if (anim || !sc || model.kind === 'festival' || (mode === 'preview' && !reducedMotion)) stillAt = now + SETTLE;
+    const still = now >= stillAt;
+    raf = still ? 0 : requestAnimationFrame(frame);
+    const dt = clamp((now - last) / 1000, 0, 0.1); // 깨운 직후의 프레임 시각은 깨운 때보다 조금 이를 수 있다
     last = now;
     if (sc) {
       if (anim) {
@@ -723,6 +736,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       Object.assign(orbit, { az: orbit.az0, el: orbit.el0, zoom: 1 });
       enter(true);
       for (const [sid, st] of states) sc.setSeatStates(sid, st);
+      document.fonts?.ready.then(wake); // 글꼴이 늦게 실리면 장면이 전광판을 다시 그린다
       emit('progress', 1);
       emit('ready');
     },
@@ -737,6 +751,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
 
     setSeatStates(sectionId, arr) {
       states.set(sectionId, arr);
+      wake();
       if (!building) sc?.setSeatStates(sectionId, arr);
     },
 
@@ -751,6 +766,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     },
 
     setSignage(s) {
+      wake();
       sc?.setSignage(s);
     },
 
@@ -759,6 +775,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       for (const k in next) next[k] = Math.max(0, Number(next[k]) || 0);
       if (Object.keys(next).every((k) => next[k] === insets[k])) return;
       Object.assign(insets, next);
+      wake();
       if (!sc) return; // 아직 장면이 없으면 기억만 — setVenue 가 구도를 잡을 때 쓴다
       const from = { pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov };
       computeFit();
@@ -782,6 +799,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
 
     resetLook() {
       if (!sc) return;
+      wake();
       const from = { pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov };
       if (look) look.yaw = look.pitch = 0;
       else if (mode === 'overview' || mode === 'preview') Object.assign(orbit, { az: orbit.az0, el: orbit.el0, zoom: 1 });
@@ -793,9 +811,12 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       return () => handlers[type]?.delete(cb); // 떠날 때(pagehide) 이미 정리돼 handlers 가 비었어도 끊기는 조용히 넘어간다
     },
 
+    wake, // 앱이 프레임에 맞춰 옮기는 것(떠 있는 라벨)을 바꿨을 때
+
     dispose() {
       buildId++;
       stop();
+      lost = true; // 늦게 온 wake(글꼴)가 정리한 무대를 다시 돌리지 않게
       ro.disconnect();
       dprQuery.removeEventListener('change', onDpr);
       document.removeEventListener('visibilitychange', onVisibility);
