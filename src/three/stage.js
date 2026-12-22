@@ -692,7 +692,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
         applyPose(restPose());
       }
       pickHover();
-      sc.update(dt, now / 1000);
+      sc.update(dt, now / 1000, !anim);
       if (sc.shadowDirty) { renderer.shadowMap.needsUpdate = true; sc.shadowDirty = false; }
     }
     // 안개는 보는 거리에 맞춰 옅게 — 세로 화면처럼 멀리 물러난 전체 보기가 안개에 묻히지 않는다

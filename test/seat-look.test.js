@@ -122,7 +122,7 @@ const groundShade = (group) => {
   return u;
 };
 
-test('좌석 시야를 드나드는 비행은 끊기지 않는다', async () => {
+test('좌석 시야를 드나드는 비행은 끊기지 않는다', async (t) => {
   const m = buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil'));
   const sc = await buildScene(m, { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
   const towers = [];
@@ -213,6 +213,17 @@ test('좌석 시야를 드나드는 비행은 끊기지 않는다', async () => 
   for (const [p, v] of bright()) assert.ok(Math.abs(v / seat.get(p) - 1) < 0.02, '바로 옮긴 뒤 밝기가 더 바뀐다');
   sc.look('overview', true); sc.update(1 / 60, 0);
   assert.ok(Math.abs(angle() - far) < 1e-9);
+
+  // 표면 결 그림은 섞는 값이 다 자리잡아도 카메라가 내리기 전에는 올리지 않는다
+  globalThis.createImageBitmap = async () => ({ close() {} });
+  t.after(() => { delete globalThis.createImageBitmap; });
+  sc.view('section', { sectionId: left.id }, 1.6); sc.look('section');
+  await new Promise((r) => setTimeout(r, 50));
+  const grain = pool.tSeat.value;
+  for (let i = 0; i < 180; i++) sc.update(1 / 60, 0, false);
+  assert.equal(pool.tSeat.value, grain, '나는 도중에 결 그림을 올렸다');
+  for (let i = 0; i < 10; i++) sc.update(1 / 60, 0, true);
+  assert.notEqual(pool.tSeat.value, grain, '내린 뒤에도 결 그림이 없다');
 });
 
 test('셰이더에 구장마다 다른 값을 글자로 박지 않는다', async () => {

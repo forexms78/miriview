@@ -3096,7 +3096,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
     // 구도는 구장마다 저절로: 가로 화면은 경기장 + 광장 둘레가, 세로 화면은 경기장 건물이 화면 폭에 들게(좌석 면은 fill 로 묶지 않는다)
     overview: (aspect) => (aspect < 1 ? { elevation: 70 * D2R, fill: 0.99, xfill: 0.98, azimuth: 0, frame: hull } : { elevation: 48 * D2R, fill: 0.99, xfill: 0.8, frame: ring(PLAZA + (g.dome ? 14 : 0)) }), // 돔은 남은 지붕 꼭대기까지 화면에 들게 조금 더 물러난다
 
-    update(dt) {
+    update(dt, _t, landed = true) { // landed: 카메라가 내려 있다(stage 가 준다)
       const k = cur.snap ? 1 : 1 - Math.exp((-dt * 5) / FLY), mode = cur.mode ?? 'overview'; // 날지 않고 바로 옮겨진 뒤 첫 프레임은 서서히 따라가지 않고 곧장 그 모드의 값이다
       cur.snap = false;
       if (cur.swapIn > 0 && (cur.swapIn -= dt) <= 0) aim();
@@ -3134,7 +3134,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       U.uSpeck.value = (low ? 0 : 1) * cur.tone; // 먼 관중의 옷 색 점도 같은 걸음으로 — 전체 보기로 나가는 길에 흰 점이 구장을 덮었다가 한꺼번에 꺼지지 않게
       cur.dim += ((DIM[mode] ?? 1) - cur.dim) * k;
       if (surf) {
-        surf.step(dt, Math.max(cur.seat, 0.5 * cur.tone), cur.toneT === +(mode === 'seat' || mode === 'section') && cur.seatT === +(mode === 'seat') && cur.slide >= 1); // 구역 보기는 절반만 — 다 걸면 벽의 물 자국이 때처럼 보인다
+        surf.step(dt, Math.max(cur.seat, 0.5 * cur.tone), landed); // 구역 보기는 절반만 — 다 걸면 벽의 물 자국이 때처럼 보인다
         nearEdge.visible = surf.u.uSurf.value < 0.5; // 디딤판 앞의 밝은 띠는 사진에 없다 — 바닥 그림의 닳은 모서리가 대신한다
         if (plate) { plate.visible = surf.k > 0; plate.material.map = surf.u.tPlate.value; }
       }
