@@ -717,6 +717,7 @@ export async function buildScene(model, { quality, signage, step }) {
     posts[best[1]] = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, z: (p.z + q.z) / 2 };
   }
   for (const [i, p] of posts.entries()) p.w = g.dome ? 0.7 : model.data.lights.at ? (lamps[i].on ? 0.9 : 1) : 0.85 + 0.15 * THREE.MathUtils.smoothstep(p.x - center[0], -30, 30); // 돔은 고리 등 여섯이 고르다(원뿔이 겹쳐 더해지므로 하나는 약하게). 자리를 사진에서 딴 구장은 외야 탑이 앞선다 — 전체 보기의 그늘을 지붕 위 탑이 맡으면 제 지붕의 그늘이 내야를 반으로 가른다
+  for (const p of posts) p.wSeat = g.dome ? p.w : model.data.lights.at ? 1 : 0.42 + 0.78 * THREE.MathUtils.smoothstep(p.x - center[0], -30, 30); // 좌석 시야: 1루 쪽 탑이 확실한 주광이라 그 앞 외야에 밝은 자리가 진다. 탑 자리를 사진에서 딴 구장은 실제처럼 탑마다 같은 세기다
   const fc = [0, -model.data.field.center * 0.45]; // 그라운드 가운데(홈과 가운데 담장 사이)
   const towers = posts.map(() => {
     const s = new THREE.SpotLight(new THREE.Color(0.86, 0.93, 1), 0, radius * TOWER.reach, (g.dome ? 33 : TOWER.angle) * D2R, 1, g.dome ? 0 : TOWER.decay);
@@ -735,7 +736,7 @@ export async function buildScene(model, { quality, signage, step }) {
     light.position.set(p.x, p.y, p.z);
     light.target.position.set(...p.aim);
     light.userData.w = p.w;
-    light.userData.wSeat = g.dome ? p.w : model.data.lights.at ? 1 : 0.42 + 0.78 * THREE.MathUtils.smoothstep(p.x - center[0], -30, 30); // 좌석 시야: 1루 쪽 탑이 확실한 주광이라 그 앞 외야에 밝은 자리가 진다. 탑 자리를 사진에서 딴 구장은 실제처럼 탑마다 같은 세기다
+    light.userData.wSeat = p.wSeat;
   };
   towers.forEach((l, i) => place(l, posts[i]));
   // 그림자는 앞의 두 등만 드리운다(여섯 다 켜면 프레임이 25ms 로 는다) — 어느 탑에 붙일지는 aim 이 모드마다 고른다
@@ -2546,11 +2547,12 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
   // 그 모드의 그림자·지붕 스포트·지붕 밑 뼈대. 그림자를 드리우는 두 등(towers 앞의 둘)은 그 자리 좌석이 마주 보는 탑에, 전체 보기에서는 가장 센 두 탑에 붙인다
   const rankNow = () => {
     const P = cur.mode === 'section' || cur.mode === 'seat' ? cur.viewP : null;
-    // 가까이 보는 두 보기: 내 자리 · 고른 구역에 가장 센 두 탑(세기 × 원뿔 ÷ 거리). 지붕에 가린 탑은 맨 뒤로 — 내 쪽 지붕 위의 탑이 뽑히면 앞좌석이 통째로 그늘이다
+    // 가까이 보는 두 보기: 내 자리 · 고른 구역에 가장 센 두 탑 — update 가 켜는 빛 그대로 셈한다(세기 wSeat × 원뿔 × 감쇠 × 한계 거리). 지붕에 가린 탑은 맨 뒤로 — 내 쪽 지붕 위의 탑이 뽑히면 앞좌석이 통째로 그늘이다
     const reach = (p) => {
       const from = new THREE.Vector3(p.x, p.y, p.z), dir = new THREE.Vector3(...P).sub(from), D = dir.length(), cone = dir.normalize().dot(new THREE.Vector3(...p.aim).sub(from).normalize());
       const hidden = roofTop && new THREE.Raycaster(from, dir, 0, D).intersectObject(roofTop).length;
-      return (p.w * THREE.MathUtils.smoothstep(cone, Math.cos(TOWER.seatAngle * D2R), 1) * (hidden ? 0.01 : 1)) / D;
+      const wide = TOWER.seatAngle * D2R;
+      return p.wSeat * THREE.MathUtils.smoothstep(cone, Math.cos(wide), Math.cos(wide * 0.4)) * D ** -(g.dome ? 0 : TOWER.decay + 0.4) * Math.max(0, 1 - (D / towers[0].distance) ** 4) ** 2 * (hidden ? 0.01 : 1);
     };
     return posts.map((p, i) => [P ? reach(p) : p.w, i]).sort((a, b) => b[0] - a[0]).map((r) => r[1]);
   };

@@ -322,10 +322,11 @@ test('둘레의 의자 모형은 날아가는 도중에 놓고 치운다', async
 });
 
 test('구역 보기에서 고른 구역의 좌석은 그림자 지도 안에 든다', async () => {
-  for (const [venue, ids] of [['jamsil', ['214', '112', '116']], ['munhak', ['11B']]]) {
+  for (const [venue, ids] of [['jamsil', ['214', '112', '116']], ['munhak', ['11B', '213B']]]) {
     const m = buildVenueModel(BALLPARKS.find((b) => b.id === venue));
     const sc = await buildScene(m, { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
-    const keys = []; sc.group.traverse((o) => { if (o.isSpotLight && o.castShadow && o.userData.p) keys.push(o); });
+    const all = []; sc.group.traverse((o) => { if (o.isSpotLight && o.userData.p) all.push(o); });
+    const keys = all.filter((l) => l.castShadow);
     const enter = (mode, payload) => { if (payload) sc.view(mode, payload, 1.6); sc.look(mode, true); sc.update(1 / 60, 0); sc.group.updateMatrixWorld(true); for (const l of keys) l.shadow.updateMatrices(l); };
     for (const sectionId of ids) {
       enter('section', { sectionId });
@@ -341,6 +342,9 @@ test('구역 보기에서 고른 구역의 좌석은 그림자 지도 안에 든
         return n;
       });
       assert.deepEqual(lost, [0, 0], `${venue} ${sectionId}: 지도 밖 좌석`);
+      // 첫째 탑은 여섯 가운데 그 구역에 실제로 가장 센 빛이다(그늘 탑 1.5배 · 나머지 0.6배는 빼고 견준다) — 약한 탑이 뽑히면 구역이 어두워진다. 잠실은 더 센 탑이 제 쪽 지붕에 가려 밀려나므로 뺀다
+      const power = (l) => { const d = new THREE.Vector3(...s.center).sub(l.position), D = d.length(), cone = Math.cos(l.target.position.clone().sub(l.position).angleTo(d)); return (l.intensity / (l.castShadow ? 1.5 : 0.6)) * D ** -l.decay * Math.max(0, 1 - (D / l.distance) ** 4) ** 2 * THREE.MathUtils.smoothstep(cone, Math.cos(l.angle), Math.cos(l.angle * (1 - l.penumbra))); };
+      if (venue === 'munhak') assert.ok(power(keys[0]) >= Math.max(...all.map(power)) * 0.999, `${venue} ${sectionId}: 더 센 탑이 있다`);
       // 같은 구역의 좌석으로 들어가도 그늘을 드리우는 탑이 그대로다
       const at = () => keys.map((l) => l.position.toArray().map(Math.round).join()), before = at();
       const [l] = keys, cell = (2 * Math.tan(l.shadow.camera.fov * Math.PI / 360) * l.position.distanceTo(new THREE.Vector3(...s.center))) / l.shadow.mapSize.x;
