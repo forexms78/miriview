@@ -237,7 +237,7 @@ test('둘레의 의자 모형은 날아가는 도중에 놓고 치운다', async
   const { m, sc, all } = await jamsil();
   const plastic = all(/^seat_.*seat_plastic$/), near = all(/^near$/)[0], people = [];
   sc.group.traverse((o) => { if (o.userData.noAO && o.isInstancedMesh && o.instanceColor && o.count === 0 && !o.name) people.push(o); });
-  const count = () => plastic.reduce((n, o) => n + o.count, 0), where = () => plastic.map((o) => o.count && o.instanceMatrix.array[12] + o.instanceMatrix.array[14] * 1e3).join();
+  const count = () => plastic.reduce((n, o) => n + spots(o).length, 0), where = () => plastic.map((o) => o.count && o.instanceMatrix.array[12] + o.instanceMatrix.array[14] * 1e3).join();
   const crowd = () => people.map((o) => o.instanceMatrix.version).join(); // 화면에 올린 횟수
   const seats = m.sections.filter((s) => s.kind === 'seats').sort((a, b) => a.center[0] - b.center[0]), A = { sectionId: seats[0].id, row: 0, seat: 0 }, B = { sectionId: seats.at(-1).id, row: 0, seat: 0 };
   const arr = new Uint8Array(seats[0].seatCount).map((_, k) => k % 2);
@@ -267,6 +267,7 @@ test('둘레의 의자 모형은 날아가는 도중에 놓고 치운다', async
     if (crowdToo) assert.deepEqual(o.crowd, o.bake, `${name}: 관중 ${o.crowd}`);
   };
   sc.look('overview', true); sc.update(1 / 60, 0);
+  for (const o of all(/^(seat_.*|near)$/)) assert.ok(o.count === 1 && o.visible, `${o.name}: 처음 앉을 때 멈추지 않게 첫 프레임부터 한 번 그려 둔다`);
   fly('section', { sectionId: A.sectionId });
   assert.equal(count(), 0);
   midway(fly('seat', A), '구역→좌석');

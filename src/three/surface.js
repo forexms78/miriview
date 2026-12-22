@@ -7,7 +7,7 @@ const FILES = { tSeat: 'seat', tGrain: 'grain', tFloor: 'floor', tMacro: 'macro'
 export function surfaces() {
   const blank = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1), queue = [], owned = [blank]; // 셰이더를 다시 짓지 않게 처음부터 1x1 회색을 물려 둔다
   blank.needsUpdate = true;
-  const u = Object.fromEntries(Object.keys(FILES).map((k) => [k, { value: blank }])), S = { u: { ...u, uSurf: { value: 0 } }, k: 0, load, step, dispose };
+  const u = Object.fromEntries(Object.keys(FILES).map((k) => [k, { value: blank }])), S = { u: { ...u, uSurf: { value: 0 } }, k: 0, load, step, dispose, get busy() { return state === 'loading' || (state === 'ready' && S.k < 1); } }; // busy: 받는 중이거나 드러나는 중 — 이동안은 update 를 멈추지 않는다
   let state = 'none', dead = false;
   async function load() {
     if (state !== 'none') return;
