@@ -260,11 +260,11 @@ body[data-phase="section"] #top:has(.game-btn) { background: linear-gradient(to 
 .seat-nav .act { color: var(--text-2); font-weight: 600; font-size: 13px; }
 .btn.fs { height: 42px; padding: 0 16px 0 14px; border-radius: 8px; font-size: 14px; font-weight: 700; text-shadow: none; }
 
-/* 지도 출처 — 전체 보기: 넓은 화면은 오른쪽 아래 귀퉁이, 단추 줄이 맨 아래로 내려오는 폭부터는 왼쪽 정보 글 위. 홈: '예매 시작' 단추 위, 좁은 화면은 이름 위. 불빛 위에서도 읽히게 '데모' 보다 덜 옅다 */
-.map-src { position: fixed; right: var(--pad); bottom: 10px; line-height: 16px; opacity: 0.9; text-decoration: none; text-shadow: var(--shadow); visibility: visible; }
+/* 지도 출처 — 전체 보기: 넓은 화면은 오른쪽 아래 귀퉁이, 단추 줄이 맨 아래로 내려오는 폭부터는 왼쪽 정보 글 위. 홈: '예매 시작' 단추 위, 좁은 화면은 이름 위. 불빛 위에서도 읽히게 '데모' 와 달리 옅게 하지 않는다 */
+.map-src { position: fixed; right: var(--pad); bottom: 10px; line-height: 16px; opacity: 1; text-decoration: none; text-shadow: var(--shadow); visibility: visible; }
 body:not([data-panel=""]) .map-src { right: calc(var(--panel-w) + var(--pad)); }
 #home .map-src { bottom: calc(var(--pad) + 58px); }
-@media (max-width: 1360px) { #info .map-src { position: static; order: -1; margin: 0 0 -10px; } }
+@media (max-width: 1360px) { #info .map-src { position: static; order: -1; margin: 0 0 -10px; visibility: inherit; } } /* 패널이 정보 글을 가리면 같이 숨는다 */
 
 /* 오른쪽 아래 — 글자 단추 줄 + 주 단추 */
 #actions {
@@ -584,7 +584,6 @@ dialog::backdrop { background: var(--shade); -webkit-backdrop-filter: blur(6px);
   #actions :is([data-panel="sections"], [data-panel="tickets"]) .t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   #actions :is([data-panel="sections"], [data-panel="tickets"]) { width: 36px; justify-content: center; padding: 0; }
   .btn.fs { display: none; }
-  #info .map-src { position: static; order: -1; margin: 0 0 -10px; visibility: inherit; }
   body:not([data-panel=""]) #info, body:not([data-panel=""]) #actions { visibility: hidden; }
   #panel { top: auto; max-height: 60svh; border-left: 0; border-top: 1px solid var(--line-2); border-radius: 8px 8px 0 0; }
   .panel-head { padding: 16px 10px 10px 16px; }

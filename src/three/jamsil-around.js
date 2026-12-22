@@ -152,25 +152,26 @@ export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, 
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), k = new THREE.Color(), v = new THREE.Vector3();
   // 구장 둘레 NEAR m 안은 54면, 그 밖과 폰은 15면(보이지 않는 밑면은 뺐다). 자리로 가르니 비행 중에 바뀌지 않는다
   const near = low ? [] : trees.filter(([x, z]) => beyond(x, z) < NEAR), woods = [near, trees.filter((t) => !near.includes(t))].filter((list) => list.length).map((list, far) => {
-    const ball = new THREE.IcosahedronGeometry(1, near.length && !far ? 1 : 0).attributes.position, at = [], shade = [];
+    const ball = new THREE.IcosahedronGeometry(1, near.length && !far ? 1 : 0).attributes.position, at = [], out = [], shade = [];
     for (let i = 0; i < ball.count; i += 3) {
       if (ball.getY(i) + ball.getY(i + 1) + ball.getY(i + 2) < -1.05) continue;
       for (let n = i; n < i + 3; n++) {
         v.fromBufferAttribute(ball, n);
-        const lump = Math.sin(v.x * 4.1 + v.z * 2.3 + 0.7) * Math.cos(v.y * 3.7 - v.z * 4.3) + 0.6 * Math.sin(v.z * 6.1 - v.x * 3.3 + v.y * 2), g = (0.1 + 0.9 * Math.max(0, v.y * 0.5 + 0.5) ** 1.8) * (0.8 + 0.3 * lump); // 가지 덩이가 울퉁불퉁하고, 아래와 덩이 사이가 어둡다
-        v.multiplyScalar(1 + 0.2 * lump); at.push(v.x, v.y * 0.9, v.z); shade.push(g, g, g);
+        const lump = Math.sin(v.x * 4.1 + v.z * 2.3 + 0.7) * Math.cos(v.y * 3.7 - v.z * 4.3) + 0.6 * Math.sin(v.z * 6.1 - v.x * 3.3 + v.y * 2), g = (0.24 + 0.76 * Math.max(0, v.y * 0.5 + 0.5) ** 1.5) * (0.85 + 0.25 * lump); // 가지 덩이가 울퉁불퉁하고, 아래와 덩이 사이가 어둡다
+        out.push(v.x, v.y, v.z); v.multiplyScalar(1 + 0.2 * lump); at.push(v.x, v.y * 0.9, v.z); shade.push(g, g, g);
       }
     }
     const crown = new THREE.BufferGeometry();
     crown.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+    crown.setAttribute('normal', new THREE.Float32BufferAttribute(out, 3)); // 재질은 안 쓰지만 맞닿는 곳의 어둠(GTAO)이 읽는다 — 없으면 나무가 통째로 새까매진다
     crown.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
     const wood = new THREE.InstancedMesh(crown, new THREE.MeshBasicMaterial({ vertexColors: true }), list.length);
     list.forEach(([x, z, r], i) => {
       const e = [0.05, 0.062, 0.1]; // 밤하늘과 도시의 옅은 빛
-      for (const l of lamps) { const d2 = (l.x - x) ** 2 + (l.z - z) ** 2; if (d2 < 1600 && l.on) for (let n = 0; n < 3; n++) e[n] += ((l.rgb[n] / 255) ** 2.2 * l.on * 20) / (d2 + 90); }
+      for (const l of lamps) { const d2 = (l.x - x) ** 2 + (l.z - z) ** 2; if (d2 < 1600 && l.on) for (let n = 0; n < 3; n++) e[n] += ((l.rgb[n] / 255) ** 2.2 * l.on * 24) / (d2 + 70); }
       const leaf = 0.8 + 0.5 * rnd();
       wood.setMatrixAt(i, m.compose(v.set(x, r * 1.35, z), q.setFromAxisAngle(UP, rnd() * 6.28), new THREE.Vector3(r, r * (0.9 + 0.5 * rnd()), r)));
-      wood.setColorAt(i, k.setRGB(0.09 * e[0] * leaf, 0.15 * e[1] * leaf, 0.08 * e[2] * leaf));
+      wood.setColorAt(i, k.setRGB(0.12 * e[0] * leaf, 0.18 * e[1] * leaf, 0.1 * e[2] * leaf));
     });
     wood.name = 'trees';
     return wood;

@@ -568,6 +568,7 @@ test('잠실 둘레: 나무 · 가로등은 묶음 두셋이고 구장과 올림
     const sc = await buildScene(buildVenueModel(BALLPARKS.find((p) => p.id === id)), { quality, signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
     const found = []; sc.group.traverse((o) => { if (['trees', 'lamp_posts'].includes(o.name)) found.push(o); });
     assert.equal(found.length, n, id);
+    for (const o of found) assert.ok(o.geometry.attributes.normal, `${o.name} 법선이 없으면 맞닿는 곳의 어둠이 통째로 까맣게 칠한다`);
     const tris = found.reduce((a, o) => a + ((o.geometry.index ?? o.geometry.attributes.position).count / 3) * o.count, 0);
     assert.ok(tris < (quality === 'high' ? 1e5 : 4e4), `${quality} 둘레 삼각형 ${tris}`);
     const m = new THREE.Matrix4(), p = new THREE.Vector3();
