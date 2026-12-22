@@ -575,6 +575,25 @@ test('잠실 불펜은 더그아웃과 앞벽 사이에 꼭 맞고, 1층 어느 
   assert.ok(low > 1.62, `울타리 자리에서 시선 높이 ${low}`);
 });
 
+test('잠실 앞벽 광고는 더그아웃과 불펜에 걸치지 않고, 그라운드에서 바로 읽힌다', async () => {
+  const { m, sc } = await jamsil(), g = m.geo;
+  let ad; sc.group.traverse((o) => { if (o.material?.polygonOffsetUnits === -2 && o.material.roughness === 0.6) ad = o; });
+  const { position: p, uv } = ad.geometry.attributes, near = Array.from({ length: 4001 }, (_, i) => ({ t: i / 4000, ...g.pointAt('infield', i / 4000, g.tiers.find((x) => x.id === 'L').bands[0].d[0] - 0.34) }));
+  // 비우는 자리: 불펜 끝 벽부터 더그아웃의 홈 쪽 끝까지
+  const pole = (k) => near.reduce((a, b) => { const e = (q) => Math.hypot(q.x - k * Math.SQRT1_2 * (PEN.a[1] + PEN.wall[1]), q.z - Math.SQRT1_2 * (PEN.wall[1] - PEN.a[1])); return e(b) < e(a) ? b : a; }), [d0, d1] = g.dugouts;
+  const shut = [[pole(-1), d0.t[1]], [d1.t[0], pole(1)]].map((r) => r.map((q) => q.t ?? q));
+  let quads = 0;
+  for (let i = 0; i < p.count; i += 6) {
+    const on = [0, 1, 2, 3, 4, 5].map((k) => near.find((q) => Math.hypot(q.x - p.getX(i + k), q.z - p.getZ(i + k)) < 0.05));
+    if (on.includes(undefined)) continue; // 외야 담장의 판
+    quads++;
+    for (const { t } of on) for (const [a, b] of shut) assert.ok(t < a || t > b, `가리는 자리에 걸친 판 ${t}`);
+    const [a, b] = [0, 1, 2, 3, 4, 5].sort((x, y) => uv.getX(i + x) - uv.getX(i + y)).filter((_, k) => k === 0 || k === 5).map((k) => on[k]); // 그림의 왼쪽 끝 · 오른쪽 끝
+    assert.ok((b.x - a.x) * -a.nz + (b.z - a.z) * a.nx > 0, '글자가 뒤집혔다');
+  }
+  assert.equal(quads, 14 * 5);
+});
+
 test('잠실 전광판은 외야 조명탑 광고판과 겹쳐 보이지 않고, 어느 외야 좌석의 머리에도 닿지 않는다', async () => {
   const { m, sc } = await jamsil();
   sc.group.updateMatrixWorld(true);

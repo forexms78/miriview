@@ -55,6 +55,8 @@ const SEAT = {
 const CLUB = { LG: '#a50034', 두산: '#1a1748', KIA: '#c70125', 삼성: '#0a4ea2', 롯데: '#0b2a5b', SSG: '#ce0e2d', NC: '#1d467f', KT: '#22252b', 한화: '#f37321', 키움: '#6d1b2b' };
 const clubOf = (name) => color(CLUB[Object.keys(CLUB).find((k) => name?.startsWith(k))] ?? '#5d6b80');
 const SIDE = 12 * D2R; // 구역 보기에서 카메라가 정면에서 비끼는 각
+// 잠실 앞벽 광고 [시작 토막, adAtlas 칸]. 토막은 왼쪽 폴에서 오른쪽 폴까지 222 — 불펜 끝 벽부터 더그아웃까지(52~91 · 131~170)와 그 끝에서 3m, 외야 쪽 5m 안은 비운다. 여기가 어느 좌석에서나 판이 끊기지 않는 자리다(홈 뒤 가운데 두 판만 먼 자리 4% 에서 끝이 가린다)
+const WALL_ADS = [[3, 0], [13, 4], [22, 6], [32, 3], [41, 1], [94, 7], [102, 2], [115, 5], [123, 0], [176, 3], [185, 4], [195, 1], [204, 7], [214, 6]];
 const PERIOD = { ribbon: 0.95 * 64, room: 25.6, net: 0.8, pad: 48, glass: 1.5, tread: 4, treadShade: 4 };
 const RIM = 8; // 가장 바깥 층의 뒷벽 윗면 폭 — 위에서 보면 그릇을 두르는 두꺼운 어두운 테
 const WALL = 1.1; // 층 뒷벽 높이(끝 열 바닥에서)
@@ -1159,6 +1161,14 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
     const ledge = jamsil ? 0 : THREE.MathUtils.clamp(front - 0.3 - innerBack, 0.6, 1.6);
     const segs = tierProfile(tier, inner.length ? Math.max(...inner.map((o) => o.back.y + WALL)) : null, innerBack, jamsil ? tier !== lowest && tier.curve === 'infield' && 'wall' : tier.curve === 'infield', tier === lowest, ledge, outer, low && cn ? cn.d[0] : Infinity, jamsil && cn && { y: cn.y + ROOF_LIFT + 0.3 - JAM.lower, slope: JAM.slope, deep: JAM.deep, deck: JAM.deck });
     const fw = front - 0.3, top0 = tier.bands[0].y[0] + 0.75, roofY = cn ? cn.y + ROOF_LIFT : 0;
+    // 잠실 앞벽의 광고: 벽을 왼쪽 폴부터 1.04m 토막으로 펴고 다섯 토막에 한 판씩. 되풀이 그림에 넣지 않는 까닭: 더그아웃 옆벽과 불펜 끝 벽에 글자가 끊긴다(전에는 VIOLINK · STRIKO)
+    if (jamsil && tier === lowest) {
+      const ts = tSamples(g, 'infield', tier.spans[0][0], tier.spans[0][1], fw, 1.04), P = (i, y) => { const q = g.pointAt('infield', ts[i], fw - 0.04); return [q.x, y, q.z]; };
+      for (const [s, k] of WALL_ADS) for (let j = 0; j < 5; j++) {
+        const q = g.pointAt('infield', (ts[s + j] + ts[s + j + 1]) / 2, fw), u = (n) => (k % 2) / 2 + (5 - n) / 10, v = 1 - (Math.floor(k / 2) + 1) / 4; // 그라운드에서 보면 t 가 작은 쪽이 오른쪽
+        M.ad.flat(P(s + j, 0.3), P(s + j + 1, 0.3), P(s + j + 1, 1.85), P(s + j, 1.85), [-q.nx, 0, -q.nz], gray(1), [[u(j), v], [u(j + 1), v], [u(j + 1), v + 0.25], [u(j), v + 0.25]]);
+      }
+    }
     for (const [t0, t1] of tier.spans) {
       const ts = tSamples(g, tier.curve, t0, t1, back.d, 2);
       sweep(M, g, tier.curve, ts, segs);
@@ -2254,7 +2264,7 @@ $2`);
     if (surf) wearConc(sh, surf.u, 'aisle', 'diffuseColor.rgb');
   };
   solid(M.aisle.geometry(), aisleMat, false);
-  solid(M.pad.geometry(), standard({ map: padTexture(false, jamsil), roughness: 0.7, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }));
+  solid(M.pad.geometry(), standard({ map: padTexture(jamsil, jamsil), roughness: 0.7, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }));
   solid(M.fence.geometry(), standard({ map: padTexture(true, jamsil), roughness: 0.7, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }));
   const adMat = M.ad.count ? solid(M.ad.geometry(), standard({ map: adAtlas(jamsil), roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), false).material : null;
   // 잠실 파울 폴: 바로 뒤에 좌석이 있어 둥근 기둥으로 세우고, 노란 칠을 가라앉혀 탑 빛에 하얗게 타서 번지지 않게 한다
@@ -2347,20 +2357,22 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
     group.add(glass);
   }
   if (M.net.count) {
-    // 그물: 한 장(0.8m)에 16눈. 실은 눈 폭의 1/16 — 앞 열 바로 앞에서도 가는 그물로 읽히고 멀리서는 옅은 막(평균 5% 남짓)이 된다.
+    // 그물: 한 장(0.1m)에 두 눈, 한 칸 0.4mm. 실은 눈 폭의 1/16(3mm) — 앞 열 바로 앞에서도 가장자리가 번지지 않는 가는 실로 읽히고 멀리서는 옅은 막(평균 5% 남짓)이 된다.
     // 실은 조명을 받는 은회색(검은 실은 밤하늘에 묻혀 면이 안 보이고 윗줄만 전선처럼 남았다)
-    const netMat = standard({ color: SILVER, map: paint(256, 256, (x) => {
+    const netMap = paint(256, 256, (x) => {
       x.strokeStyle = 'rgba(255,255,255,0.85)';
-      x.lineWidth = 1;
-      for (let i = 0; i < 256; i += 16) { x.beginPath(); x.moveTo(i + 0.5, 0); x.lineTo(i + 0.5, 256); x.moveTo(0, i + 0.5); x.lineTo(256, i + 0.5); x.stroke(); }
-    }), transparent: true, opacity: 0.65, depthWrite: false, side: THREE.DoubleSide });
+      x.lineWidth = 8;
+      for (const i of [4, 132]) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 256); x.moveTo(0, i); x.lineTo(256, i); x.stroke(); }
+    });
+    netMap.repeat.setScalar(8); // uv 는 0.8m 를 1 로 센다(PERIOD.net)
+    const netMat = standard({ color: SILVER, map: netMap, transparent: true, opacity: 0.65, depthWrite: false, side: THREE.DoubleSide });
     // 불펜 울타리(색 0.5 로 표시)는 세 배 짙게 — 옅으면 난간만 남아 잔디 위에 뜬 틀로 보인다. 잠실 홈 뒤 그물(uEven 1)은 어느 자리에서나 같은 짙은 회색이다:
-    // 실은 둥근데 면의 법선으로 빛을 받으면 탑을 마주 보는 109 · 112 구역 앞만 하얀 창살이 된다(110 구역의 서너 배에서 스무 배) — 탑 빛 대신 110 구역에서 받는 만큼을 고르게 준다
+    // 실은 둥근데 면의 법선으로 빛을 받으면 탑을 마주 보는 109 · 112 구역 앞만 하얀 창살이 된다(110 구역의 서너 배에서 스무 배) — 탑 빛 대신 110 구역에서 받는 만큼을 고르게 준다. 1열에서는 실이 또렷해진 만큼 0.68 배로 낮춘다(하늘 앞에서 튀지 않게)
     netMat.onBeforeCompile = (sh) => {
       sh.uniforms.uEven = { value: +jamsil };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 color;\nvarying float vThick;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvThick = 1.0 + 2.0 * step(color.r, 0.75);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uEven;\nvarying float vThick;').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.a = min(1.0, diffuseColor.a * vThick);')
-        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nif (vThick < 2.0 && uEven > 0.5) { reflectedLight.directDiffuse = diffuseColor.rgb * 0.16; reflectedLight.directSpecular = vec3(0.0); }');
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nif (vThick < 2.0 && uEven > 0.5) { reflectedLight.directDiffuse = diffuseColor.rgb * 0.16 * mix(0.68, 1.0, smoothstep(2.5, 8.0, fwidth(vMapUv.x) * 256.0)); reflectedLight.directSpecular = vec3(0.0); }');
     };
     group.add(new THREE.Mesh(M.net.geometry(), netMat));
   }
