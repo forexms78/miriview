@@ -623,6 +623,14 @@ function scrollHints() {
   // 위에서 아래로 읽는 홈은 이름이 위 글자 줄 밑으로 올라가면 글자 줄 바탕을 채운다(밑을 지나는 글자와 겹쳐 읽히지 않게)
   const pick = homeEl.querySelector('.home-pick'), top = homeEl.querySelector('.home-top');
   homeEl.dataset.solid = pick && top && pick.getBoundingClientRect().top < top.getBoundingClientRect().bottom ? '1' : '';
+  showStage();
+}
+
+// 3D 가 한 점도 안 보이는 동안에는 그리기를 쉰다 — 내 예매, 그리고 위에서 아래로 읽는 홈에서 목록이 위 글자 줄까지 올라와 미리보기를 다 덮었을 때.
+// 대화상자 뒤(비친다)와 패널 옆(남는 자리가 있다)은 계속 그린다. 3D 를 덮는 화면이 새로 생기면 여기에 넣는다. 다시 그릴 때 · 홈을 밀 때 · 창 크기가 바뀔 때 불린다
+function showStage() {
+  const list = stacked.matches && homeEl.querySelector('.home-go'), top = homeEl.querySelector('.home-top');
+  stage?.setShown?.(state.phase !== 'orders' && !(list && list.getBoundingClientRect().top <= top.getBoundingClientRect().bottom));
 }
 
 function placeLabel() {

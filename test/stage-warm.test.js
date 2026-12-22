@@ -288,3 +288,30 @@ test('멈추면 카메라를 화소 하나 안에서 고르게 옮긴 열 장을
     assert.ok(far(early) > 0.01 && far(first) < 0.004, `${far(early)} ${far(first)}`);
   } finally { Object.assign(P, { setViewOffset, clearViewOffset }); stage.dispose(); }
 });
+
+test('안 보이는 동안(setShown false)은 무엇을 해도 그리지 않고, 돌아오면 첫 프레임에 새 구장 · 새 자리를 그린다', async () => {
+  const { stage, st } = open(), rest = (ms) => new Promise((res) => setTimeout(res, ms));
+  let frames = 0;
+  stage.on('frame', () => frames++);
+  await stage.setVenue(gocheok, {});
+  stage.setMode('preview'); // 저절로 도는 화면
+  await rest(60);
+  assert.ok(frames > 2);
+  stage.setShown(false);
+  const seen = frames;
+  let draws = st.draws;
+  stage.wake(); stage.setInsets({ left: 200 }); stage.setHover(null);
+  await rest(60);
+  assert.deepEqual([st.draws, frames], [draws, seen]);
+  await stage.setVenue(jamsil, { signage: { title: 'LG 트윈스 vs 두산 베어스' } });
+  stage.setMode('overview');
+  await rest(60);
+  assert.equal(frames, seen);
+  draws = st.draws; // 구장을 짓는 동안 미리 그려 두는 것(데우기)은 센 뒤
+  const first = new Promise((res) => { const off = stage.on('frame', () => { off(); res({ drawn: st.draws - draws, ...stage.state, at: stage.scene.children.includes(taken.at(-1).g) }); }); });
+  stage.setShown(true);
+  const { drawn, venue, mode, at } = await first;
+  assert.ok(drawn > 50, `첫 프레임이 그린 것 ${drawn}`);
+  assert.deepEqual([venue, mode, at], ['jamsil', 'overview', true]);
+  stage.dispose();
+});

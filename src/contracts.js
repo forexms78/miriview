@@ -69,6 +69,7 @@
  * @property {(signage:Signage)=>void} setSignage
  * @property {(p:[number,number,number])=>{x:number,y:number,visible:boolean}} project   CSS px
  * @property {()=>void} resetLook
+ * @property {(on:boolean)=>void} [setShown]   캔버스가 화면에 조금이라도 보이는가. false 면 그리기를 쉰다(3D 만)
  * @property {(type:StageEventType, cb:Function)=>(()=>void)} on            해제 함수를 돌려준다
  * @property {()=>void} dispose
  */

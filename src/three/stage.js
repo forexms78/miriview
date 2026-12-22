@@ -69,6 +69,8 @@
 //   구역 보기는 가로만 (left - right)/2 옮겨 구역을 남은 폭의 가운데에 둔다(구도는 그대로). 좌석 시야는 옮기지 않는다.
 //   전부 0 이면 전과 같은 구도. 모드가 바뀌면 옮기는 양은 부드럽게 새 값으로 간다.
 //
+// setShown(false) — 화면에서 이 캔버스가 한 점도 안 보일 때. 그리기를 쉬고(깨워도 안 그린다. 구장 짓기와 상태 기억은 그대로 한다) true 가 오면 바로 다음 프레임부터 다시 그린다.
+//
 // 이벤트(on(type, cb) → 해제 함수): progress(0~1) · ready · sectionhover · sectionclick · seathover · seatclick · groundclick ·
 //   modechange({mode, settled}) · frame · contextlost. setVenue 가 새 setVenue 에 밀려 버려지면 ready 없이 그냥 끝난다.
 //   modechange 의 settled:false 뒤에는 반드시 settled:true 가 따라온다 — 나는 도중에 setMode · resetLook 이 끼어들어도 마지막 움직임이 끝날 때 낸다.
@@ -617,7 +619,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   const watchDpr = () => { dprQuery = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`); dprQuery.addEventListener('change', onDpr, { once: true }); };
   watchDpr();
 
-  let raf = 0, last = performance.now(), lost = false;
+  let raf = 0, last = performance.now(), lost = false, shown = true;
   // 멈추면 그리기를 끈다: 화면이 달라질 일이 생길 때마다 wake 를 부르고, 마지막 wake 나 움직임(비행 · 장면이 섞는 값 sc.busy · 화면 옮기기 shift)이 끝나고 SETTLE 이 지나면
   // 마지막 한 장을 다듬어 그리고 순환을 멈춘다. 저절로 움직이는 화면(페스티벌 · 도는 홈 미리보기)은 멈추지 않는다
   const SETTLE = 250;
@@ -627,7 +629,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     start();
   }
   function start() {
-    if (!raf && !lost && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); }
+    if (!raf && !lost && shown && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); }
   }
   function stop() {
     cancelAnimationFrame(raf);
@@ -896,6 +898,12 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     on(type, cb) {
       (handlers[type] ??= new Set()).add(cb);
       return () => handlers[type]?.delete(cb); // 떠날 때(pagehide) 이미 정리돼 handlers 가 비었어도 끊기는 조용히 넘어간다
+    },
+
+    setShown(on) {
+      if (on === shown) return;
+      shown = on;
+      if (on) wake(); else stop();
     },
 
     wake, // 앱이 프레임에 맞춰 옮기는 것(떠 있는 라벨)을 바꿨을 때
