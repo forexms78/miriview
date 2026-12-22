@@ -1399,9 +1399,9 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
   };
   landmarks[model.id]?.();
   const plainSlope = (l, kind, yFront, into = M) => {
-    const segs = [];
+    const segs = [], col = into === M ? undefined : gray(0.007); // 잠실 백스크린의 검은 칠: 사진(2017)에서 잔디 밝기의 0.1 배
     let cur = [l.d[0] - 0.3, 0];
-    const to = (d, y, k) => { segs.push({ a: cur, b: [d, y], kind: k }); cur = [d, y]; };
+    const to = (d, y, k) => { segs.push({ a: cur, b: [d, y], kind: k, col: k === 'screen' ? col : undefined }); cur = [d, y]; };
     to(cur[0], yFront, 'wall');
     to(l.d[0], yFront, 'cap');
     to(l.d[0], l.y[0], 'riser');
@@ -1410,8 +1410,8 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     to(l.d[1] + 0.5, l.y[1] + 1.3, into === M ? 'cap' : 'screen');
     to(l.d[1] + 0.5, 0, 'wall');
     sweep(into, g, l.curve, tSamples(g, l.curve, l.t[0], l.t[1], l.d[1], 2), segs);
-    endCap(into, g, l.curve, l.t[0], -1, segs, into === M ? undefined : KIND.screen[1]);
-    endCap(into, g, l.curve, l.t[1], 1, segs, into === M ? undefined : KIND.screen[1]);
+    endCap(into, g, l.curve, l.t[0], -1, segs, col);
+    endCap(into, g, l.curve, l.t[1], 1, segs, col);
   };
   for (const l of g.lawns) plainSlope(l, 'lawn', l.y[0] + 0.3);
   if (g.backscreen) {
