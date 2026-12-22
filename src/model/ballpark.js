@@ -31,6 +31,8 @@
 //   scoreboard         {x, z, y, width, height, yaw}  전광판 아래 가운데 자리, y 는 아래 가장자리 높이
 //   lights[]           {x, z, height, yaw}  조명탑 밑동 자리와 꼭대기 높이, yaw 는 그라운드 쪽
 //   dugouts[]          {base:'1B'|'3B', home, t:[t0,t1], d:[앞, 뒤], y:[바닥, 지붕]}  infield 곡선 기준. 바닥은 그라운드보다 낮다
+//   joins[]            {curve, upper, lower, outfield}  폴 옆 이음(data.join) — curve 는 위층 뒷벽 선의 끝(t=0)에서 외야 뒷벽 선의 끝(t=1)까지 이은 곡선 이름(curves 에 있다).
+//                      upper·lower 는 위층·아래층이 끝나는 infield t, outfield 는 외야가 시작하는 outfield t
 //   dome               {rim:[[x,z]], rimY, apexY} | null  돔 테두리(위에서 본 볼록 다각형)와 높이
 
 const D2R = Math.PI / 180;
@@ -169,6 +171,19 @@ function outfieldCurve(f) {
   for (let i = 0; i < pts.length; i++) {
     const t = unit(sub(pts[Math.min(i + 1, pts.length - 1)], pts[Math.max(i - 1, 0)]));
     s.push([...pts[i], t[1], -t[0]]);
+  }
+  return curveFrom(s);
+}
+
+// 두 끝점(자리와 바깥 법선)을 매끈하게 잇는 곡선 — 양 끝에서 이웃 스탠드의 뒷벽 선과 꺾임 없이 만난다
+function joinCurve(a, b) {
+  const len = Math.hypot(b.x - a.x, b.z - a.z), side = Math.sign((b.x - a.x) * -a.nz + (b.z - a.z) * a.nx) * 0.7; // 부호: 진행 방향이 법선의 어느 쪽인지. 0.7: 양 끝에서 법선에 직각으로 뻗는 세기(크면 가운데가 안으로 휜다)
+  const ta = [-a.nz * side * len, a.nx * side * len], tb = [-b.nz * side * len, b.nx * side * len], n = Math.ceil(len / STEP), s = [];
+  for (let i = 0; i <= n; i++) {
+    const u = i / n, h = (p, q, r, w) => p * (1 + 2 * u) * (1 - u) ** 2 + r * u * (1 - u) ** 2 + q * u * u * (3 - 2 * u) + w * u * u * (u - 1);
+    const d = (p, q, r, w) => (q - p) * 6 * u * (1 - u) + r * (1 - u) * (1 - 3 * u) + w * u * (3 * u - 2);
+    const t = unit([d(a.x, b.x, ta[0], tb[0]), d(a.z, b.z, ta[1], tb[1])]);
+    s.push([h(a.x, b.x, ta[0], tb[0]), h(a.z, b.z, ta[1], tb[1]), t[1] * Math.sign(side), -t[0] * Math.sign(side)]);
   }
   return curveFrom(s);
 }
@@ -502,6 +517,16 @@ export function buildBallpark(data) {
     dugouts,
     dome: null,
   };
+
+  // 폴 옆 이음: 3루 쪽(t=0 끝)과 1루 쪽(t=1 끝)
+  if (data.join) {
+    const inner = lay.tiers.filter((x) => x.curve === 'infield').sort((a, b) => a.back.d - b.back.d), up = inner[inner.length - 1], of = lay.tiers.find((x) => x.curve === 'outfield');
+    geo.joins = [0, 1].map((e) => {
+      const end = (t) => (e ? t.spans[t.spans.length - 1][1] : t.spans[0][0]), curve = `join${e}`;
+      curves[curve] = joinCurve(pointAt('infield', end(up), up.back.d), pointAt('outfield', end(of), of.back.d));
+      return { curve, upper: end(up), lower: end(inner[0]), outfield: end(of) };
+    });
+  }
 
   // 경계 상자: 좌석·담장·조명·전광판·지붕
   const min = [Infinity, 0, Infinity], max = [-Infinity, 0, -Infinity];

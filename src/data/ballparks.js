@@ -26,6 +26,7 @@
 //              canopy {depth, span?} 뒤쪽 지붕(깊이 m, 덮는 구간 — 없으면 층 전체)
 //              같은 곡선의 층은 위에서 볼 때 겹치지 않게 offset 을 앞 층 뒷벽보다 뒤에 둔다
 //   lawns      잔디석(좌석 없음) [{curve, span, offset, depth, baseY, rake}]
+//   join       true 면 폴 옆에서 위층 끝과 외야 스탠드 끝을 한 테로 잇는다(model.geo.joins — 사진으로 확인한 구장만)
 //   zoneRules  위에서부터 처음 맞는 규칙의 등급 {zoneId, tier?, band?, from, to}. from~to 는 구역 가운데의 곡선 t
 //              참고(내야 곡선): 홈 뒤 0.43~0.57, 1·3루 베이스 옆 0.31·0.69, 파울라인 45m 0.235·0.765
 //   scoreboard 전광판 {at(외야 곡선 t), width, height}
@@ -51,6 +52,7 @@ export const BALLPARKS = [
     capacity: 23750,
     note: '2026 시즌 · LG 홈경기 가격',
     dome: false,
+    join: true,
     homeDugout: '1B',
     field: {
       left: 100, leftCenter: 120, center: 125, rightCenter: 120, right: 100,
