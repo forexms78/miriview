@@ -363,7 +363,7 @@ function crowdGeometry() {
 // 가까운 블록(900m 안)은 낮은 건물 상자 위에 불빛이 얹힌다(상자는 조명을 받아 어렴풋이 보이고 불빛에 높낮이를 준다).
 // 동네마다 밀도가 달라 빈 어둠이 끼고, 멀어질수록 어둠에 묻힌다. clear(x, z) 가 참인 자리(광장·경기장)는 비운다. 아주 약하게 반짝인다
 // towers: 조명탑 방위(경기장 가운데에서, 라디안) — 그 뒤 건물은 낮게 둬 탑 실루엣을 묻지 않는다. 높은 건물은 탑 사이 빈 하늘 두 곳(외야 너머 쪽을 먼저)에 무리 짓는다
-function cityLights(cx, cz, clear, low, px, glowTex, towers = []) {
+async function cityLights(cx, cz, clear, low, px, glowTex, towers, step) {
   const rb = random(77); // 건물 키는 따로 뽑는다 — 점(창 불빛) 배치는 전과 같은 난수 줄을 그대로 쓴다(전체 보기 야경을 바꾸지 않게)
   const ang = (a) => Math.atan2(Math.sin(a), Math.cos(a));
   const tw = [...towers].sort((a, b) => a - b), gaps = tw.map((a, i) => [(i + 1 < tw.length ? tw[i + 1] : tw[0] + 6.283) - a, a]);
@@ -392,6 +392,7 @@ function cityLights(cx, cz, clear, low, px, glowTex, towers = []) {
   for (const [r0, r1, cell] of [[0, 900, 18], [900, 2200, 36], [2200, 5200, 80]]) {
     const n = Math.ceil(r1 / cell), k = Math.max(1, cell / 30);
     for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+      if (j === -n && i % 32 === 0 && !(await step(0.05))) return null; // 한 번에 짓는 몫을 나눈다 — 그동안 화면에서 도는 앞 구장이 끊기지 않게
       const x = i * cell, z = j * cell, r = Math.hypot(x, z);
       if (r < r0 || r >= r1) continue;
       const dens = patch(x, z);
@@ -812,7 +813,8 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
   const M = Object.fromEntries(['conc', 'steel', 'truss', 'aisle', 'glow', 'pool', 'roofTop', 'pad', 'fence', 'ad', 'ribbon', 'room', 'net', 'glass', 'face', 'dpool'].map((k) => [k, mesher()]));
   const up = [0, 1, 0], down = [0, -1, 0];
 
-  const city = cityLights(center[0], center[2], (x, z) => beyond(x, z) < PLAZA + ROAD + 3, low, px, glowTex, lamps.map((l) => Math.atan2(l.x - center[0], l.z - center[2])));
+  const city = await cityLights(center[0], center[2], (x, z) => beyond(x, z) < PLAZA + ROAD + 3, low, px, glowTex, lamps.map((l) => Math.atan2(l.x - center[0], l.z - center[2])), step);
+  if (!city) return bail();
   group.add(city.points);
   if (!(await step(0.1))) return bail();
 
@@ -903,7 +905,7 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
     // 3배는 비탈 전체가 위를 덜 보게 돼 마운드가 통째로 어두운 원반이 됐다
     const mn = mound.attributes.normal, v = new THREE.Vector3();
     for (let i = 0; i < mn.count; i++) { v.set(mn.getX(i) * 1.8, mn.getY(i), mn.getZ(i) * 1.8).normalize(); mn.setXYZ(i, v.x, v.y, v.z); }
-    solid(mound, groundMat);
+    solid(mound, groundMat).frustumCulled = false; // 그림자에 드리우는 것 가운데 이것만 재질이 달라 깊이 셰이더가 따로 든다 — 첫 굽기에서 등 화각 밖이라 빠지면 구역에 처음 들어가는 프레임에서 지어져 멈춘다
     // 베이스·홈플레이트·투수판과 타석·포수석 분필 선: 색 지도(9cm 선이 한 화소)로는 좌석 시야에서 흐려 사라진다 — 조명 받는 흰 판으로 얹는다(그림 위 2cm)
     const chalk = color('#e6eae4'), up = [0, 1, 0], Y = 0.02;
     for (const [x, z] of [[19.397, -19.397], [0, -38.795], [-19.397, -19.397]]) M.conc.box(x, 0.04, z, 0.19, 0.04, 0.19, Math.PI / 4, chalk);
@@ -1386,6 +1388,8 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     geo.setAttribute('aPlaza', new THREE.BufferAttribute(lit, 1));
   };
 
+  if (!(await step(0.4))) return bail();
+
   // ---- 돔(고척): 불투명한 은색 금속 판 돔 ----
   //   바깥  1층은 안으로 물린 불 켜진 유리 띠와 기둥(높이 BASE), 그 위로 은색 판이 배처럼 부풀어(rimY 에서 가장 넓다) 납작한 지붕으로 이어진다.
   //         판은 가로로 겹친 띠(띠마다 아래 끝이 살짝 들려 빛을 달리 받는다)와 세로 이음, 꼭대기의 밝은 타원 덮개. 금속 반사는 돔 전용 환경 그림(아래쪽 둘레가 광장 빛)에서,
@@ -1621,7 +1625,10 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
     towers.forEach((l, i) => place(l, posts[i]));
     // 뼈대가 받는 등 빛(꼭짓점마다 한 번): 가까운 캣워크 등과 투광기에서 거리의 제곱으로 준다 — 고리 둘레가 밝고 벽 쪽 · 꼭대기 쪽으로 가라앉는다. 전체 보기(uOpen)에서만 얹는다
     const roofGeo = ROOF.geometry(), ribGeo = mergeGeometries([roofGeo, SUB.geometry()]), rp = ribGeo.attributes.position.array, ribLit = new Float32Array(rp.length / 3), src = [...lampAt, ...floodAt, ...floodAt, ...floodAt];
-    for (let v = 0; v < ribLit.length; v++) for (let l = 0; l < src.length; l += 3) ribLit[v] += 1 / (12 + (src[l] - rp[v * 3]) ** 2 + (src[l + 1] - rp[v * 3 + 1]) ** 2 + (src[l + 2] - rp[v * 3 + 2]) ** 2);
+    for (let v = 0; v < ribLit.length; v++) {
+      if (v % 16384 === 0 && !(await step(0.45))) return bail();
+      for (let l = 0; l < src.length; l += 3) ribLit[v] += 1 / (12 + (src[l] - rp[v * 3]) ** 2 + (src[l + 1] - rp[v * 3 + 1]) ** 2 + (src[l + 2] - rp[v * 3 + 2]) ** 2);
+    }
     ribGeo.setAttribute('aLamp', new THREE.BufferAttribute(ribLit, 1));
     ribGeo.setAttribute('aSub', new THREE.BufferAttribute(ribLit.map((_, v) => +(v >= roofGeo.attributes.position.count)), 1));
     const ribMat = standard({ vertexColors: true, roughness: 0.55, metalness: 0.3, transparent: true }); // 전체 보기에서 카메라 쪽 갈빗대는 윗줄 하나만 남아 고리에서 테두리까지 가는 한 줄로 이어진다(아랫줄과 사재 aSub 만 갈빗대째로 걷는다)

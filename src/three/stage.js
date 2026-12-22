@@ -56,7 +56,7 @@
 //   맞닿는 곳의 어둠(GTAO)  high 에서만. look(mode) 의 ao: [세기 0~1, 반지름 m] 로 켠다(세기 0 이면 패스를 건너뛴다 — 기본값).
 //            반 해상도로 불투명 메시의 깊이·법선을 한 번 더 그려 계산한다. 점·선·투명 재질·userData.noAO = true 인 물체는 빠진다
 //            (빛무리 판·하늘처럼 그늘을 만들면 안 되는 불투명 메시에는 noAO 를 건다)
-//   MSAA     합성 대상에 high 4 · low 2 표본
+//   MSAA     장면을 그리는 합성 대상에만 high 4 · low 2 표본(후처리를 얹는 대상은 표본 없음)
 //   반사     handle.environment(위)
 //
 // 마지막 패스(grade) — 블룸 뒤 한 번에: ACES 톤매핑(노출) → sRGB → 채도 → 대비(화면 값 0.5 축) → 색조(어두운 곳에만 곱한다. 밝은 곳은 그대로)
@@ -97,7 +97,7 @@ const ease = (s) => (s < 0.5 ? 4 * s * s * s : 1 - (-2 * s + 2) ** 3 / 2);
 export function createStage(canvas, { quality = 'high', reducedMotion = false } = {}) {
   const low = quality === 'low';
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); // 전부 합성기 대상에 그리므로 캔버스 쪽 다중표본은 쓰이지 않는다
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); // 2 로 두면 2880x1800 에서 GPU 한 프레임이 17ms 로 예산을 넘는다
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); // 2 로 두면 2880x1800 에서 GPU 한 프레임이 17ms 로 예산을 넘는다(후처리 대상의 다중표본을 빼기 전에 잰 값)
   renderer.toneMapping = THREE.NoToneMapping; // 톤매핑은 마지막 패스가 한다
   renderer.shadowMap.enabled = !low;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -688,6 +688,21 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       }
       if (!built) return;
       if (id !== buildId) { built.dispose(); return; }
+      // 데우기: 새 장면의 셰이더를 첫 프레임 전에 전부 짓고(안 보이는 재질까지) 한 번씩 써 둔다. 안 그러면 처음 그려지는 재질(구역 강조·좌석 표시)이
+      // 첫 조작의 프레임에서 지어지는데, 그때 GPU 에 되묻는 호출(유니폼·속성 자리)이 밀린 그리기가 다 끝나기를 기다려 화면이 몇 초 멈춘다.
+      // 그려질 때와 같은 조건(합성기 대상 · 안개 · 환경 그림)의 빈 장면에 걸어 짓는다. 앞 구장을 버리기 전이라 두 구장이 같이 쓰는 셰이더는 다시 짓지 않는다.
+      // 되묻기는 한 번에 몰아서 한다 — 첫 하나만 밀린 그리기를 기다리고(30~40ms) 나머지는 바로 끝난다(사이사이 쉬면 하나하나가 새 프레임을 기다려 0.5초가 는다)
+      const warm = Object.assign(new THREE.Scene(), { background: scene.background, fog: scene.fog, environment: built.environment ?? null });
+      warm.add(built.group);
+      const rt = renderer.getRenderTarget();
+      renderer.setRenderTarget(composer.renderTarget2);
+      renderer.compile(warm, camera);
+      renderer.setRenderTarget(rt);
+      await new Promise((res) => setTimeout(res, 0));
+      if (id !== buildId) { built.dispose(); return; }
+      for (const p of renderer.info.programs) p.getUniforms();
+      await new Promise((res) => setTimeout(res, 0)); // 여기까지와 장면 바꾸기(첫 프레임에 버퍼를 올린다)를 다른 프레임으로 나눈다
+      if (id !== buildId) { built.dispose(); return; }
       building = false;
       if (sc) {
         scene.remove(sc.group);
@@ -697,15 +712,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       model = next;
       scene.add(sc.group);
       scene.environment = sc.environment ?? null;
-      // 데우기: 새 장면의 셰이더를 첫 프레임 전에 전부 짓고(안 보이는 재질까지) 한 번씩 써 둔다. 안 그러면 처음 그려지는 재질(구역 강조·좌석 표시)이
-      // 첫 조작의 프레임에서 지어지는데, 그때 GPU 에 되묻는 호출(유니폼·속성 자리)이 밀린 그리기가 다 끝나기를 기다려 화면이 몇 초 멈춘다.
-      // 그려질 때와 같은 조건(합성기 대상)으로 짓는다. compile 은 그림자 깊이 셰이더를 짓지 않지만 렌더 상태에 빛 수를 먼저 채워 둔다 —
-      // render 는 그림자 굽기가 빛 정리보다 앞이라, 이것이 없으면 첫 굽기의 깊이 셰이더가 빛 수 0 으로 지어졌다가 다음 굽기에서 다시 지어진다
-      const rt = renderer.getRenderTarget();
-      renderer.setRenderTarget(composer.renderTarget2);
-      renderer.compile(scene, camera);
-      renderer.setRenderTarget(rt);
-      for (const p of renderer.info.programs) p.getUniforms();
+      // 빛 수만 먼저 채워 둔다 — render 는 그림자 굽기가 빛 정리보다 앞이라, 이것이 없으면 첫 굽기의 깊이 셰이더가 앞 구장의 빛 수로 지어졌다가 다음 굽기에서 다시 지어진다
+      renderer.compile(new THREE.Group(), camera, scene);
       hoverPtr.section = hoverPtr.seat = null;
       computeFit();
       Object.assign(orbit, { az: orbit.az0, el: orbit.el0, zoom: 1 });

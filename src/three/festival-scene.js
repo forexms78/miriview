@@ -300,6 +300,7 @@ function crowdAtlas() {
   for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] / 255;
   for (let y = 0; y < H; y++) for (let i = 0; i < W; i++) {
     const k = y * W + i;
+    if (!a[k]) continue; // 비친 자리(알파 0)는 색을 적어도 캔버스가 버린다
     let up = 0;
     for (let q = 1; q <= R; q++) up += y >= q ? a[k - q * W] / R : 0;
     const my = (CELL[1] - 8 - (y % CELL[1])) / PXM;
@@ -1944,6 +1945,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
     const albedo = texture(cv);
     albedo.anisotropy = 16;
 
+    if (!(await step(0.55))) return bail();
     // 빛 그림: 무대 빛(사람 색과 같은 식)을 낮은 해상도로 굽고 웅덩이를 더한다
     const N = 384, [lc, lx] = canvas2d(1024, 1024), [sc0, sx0] = canvas2d(N, N);
     const img = sx0.createImageData(N, N);
@@ -2204,7 +2206,8 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
     // 선형 값으로 더한 뒤 한 번에 옮긴다(캔버스 그라데이션은 sRGB 로 섞이고 더해져 웅덩이 끝이 원판처럼 잘려 보였다). 꼬리는 높이의 네 배에서 0 으로 닫는다
     {
       const S = 1024, acc = new Float32Array(S * S * 3), px2m = L / S;
-      for (const [px, pz, h, c, k, ax, az, st] of lamps) {
+      for (const [n, [px, pz, h, c, k, ax, az, st]] of lamps.entries()) {
+        if (n % 40 === 0 && !(await step(0.6))) return bail();
         const R = h * 4, ex = R * Math.max(st, 1);
         const i0 = Math.max(0, Math.floor((px - ex - x0) / px2m)), i1 = Math.min(S - 1, Math.ceil((px + ex - x0) / px2m));
         const j0 = Math.max(0, Math.floor((pz - ex - z0) / px2m)), j1 = Math.min(S - 1, Math.ceil((pz + ex - z0) / px2m));
@@ -2219,6 +2222,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
       }
       const [pc, pxc] = canvas2d(S, S), pimg = pxc.createImageData(S, S);
       for (let i = 0, n = S * S; i < n; i++) {
+        if (i % (n / 4) === 0 && !(await step(0.65))) return bail();
         for (let q = 0; q < 3; q++) pimg.data[i * 4 + q] = 255 * Math.min(1, acc[i * 3 + q]) ** (1 / 2.2);
         pimg.data[i * 4 + 3] = 255;
       }
@@ -2533,6 +2537,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
   // 전체 보기에서 받는 스포트 빛(어깨 높이) — 바닥과 같은 원뿔을 따른다. 바닥 빛 웅덩이 위에 선 사람은 그 빛도 받는다(빛 지도와 같은 자리·반지름)
   const cs = new Float32Array(NP * 3);
   for (let i = 0; i < NP; i++) {
+    if (i % 8192 === 0 && !(await step(0.8))) return bail();
     const x = crowd[i * 13], z = crowd[i * 13 + 2], e = spotAt(x, crowd[i * 13 + 1] + 1.4, z);
     for (const [mx, mz, r] of masts) { const k = 4 * Math.max(0, 1 - Math.hypot(mx - x, mz - z) / r) ** 2; e[0] += 0.55 * k; e[1] += 0.72 * k; e[2] += k; }
     cs.set(e, i * 3);
@@ -2623,6 +2628,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
     alphaToCoverage: true,
   });
   const crowdMesh = new THREE.Mesh(cg, crowdMat);
+  if (!(await step(0.85))) return bail();
   // 눈높이 자리 둘레 13m: 스탠딩 구역은 뒤로 갈수록 성겨 발밑 땅이 드러난다 — 선 자리 둘레만 어깨가 닿게 더 세운다(view 가 채운다).
   // 자리 둘(지금·바로 앞)을 번갈아 써서, 떠나는 순간 둘레가 한꺼번에 비지 않게 한다. 가리는 규칙은 다른 관객과 같다
   const NF = low ? 120 : 320, fdata = new THREE.InstancedInterleavedBuffer(new Float32Array(NF * 2 * 13), 13), fg = new THREE.InstancedBufferGeometry();
