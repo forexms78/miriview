@@ -88,16 +88,16 @@ export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, 
   };
   c.lineJoin = c.lineCap = 'round';
   // ---- 바닥 ----
-  line(OLYMPIC, 130, '#080d18'); fill([...TANCHEON, ...BANK.toReversed()], '#080d16'); fill(CAMPUS, '#090e19'); fill(SCHOOL, '#090e19'); for (const w of WOODS) fill(w, '#060b10'); fill(SAND, '#15171e');
-  fill(RIVER, '#070b15'); line(BANK, 7, '#0b1017');
-  c.save(); path(RIVER, true); c.clip(); line(BANK.map(([x, z]) => [x + 45, z - 17]), 78, '#02050d'); c.restore(); // 물
-  for (const p of PAVED) fill(p, '#1d2029');
+  line(OLYMPIC, 130, '#10151f'); fill([...TANCHEON, ...BANK.toReversed()], '#10171c'); fill(CAMPUS, '#141922'); fill(SCHOOL, '#131822'); for (const w of WOODS) fill(w, '#0b1212'); fill(SAND, '#22242a');
+  fill(RIVER, '#0d1319'); line(BANK, 7, '#1b2027');
+  c.save(); path(RIVER, true); c.clip(); line(BANK.map(([x, z]) => [x + 45, z - 17]), 78, '#081220'); c.restore(); // 물
+  for (const p of PAVED) fill(p, '#2b2e36');
   c.beginPath(); for (let i = 0; i < NA; i++) c.lineTo(...round(i, 15)); c.closePath(); c.fillStyle = '#1b1e27'; c.fill(); // 구장을 두르는 보행로
-  for (const p of LOTS) fill(p, '#14171f');
+  for (const p of LOTS) fill(p, '#23262d');
   c.beginPath(); c.arc(GYM[0], GYM[1], GYM[2] + 13, 0, 7); c.fillStyle = '#1c1f27'; c.fill();
   c.beginPath(); c.arc(MAIN[0], MAIN[1], MAIN[2] + 22, 0, 7); c.fill();
-  for (const [p, w] of ROADS) line(p, w + 7, '#191c25'); // 보도
-  for (const [p, w] of ROADS) line(p, w, '#0d1017');
+  for (const [p, w] of ROADS) line(p, w + 7, '#2b2e35'); // 보도
+  for (const [p, w] of ROADS) line(p, w, w > 15 ? '#23252b' : '#1c1f26');
   // 포장 줄눈과 얼룩
   c.save();
   c.beginPath(); for (const p of PAVED) { p.forEach(([x, z], i) => (i ? c.lineTo(x, z) : c.moveTo(x, z))); c.closePath(); } c.clip();
@@ -131,7 +131,7 @@ export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, 
     if (blocked(x, z)) return;
     const on = rnd() < 0.07 ? 0 : 0.6 + 0.5 * rnd(), k = Math.min(1, Math.max(0, mix + (rnd() - 0.5) * 0.35)), rgb = tone.map((v, i) => Math.round(v * (1 - k) + WHITE[i] * k));
     lamps.push({ x, z, h, on, rgb });
-    if (on && Math.hypot(x - center[0], z - center[2]) < R) { pool(x, z, r * (1.7 + 0.5 * rnd()), rgb, a * on * 0.4); pool(x, z, r * (0.65 + 0.5 * rnd()), rgb, a * on); }
+    if (on && Math.hypot(x - center[0], z - center[2]) < R) { pool(x, z, r * (1.7 + 0.5 * rnd()), rgb, a * on * 0.5); pool(x, z, r * (0.65 + 0.5 * rnd()), rgb, a * on * 1.15); }
   };
   const road = (p, every, side, h, r, a, tone, mix) => along(p, every, 0.24, side, (x, z) => lamp(x, z, h, r, a, tone, mix));
   road(OLYMPIC, 34, 11, 11, 19, 0.19, WARM, 0.6); road(OLYMPIC_FAR, 37, -11, 11, 19, 0.18, WARM, 0.75);
@@ -147,8 +147,8 @@ export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, 
   // 달리는 차: 가까운 차로는 전조등, 먼 차로는 후미등. 신호에 걸려 몰린 데가 있고 빈 데가 있다
   c.globalCompositeOperation = 'lighter';
   const traffic = (p, n, lanes, rgb, a, r) => { let run = 0; along(p, 9, 0.5, 0, (x, z, u, v) => { if (rnd() < 0.12) run = rnd() < n ? 1 : 0; if (!run || rnd() < 0.4 || Math.hypot(x - center[0], z - center[2]) > R) return; const k = lanes[Math.floor(rnd() * lanes.length)]; pool(x - v * k, z + u * k, r, rgb, a * (0.6 + 0.5 * rnd())); }); };
-  traffic(OLYMPIC, 0.6, [-6, -2, 2, 6], [255, 236, 208], 0.55, 2.4); traffic(OLYMPIC_FAR, 0.65, [-6, -2, 2, 6], [255, 52, 34], 0.5, 1.7);
-  traffic(EXPRESS, 0.75, [3, 7, 11], [255, 236, 208], 0.45, 2.3); traffic(EXPRESS, 0.7, [-3, -7, -11], [255, 52, 34], 0.42, 1.7); traffic(TANCHEON, 0.3, [-2.4], [255, 236, 208], 0.4, 2); traffic(AVENUE, 0.4, [4, 8], [255, 52, 34], 0.4, 1.5);
+  traffic(OLYMPIC, 0.85, [-6, -2, 2, 6], [255, 226, 188], 0.8, 3.4); traffic(OLYMPIC_FAR, 0.85, [-6, -2, 2, 6], [255, 60, 36], 0.75, 2.6);
+  traffic(EXPRESS, 0.9, [3, 7, 11], [255, 226, 188], 0.75, 3.4); traffic(EXPRESS, 0.9, [-3, -7, -11], [255, 60, 36], 0.7, 2.6); traffic(TANCHEON, 0.3, [-2.4], [255, 236, 208], 0.4, 2); traffic(AVENUE, 0.4, [4, 8], [255, 52, 34], 0.4, 1.5);
   c.globalCompositeOperation = 'source-over';
   // 그림 끝은 불 꺼진 땅으로 잦아든다(그림 밖은 가장자리 색이 이어진다)
   const edge = c.createRadialGradient(center[0], center[2], R * 0.74, center[0], center[2], R * 0.985); edge.addColorStop(0, 'rgba(5,10,27,0)'); edge.addColorStop(1, 'rgba(5,10,27,1)'); c.fillStyle = edge; c.fillRect(center[0] - R, center[2] - R, 2 * R, 2 * R);
@@ -182,8 +182,8 @@ export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, 
     crown.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
     const wood = new THREE.InstancedMesh(crown, new THREE.MeshBasicMaterial({ vertexColors: true }), list.length);
     list.forEach(([x, z, r], i) => {
-      const e = [0.05, 0.062, 0.1]; // 밤하늘과 도시의 옅은 빛
-      for (const l of lamps) { const d2 = (l.x - x) ** 2 + (l.z - z) ** 2; if (d2 < 1600 && l.on) for (let n = 0; n < 3; n++) e[n] += ((l.rgb[n] / 255) ** 2.2 * l.on * 24) / (d2 + 70); }
+      const e = [0.09, 0.11, 0.15]; // 밤하늘과 도시의 옅은 빛
+      for (const l of lamps) { const d2 = (l.x - x) ** 2 + (l.z - z) ** 2; if (d2 < 1600 && l.on) for (let n = 0; n < 3; n++) e[n] += ((l.rgb[n] / 255) ** 2.2 * l.on * 32) / (d2 + 70); }
       const leaf = 0.8 + 0.5 * rnd();
       wood.setMatrixAt(i, m.compose(v.set(x, r * 1.35, z), q.setFromAxisAngle(UP, rnd() * 6.28), new THREE.Vector3(r, r * (0.9 + 0.5 * rnd()), r)));
       wood.setColorAt(i, k.setRGB(0.12 * e[0] * leaf, 0.18 * e[1] * leaf, 0.1 * e[2] * leaf));
