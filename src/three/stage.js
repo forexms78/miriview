@@ -44,7 +44,7 @@
 //     environment                   (없어도 된다) 반사용 환경 그림 — 등장방형(mapping = EquirectangularReflectionMapping) 텍스처 한 장.
 //                                     stage 는 scene.environment 에 걸기만 한다(three 가 처음 쓸 때 PMREM 으로 바꾸고, 텍스처를 dispose 하면 같이 버린다).
 //                                     만들고 버리는 것은 장면 몫이다. 표준 재질(MeshStandardMaterial)만 영향을 받는다
-//     busy                          (없어도 된다) 늦게 받은 그림을 올리거나 서서히 드러내는 중이면 true — 그동안은 가만히 있어도 stage 가 그리기를 끄지 않는다
+//     busy                          (없어도 된다) 늦게 받은 그림을 올리거나 빛 · 색을 섞는 중이면 true — 그동안은 가만히 있어도 stage 가 그리기를 끄지 않는다
 //     shadowDirty                   (없어도 된다) 그림자를 다시 구워야 하면 true 로 둔다 — stage 가 다음 프레임에 한 번 굽고 false 로 돌린다
 //   데우기: setVenue 는 새 장면의 첫 프레임 전에 group 안 모든 재질(visible=false 인 것도)의 셰이더를 미리 짓는다.
 //     그러니 나중에 쓸 메시·재질(구역 강조, 좌석 표시)도 buildScene 안에서 만들어 group 에 넣어 둔다 — 조작 중에 새로 만들면 그 프레임이 멈춘다
@@ -483,9 +483,10 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   }
 
   function onMove(e) {
-    wake();
     const p = pointers.get(e.pointerId);
     if (e.pointerType === 'mouse' || !p) hoverAt = lastAt = { x: e.clientX, y: e.clientY };
+    if (shot && !p) return pickHover(); // 멈춘 화면 위를 지나갈 뿐이면 다듬은 그림을 그대로 둔다 — 가리킨 것이 바뀔 때만 refreshHighlight 가 깨운다
+    wake();
     if (!p) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     p.x = e.clientX;
@@ -617,9 +618,9 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   watchDpr();
 
   let raf = 0, last = performance.now(), lost = false;
-  // 멈추면 그리기를 끈다: 화면이 달라질 일이 생길 때마다 wake 를 부르고, 마지막 wake 나 비행 끝에서 SETTLE 이 지나면(장면이 섞던 값이 다 가라앉는다 —
-  // 가장 늦은 것이 전체 보기에 도착한 뒤에 풀리는 거르기) 마지막 한 장을 그리고 순환을 멈춘다. 저절로 움직이는 화면(페스티벌 · 도는 홈 미리보기)은 멈추지 않는다
-  const SETTLE = 2000;
+  // 멈추면 그리기를 끈다: 화면이 달라질 일이 생길 때마다 wake 를 부르고, 마지막 wake 나 움직임(비행 · 장면이 섞는 값 sc.busy · 화면 옮기기 shift)이 끝나고 SETTLE 이 지나면
+  // 마지막 한 장을 다듬어 그리고 순환을 멈춘다. 저절로 움직이는 화면(페스티벌 · 도는 홈 미리보기)은 멈추지 않는다
+  const SETTLE = 250;
   let stillAt = 0;
   function wake() {
     stillAt = performance.now() + SETTLE;
@@ -648,7 +649,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
 
   // ---- 프레임 ----
   function frame(now) {
-    if (anim || !sc || sc.busy || model.kind === 'festival' || (mode === 'preview' && !reducedMotion)) stillAt = now + SETTLE;
+    if (anim || !sc || sc.busy || shift.late || model.kind === 'festival' || (mode === 'preview' && !reducedMotion)) stillAt = now + SETTLE;
     const still = now >= stillAt;
     shot = still ? shot + 1 : 0;
     raf = shot >= SHOTS ? 0 : requestAnimationFrame(frame);
@@ -700,8 +701,10 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     // 덮인 자리만큼 화면 옮기기 — 전체 보기·미리보기는 방위마다 구한 양, 구역 보기는 가로만 남은 폭의 가운데로
     // (세로 화면은 장면이 구역을 시트 위에 붙여 두므로 세로는 옮기지 않는다), 좌석 시야는 0
     const orbiting = mode === 'overview' || mode === 'preview', sk = shift.snap ? 1 : 1 - Math.exp(-dt * 6);
-    shift.x += ((orbiting ? ringAt(orbit.sx, orbit.az) : mode === 'section' ? (insets.left - insets.right) / 2 : 0) - shift.x) * sk;
-    shift.y += ((orbiting ? ringAt(orbit.sy, orbit.az) : 0) - shift.y) * sk;
+    const dx = (orbiting ? ringAt(orbit.sx, orbit.az) : mode === 'section' ? (insets.left - insets.right) / 2 : 0) - shift.x, dy = (orbiting ? ringAt(orbit.sy, orbit.az) : 0) - shift.y;
+    shift.x += dx * sk;
+    shift.y += dy * sk;
+    shift.late = Math.abs(dx) + Math.abs(dy) > 0.1; // 아직 옮기는 중
     shift.snap = false;
     const j = (shot * 7 + 8) % SHOTS, at = (i) => ((i + 0.5) / SHOTS - 0.5) / renderer.getPixelRatio(); // 가운데 가까이에서 시작해 가로·세로를 고르게 한 번씩 — 다 더하면 치우침이 0
     if (shot) camera.setViewOffset(width, height, at(j) - shift.x, at((j * 3) % SHOTS) - shift.y, width, height);

@@ -151,7 +151,10 @@ test('전체 보기에서 구역 · 좌석으로 처음 날아가는 동안 처�
     const { stage, st } = open(), wait = (ms) => new Promise((res) => setTimeout(res, ms));
     await stage.setVenue(m, { signage: { title: 'LG 트윈스 vs 두산 베어스', lines: [] } });
     for (const s of m.sections) if (s.kind === 'seats') stage.setSeatStates(s.id, new Uint8Array(s.seatCount).map((_, k) => k % 3));
-    await new Promise((res) => { const off = stage.on('frame', () => { off(); res(); }); });
+    const first = st.linked, end = performance.now() + 20000;
+    stage.setMode('overview');
+    for (let n = -1; n !== st.draws;) { assert.ok(performance.now() < end, '멈추지 않는다'); n = st.draws; await wait(600); } // 전체 보기에서 멈춘 뒤의 다듬기까지 한 번 돌게 둔다
+    assert.equal(st.linked, first, '다듬기가 셰이더를 새로 짓는다');
     const was = new Set(st.used.keys()), linked = st.linked;
     for (const [mode, p] of [['section', { sectionId: id }], ['seat', { sectionId: id, row: 4, seat: 5 }]]) {
       stage.setMode(mode, p);
@@ -234,13 +237,14 @@ test('구역과 좌석을 오가는 비행 도중에 카메라 가까운 사람�
 });
 
 test('멈추면 카메라를 화소 하나 안에서 고르게 옮긴 열 장을 겹치고 끈다 — 도중에 깨우면 버리고 다시 멈춘 뒤 처음부터', async () => {
-  const { stage, st } = open(), P = THREE.PerspectiveCamera.prototype, { setViewOffset, clearViewOffset } = P;
+  const { stage, st, canvas } = open(), P = THREE.PerspectiveCamera.prototype, { setViewOffset, clearViewOffset } = P;
   const offs = []; // 겹치는 장의 옮긴 양. 평소 프레임으로 돌아오면 null
   P.setViewOffset = function (w, h, x, y, ...a) { offs.push([x, y]); return setViewOffset.call(this, w, h, x, y, ...a); };
   P.clearViewOffset = function () { if (offs.at(-1)) offs.push(null); return clearViewOffset.call(this); };
   const until = async (ok) => { const t0 = performance.now(); while (!ok()) { assert.ok(performance.now() - t0 < 8000, '기다리다 끝남'); await new Promise((res) => setTimeout(res, 2)); } };
   try {
-    await stage.setVenue(jamsil, {});
+    taken.length = 0;
+    await stage.setVenue(jamsil, { signage: { title: 'LG 트윈스 vs 두산 베어스' } });
     stage.setMode('overview');
     let frames = 0;
     stage.on('frame', () => frames++);
@@ -259,5 +263,28 @@ test('멈추면 카메라를 화소 하나 안에서 고르게 옮긴 열 장을
     const [draws, seen] = [st.draws, frames];
     await new Promise((res) => setTimeout(res, 100));
     assert.deepEqual([st.draws, frames, offs.length], [draws, seen, cut + 11]); // 다 모으면 아무것도 그리지 않는다
+    // 다듬은 그림은 마우스가 지나가는 것만으로 버리지 않고, 가리킨 것이 바뀔 때만 새로 그린다
+    const move = (x, y) => canvas.fire('pointermove', { pointerType: 'mouse', pointerId: 1, clientX: x, clientY: y }), told = [];
+    stage.on('sectionhover', (e) => told.push(e?.sectionId));
+    move(3, 3); move(6, 3);
+    await new Promise((res) => setTimeout(res, 50));
+    assert.deepEqual([st.draws, told], [draws, []]);
+    const at = stage.project(jamsil.sections.find((s) => s.kind === 'seats').center);
+    move(at.x, at.y);
+    await until(() => st.draws > draws);
+    assert.equal(told.length, 1);
+    // 구역으로 날아간 뒤에는 섞던 빛이 다 가라앉고 나서 겹친다
+    const sum = () => { const a = []; taken[0].g.traverse((o) => { if (o.isLight) a.push(o.intensity); }); return a; };
+    let landed = false;
+    stage.on('modechange', (e) => { landed = e.settled; });
+    stage.setMode('section', { sectionId: jamsil.sections[5].id });
+    await until(() => landed);
+    offs.length = 0;
+    const early = sum();
+    await until(() => offs.at(-1)); // 덮인 자리가 없으니 옮긴 양이 있으면 겹치는 장이다
+    const first = sum(), t0 = performance.now();
+    while (performance.now() - t0 < 1000) { stage.wake(); await new Promise((res) => setTimeout(res, 20)); }
+    const late = sum(), far = (a) => Math.max(...a.map((v, i) => Math.abs(v - late[i]) / Math.max(late[i], 1)));
+    assert.ok(far(early) > 0.01 && far(first) < 0.004, `${far(early)} ${far(first)}`);
   } finally { Object.assign(P, { setViewOffset, clearViewOffset }); stage.dispose(); }
 });

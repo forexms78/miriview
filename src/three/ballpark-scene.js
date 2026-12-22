@@ -2537,7 +2537,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
   if (!(await step(0.85))) return bail();
 
   const hl = { hover: -1, open: -1, zone: null, rest: false };
-  const cur = { mode: null, viewP: null, viewF: null, focus: 0, seat: 0, seatT: 0, tone: 0, toneT: 0, dim: 1, swapIn: 0, rank: '', narrow: false, dip: false, shade: 1, snap: false, spot: 0, wide: 0, wideTo: 0, lit: false, slide: 1, away: Infinity };
+  const cur = { mode: null, viewP: null, viewF: null, focus: 0, seat: 0, seatT: 0, tone: 0, toneT: 0, dim: 1, swapIn: 0, rank: '', narrow: false, dip: false, shade: 1, snap: false, spot: 0, wide: 0, wideTo: 0, lit: false, slide: 1, away: Infinity, goal: '', left: 0 };
   // 구역 빛이 갈 자리 [빛, 자리, 겨눈 점] — 가까이 보는 자리끼리 옮길 때(cur.lit)는 껐다 켜지 않고 update 가 카메라와 같은 걸음(cur.slide, FLY)으로 거기까지 옮긴다
   const spots = [areaSpot, wallSpot].map((l) => [l, l.position.clone(), l.target.position.clone()]); // 처음에는 제자리 — 지붕 기구가 없는 구장의 wallSpot 은 끝까지 여기 머문다
   const snap = ([l, at, to]) => { l.position.copy(at); l.target.position.copy(to); };
@@ -2629,7 +2629,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
     group,
     environment,
     shadowDirty: true,
-    get busy() { return !!surf?.busy; }, // 뒤늦게 오는 그림이 있어 update 를 더 불러야 한다
+    get busy() { return !!surf?.busy || cur.left > 0 || cur.slide < 1; }, // 뒤늦게 오는 그림이 있거나 섞는 값이 남아 update 를 더 불러야 한다
     hookTurn: g.dome ? [0.25, 0.55] : undefined, // 돔: 좌석 ↔ 전체 보기 비행에서 시선을 일찍 구장 가운데로 넘긴다 — 늦으면 껍질을 나가는 프레임에 화면에 걸려 있던 어두운 천장이 한 번에 사라진다
 
     pickSection(raycaster) {
@@ -2834,7 +2834,8 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       }
       for (const m of crowd) [m.visible, m.castShadow] = [cur.away <= FLY + 0.2, mode === 'seat']; // 사람의 그늘은 좌석 시야에서만. 전체 보기에 도착하면 숨긴다(나가는 비행 동안은 그대로)
       U.uGate.value += ((cur.away > FLY + 0.2 ? 0 : 1) - U.uGate.value) * k;
-      U.uRest.value += ((hl.rest && hl.hover >= 0 && mode === 'overview' ? 1 : 0) - U.uRest.value) * k;
+      const rest = hl.rest && hl.hover >= 0 && mode === 'overview' ? 1 : 0;
+      U.uRest.value += (rest - U.uRest.value) * k;
       // 좌석 시야 몫: 비행(FLY)과 같은 걸음으로 — 앞질러 바뀌면 아직 자리에 앉은 채 그라운드 색이 뒤집힌다. uDim·uGate 는 도착할 때까지 붙들려 있어 쓰지 않는다
       cur.seatT = THREE.MathUtils.clamp(cur.seatT + (mode === 'seat' ? dt : -dt) / FLY, 0, 1);
       cur.seat = U.uAll.value = ease(cur.seatT);
@@ -2866,6 +2867,10 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       aisleMat.emissiveIntensity = U.uGlow.value;
       // 전체 보기를 오갈 때만 구역 빛을 껐다가 새 자리에서 켠다. 가까이 보는 자리끼리는 켜 둔 채 옛 자리에서 새 자리로 옮긴다(껐다 켜면 비행 가운데에서 장면 전체가 어두워진다)
       const off = cur.swapIn > 0 && !(cur.lit && (mode === 'section' || mode === 'seat'));
+      // 섞는 값의 목표가 바뀔 때마다 k 로 섞는 값이 가라앉는 시간(움직인 폭의 0.3% 만 남는 FLY x 1.15)을 다시 센다 — 끝나야 stage 가 다듬고 멈춘다(busy)
+      const goal = [mode, off, cur.away > FLY + 0.2, rest].join();
+      cur.left = goal === cur.goal ? cur.left - dt : k === 1 ? 0 : 1.15 * FLY;
+      cur.goal = goal;
       let ks = k; // 옮겨 가는 동안은 세기도 같은 걸음으로 — 시간으로만 바꾸면 아직 보고 있는 옛 구역이 먼저 어두워진다
       if (cur.slide < 1) {
         const e0 = ease(cur.slide), e1 = ease((cur.slide = Math.min(1, cur.slide + dt / FLY)));
