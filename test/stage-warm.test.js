@@ -45,7 +45,7 @@ const element = () => {
 };
 const win = listeners();
 Object.assign(globalThis, { DOMMatrix: any, window: { devicePixelRatio: 1 }, addEventListener: win.addEventListener, removeEventListener: win.removeEventListener, ResizeObserver: class { observe() {} disconnect() {} }, matchMedia: () => listeners(),
-  document: { ...listeners(), hidden: false, createElement: element, createElementNS: element }, requestAnimationFrame: (f) => setTimeout(() => f(performance.now()), 4).unref(), cancelAnimationFrame: clearTimeout });
+  document: { ...listeners(), hidden: false, createElement: element, createElementNS: element }, requestAnimationFrame: (f) => setTimeout(() => f(performance.now()), 4).unref(), cancelAnimationFrame: (id) => clearTimeout(id) });
 const kitFile = readFileSync(new URL('../src/three/kit.bin', import.meta.url));
 globalThis.fetch = async () => new Response(kitFile);
 const { createStage } = await import('../src/three/stage.js');
@@ -90,13 +90,20 @@ test('낮은 품질(그늘 패스 없음)에서도 짓고 바꾼다', async () =
   stage.dispose();
 });
 
-test('다 그렸다는 신호가 없거나 끝내 안 와도 멈춰 서지 않는다', async () => {
+// 시계를 손으로 돌린다 — 걸린 일이 다 끝난 뒤에만 1ms 씩 가므로 맥이 붐벼도 같은 때가 나온다(장면을 짓는 셈은 0ms 로 친다)
+test('다 그렸다는 신호가 없거나 끝내 안 와도 멈춰 서지 않는다', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  t.mock.method(performance, 'now', () => Date.now());
   for (const fence of ['none', 'never']) {
     const { stage } = open({ fence });
-    await stage.setVenue(jamsil, {});
-    const t0 = performance.now();
-    await stage.setVenue(gocheok, {});
-    assert.ok(performance.now() - t0 < 7000, fence); // 상한 3초 + 장면 짓기
+    for (const m of [jamsil, gocheok]) {
+      const t0 = Date.now();
+      let done = false;
+      const set = stage.setVenue(m, {}).finally(() => { done = true; });
+      for (; !done && Date.now() - t0 < 7000; await new Promise((res) => setImmediate(res))) t.mock.timers.tick(1);
+      assert.ok(done, `${fence} ${m.id}`);
+      await set;
+    }
     stage.dispose();
   }
 });
