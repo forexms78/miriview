@@ -40,7 +40,7 @@ const KIND = {
   glass: ['glass', gray(1)], glassCap: ['steel', color('#8c95a8')],
   pad: ['pad', gray(1)], ribbon: ['ribbon', gray(1)], room: ['room', gray(1)], net: ['net', gray(1)],
   strip: ['glow', new THREE.Color(1.5, 1.62, 1.9)],
-  cream: ['conc', color('#6a675d')], stair: ['conc', color('#3a3f49')], // 잠실의 크림색 콘크리트 벽과 그 계단
+  cream: ['conc', color('#6a675d')], stair: ['conc', color('#3a3f49')], hall: ['conc', color('#1f2126')], // 잠실의 크림색 콘크리트 벽과 그 계단, 벽 구멍 안쪽(바깥벽의 절반 밝기 — 콘크리트 색은 제곱근으로 옮겨진다)
 };
 const FASCIA = new THREE.Color(0.018, 0.02, 0.025); // 폴 옆으로 이어지는 지붕 앞 테: 밤 사진에서 하늘보다 어둡다
 const TOWER_LEG = [0.42, 0.28]; // 지붕 위 탑 다리의 밝기(등 바로 밑 → 지붕). 밤 사진에서 다리는 옆 하늘보다 화면 값 50 쯤 밝다
@@ -1308,9 +1308,9 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
       else quad(M.steel, pa, pb, rise(pb), rise(pa), inn, 'roofUnder');
       quad(M.steel, rise(pa), rise(pb), P(b, 0.15, bb + AD), P(a, 0.15, ba + AD), up, 'roofUnder');
       if (part === 2) { quad(M.steel, P(a, 0.15, ba), P(b, 0.15, bb), P(b, 0.15, bb + AD), P(a, 0.15, ba + AD), out, 'roofUnder'); continue; }
-      // 띠 밑의 크림색 벽, 띠 위의 어두운 틈(1.5m 안쪽 벽과 바닥), 틈을 덮는 테의 밑면과 두꺼운 앞면(탑 빛을 받으면 회색 띠로 떠서 스스로 어두운 색으로 두고, 윗선만 지붕 앞 보와 같은 색으로 잇는다)
+      // 띠 밑의 크림색 벽(이음 쪽은 구멍이 있어 아래에서 따로 깐다), 띠 위의 어두운 틈(1.5m 안쪽 벽과 바닥), 틈을 덮는 테의 밑면과 두꺼운 앞면(탑 빛을 받으면 회색 띠로 떠서 스스로 어두운 색으로 두고, 윗선만 지붕 앞 보와 같은 색으로 잇는다)
       const [fa, fb] = part ? [yO, yO] : [floor(a.t), floor(b.t)];
-      if (ba > fa || bb > fb) quad(M.conc, P(a, 0, fa), P(b, 0, fb), P(b, 0, bb), P(a, 0, ba), inn, 'cream');
+      if (part && (ba > fa || bb > fb)) quad(M.conc, P(a, 0, fa), P(b, 0, fb), P(b, 0, bb), P(a, 0, ba), inn, 'cream');
       quad(M.conc, P(a, 1.5, ba + AD), P(b, 1.5, bb + AD), P(b, 1.5, cb), P(a, 1.5, ca), inn, 'screen');
       quad(M.conc, P(a, 0.15, ba + AD), P(b, 0.15, bb + AD), P(b, 1.5, bb + AD), P(a, 1.5, ba + AD), up, 'screen');
       quad(M.steel, P(a, -over(a.u), ca), P(b, -over(b.u), cb), P(b, 1.5, cb), P(a, 1.5, ca), down, 'roofUnder');
@@ -1330,20 +1330,35 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
       const s = path[2][0], q = g.pointAt(s.c, s.t, s.d), k = side1 ? -1 : 1;
       M.conc.tri(P(s, 0.15, yO), P(s, 0.15, top(1)), P(s, RIM, yO), [q.nz * -k, 0, q.nx * k], KIND.facade[1]);
     }
-    // 크림색 벽에 붙은 위 복도와 계단: 벽에서 0.5m 내민 난간벽이 위 복도에서 콘코스로 비스듬히 내려오고, 그 위와 밑에 어두운 출입구가 뚫려 있다. x 는 위층 끝에서 잰 거리(m)
-    const wallAt = (x0, x1, lo, hi, d, kind) => {
-      const m = Math.ceil((x1 - x0) / 2);
-      for (let i = 0; i < m; i++) {
-        const [e, f] = [i / m, (i + 1) / m], t = (h) => mix(x0, x1, h) / 60, q = g.pointAt(j.curve, t((e + f) / 2), 0), W = (h, dd, y) => F(j.curve, t(h), dd, mix(y[0], y[1], h));
-        quad(M.conc, W(e, d, lo), W(f, d, lo), W(f, d, hi), W(e, d, hi), [-q.nx, 0, -q.nz], kind);
-        if (d < -0.1) for (const [y, nrm] of [[hi, up], [lo, down]]) quad(M.conc, W(e, d, y), W(f, d, y), W(f, 0, y), W(e, 0, y), nrm, kind);
+    // 크림색 벽의 계단: 벽에서 0.5m 내민 난간벽이 콘코스로 비스듬히 내려오고, 그 밑을 따라 윗변이 꺾인 구멍 하나가 뚫려 있다. 안은 2.4m 물린 복도로, 아래 계단의 난간벽이 가로지른다(사진 01 · 11).
+    // x 는 위층 끝에서 잰 거리(m), p · q 는 x 에서의 [d, 높이]
+    const strip = (x0, x1, p, q, nrm, kind) => {
+      for (let i = 0, m = Math.ceil((x1 - x0) / 2); i < m; i++) {
+        const [a, b] = [mix(x0, x1, i / m), mix(x0, x1, (i + 1) / m)], n = g.pointAt(j.curve, (a + b) / 120, 0), W = (x, v) => F(j.curve, x / 60, ...v);
+        quad(M.conc, W(a, p(a)), W(b, p(b)), W(b, q(b)), W(a, q(a)), nrm ?? [-n.nx, 0, -n.nz], kind);
       }
     };
-    for (const x of [1, 3.8, 6.6, 9.4, 12.2]) wallAt(x, x + 2.4, [16.3, 16.3], [18.1, 18.1], -0.09, 'screen');
-    wallAt(6, 9, [deck, deck], [deck + 2.9, deck + 2.9], -0.09, 'screen');
-    wallAt(17.5, 27, [deck, deck], [14, 10.4], -0.09, 'screen');
-    wallAt(1, 17, [14.4, 14.4], [16.3, 16.3], -0.5, 'cream');
-    wallAt(17, 31, [14.4, deck], [16.3, deck + 1.4], -0.5, 'cream');
+    const X0 = 4, XK = 17, X1 = 28, DEEP = 2.4, line = (x, xk, y) => y - Math.max(0, x - xk) * ((14.4 - deck) / 14), T = (x) => line(x, XK, 14.4), foot = (x) => floor(x / 60) - 0.05, wallTop = (x) => [0, yB((x / 60) * UJ)];
+    const parapet = (x0, x1, xk, y, h, d, w) => { for (const [a, b] of [[x0, xk], [xk, x1]]) { const lo = (x) => Math.max(deck, line(x, xk, y)), hi = (x) => line(x, xk, y) + h; strip(a, b, (x) => [d, lo(x)], (x) => [d, hi(x)], null, 'cream'); strip(a, b, (x) => [d, hi(x)], (x) => [d + w, hi(x)], up, 'cream'); strip(a, b, (x) => [d, lo(x)], (x) => [d + w, lo(x)], down, 'cream'); } };
+    for (const [a, b, lo] of [[0, X0, foot], [X0, XK, T], [XK, X1, T], [X1, 60, foot]]) strip(a, b, (x) => [0, lo(x)], wallTop, null, 'cream');
+    for (const [a, b] of [[X0, XK], [XK, X1]]) {
+      strip(a, b, (x) => [0, T(x)], (x) => [0.35, T(x)], down, 'cream'); // 벽 두께
+      strip(a, b, (x) => [0.35, T(x) + 0.5], (x) => [DEEP, T(x) + 0.5], down, 'hall');
+      strip(a, b, () => [DEEP, deck], (x) => [DEEP, T(x) + 0.5], null, 'hall');
+      strip(a, b, () => [-0.15, deck + 0.02], () => [DEEP, deck + 0.02], up, 'walk'); // 콘코스 바닥 위로 조금 겹친다(나눈 자리가 달라 실금이 비친다)
+    }
+    for (const [x, k] of [[X0, 1], [X1, -1]]) {
+      const q = g.pointAt(j.curve, x / 60, 0), o = g.pointAt(j.curve, x / 60 + 0.01, 0), l = Math.hypot(o.x - q.x, o.z - q.z) * k, W = (d, y) => F(j.curve, x / 60, d, y);
+      for (const [d0, d1, h, kind] of [[0, 0.35, 0, 'cream'], [0.35, DEEP, 0.5, 'hall']]) quad(M.conc, W(d0, deck), W(d1, deck), W(d1, T(x) + h), W(d0, T(x) + h), [(o.x - q.x) / l, 0, (o.z - q.z) / l], kind);
+    }
+    parapet(1, 36, XK, 14.4, 1.9, -0.5, 0.5);
+    parapet(X0, 18, 9, 11.2, 1.3, 1.1, 0.25);
+    // 안쪽의 빛은 2층 앞벽 밑 복도와 같은 등(4m 마다)과 빛 웅덩이 그림이다(진짜 광원은 아니다). 그림의 가운데 줄만 써서 천장 밑이 옅게 밝고 아래로 고르게 스러진다
+    if (!low) for (let x = X0; x < X1; x += 2) {
+      const q = g.pointAt(j.curve, (x + 1) / 60, 0), W = (dx, d, y) => F(j.curve, (x + dx) / 60, d, y), Y = (dx) => T(x + dx) + 0.48, y0 = (dx) => Math.max(deck, Y(dx) - 4), v = (dx) => 0.85 - (0.75 * (Y(dx) - y0(dx))) / 4;
+      if (x % 4 === 0) M.glow.flat(W(1.7, 1.5, Y(1.7)), W(2, 1.5, Y(2)), W(2, 1.8, Y(2)), W(1.7, 1.8, Y(1.7)), down, LENS);
+      M.pool.flat(W(0, DEEP - 0.05, y0(0)), W(2, DEEP - 0.05, y0(2)), W(2, DEEP - 0.05, Y(2)), W(0, DEEP - 0.05, Y(0)), [-q.nx, 0, -q.nz], gray(0.3), [[0.5, v(0)], [0.5, v(2)], [0.5, 0.85], [0.5, 0.85]]);
+    }
     facade(j.curve, 0, 1, RIM + 0.5, yO, false, false);
     function A(d, y) { return F('infield', j.lower, d, y); }
     function B(d, y) { return F('outfield', j.outfield, d, y); }
@@ -1364,7 +1379,7 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
     const rail = [0, R / 2, R - 1].map(Math.floor).map((r) => A(da(r), y(r)).map((v, i) => mix(v, B(db(r), y(r))[i], 0.5) + (i === 1 ? 0.95 : 0)));
     M.steel.beam(rail[0], rail[2], 0.05, KIND.rail[1]);
     for (const p of rail) M.steel.beam([p[0], p[1] - 0.95, p[2]], p, 0.05, KIND.rail[1]);
-    for (const [t, y, d, k] of [[0.17, 5.55, -0.5, 5], [0.6, 2.4, 0, 2]]) signBoard(j.curve, t, d, deck + y, 6.4, k);
+    for (const [t, y, d, k] of [[0.17, 5.55, -0.7, 5], [0.6, 2.4, 0, 2]]) signBoard(j.curve, t, d, deck + y, 6.4, k);
   }
   // ---- 구장마다 실물에서 가장 눈에 띄는 구조물(평가서 7). 실물 사진으로 확인한 것만 ----
   let roofRet = null; // 고유 지붕을 전체 보기에서 걷는 정도(0 덮음 ~ 1 걷음) — update 가 domeK 를 따라 움직인다
