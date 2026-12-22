@@ -1360,8 +1360,8 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
     const U = g.tiers.find((t) => t.canopy), O = g.tiers.find((t) => t.curve === 'outfield'), mix = THREE.MathUtils.lerp, side1 = +(j.outfield > 0.5);
     const deck = lowest.back.y + WALL, AD = 1.6, end = j.merge + (side1 ? -0.2 : 0.2), yO = (t) => O.back.y + WALL + g.lift('outfield', t, O.back.d, O.back.y), wJ = (t) => yO(mix(j.outfield, j.merge, Math.max(0, (t - 0.6) / 0.4))); // 외야 뒷벽 꼭대기(폴 쪽이 높다) · 이음 곡선에서 나란한 자리의 값
     // w: 그 자리 외야 뒷벽 꼭대기(이음 곡선에서는 나란한 자리의 값) · u: 위층 지붕 끝 0 ~ 테가 외야 광고 띠에 내려앉는 자리 1(UJ 는 이음 곡선의 몫). 벽 꼭대기 · 바깥 모서리 · 내민 폭 · 앞 테 두께 · 띠의 아래 높이
-    const UJ = 0.56, top = (s) => mix(s.w + AD + 0.3, U.canopy.y + ROOF_LIFT + 0.3, (1 - s.u) ** 1.4), topOut = (s) => mix(top(s), s.w, THREE.MathUtils.smoothstep(s.u, 0.6, 1));
-    const over = (u) => 0.3 + (U.back.d - U.canopy.d[0]) * (1 - u) ** 1.3, fas = (u) => Math.min(0.6 + 5 * u, 1.3, 0.3 + 4 * (1 - u)), yB = (s) => Math.max(s.w, top(s) - fas(s.u) - 2.4 - AD - 1.5 * THREE.MathUtils.smoothstep(s.u, 0.1, 0.34)); // 외야가 시작하는 자리(u 0.34)부터는 띠가 끝 줄 바로 위를 따라간다(사진 11)
+    const UJ = 0.56, fas = (u) => Math.min(0.6 + 5 * u, 1.3, 0.3 + 4 * (1 - u)), top = (s) => mix(s.w + AD + fas(s.u), U.canopy.y + ROOF_LIFT + 0.3, (1 - s.u) ** 2.8), topOut = (s) => mix(top(s), s.w, THREE.MathUtils.smoothstep(s.u, 0.6, 1));
+    const over = (u) => 0.3 + (U.back.d - U.canopy.d[0]) * (1 - u) ** 1.3, yB = (s) => Math.max(s.w, top(s) - fas(s.u) - 2.4 - AD); // 외야가 시작하는 자리(u 0.34)부터는 띠가 끝 줄 바로 위를 따라가고, 앞 테도 띠에 붙듯 내려온다(사진 11: 폴 옆의 어두운 틈이 띠 높이 하나쯤)
     const run = (c, d, t0, t1, u) => { const ts = tSamples(g, c, Math.min(t0, t1), Math.max(t0, t1), d, 2); return (t0 < t1 ? ts : ts.reverse()).map((t) => ({ c, d, t, u: u(t), w: c === 'outfield' ? yO(t) : wJ(t) })); };
     const path = [run(j.curve, 0, 0, 1, (t) => t * UJ), run('outfield', O.back.d, j.merge, end, (t) => mix(UJ, 1, (t - j.merge) / (end - j.merge))), run('outfield', O.back.d, end, O.spans[side1][1 - side1], () => 1)];
     const quad = (mesh, a, b, c, d, nrm, kind) => mesh.flat(a, b, c, d, nrm, KIND[kind][1]);
