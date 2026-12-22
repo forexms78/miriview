@@ -837,6 +837,8 @@ export async function buildScene(model, { quality, signage, step }) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 uniform vec4 uEave[${posts.length}];
 uniform float uEaveOn;
+float keyK;
+vec3 keySpec;
 float underEave(vec3 w, float D, float eye, vec4 e) {
   float past = dot(-w.xz, e.xy) * e.w / max(w.y, 0.01) - e.z;
   return mix(1.0, ${EAVE.toFixed(2)}, uEaveOn * (1.0 - smoothstep(-0.5, 0.5, past)) * (1.0 - smoothstep(75.0, 105.0, D) * smoothstep(40.0, 80.0, eye)));
@@ -2332,16 +2334,26 @@ gl_PointSize = max(gl_PointSize * (2.0 - vNear), 40.0 * uPx);`);
   // 그림자 지도가 없는 탑은 지붕과 의자를 뚫고 들어온다 — 그 탑들의 빛에만 가림 값 k 를 곱한다(지붕 기구 · 달빛 · 그림자를 드리우는 탑은 그대로).
   // 탑을 바꿔 꽂느라 그림자를 잠깐 푸는 동안(shadowIntensity 0)은 그림자 탑도 같은 가림을 받아, 꽂는 프레임에 밝기가 이어진다. 등 차례는 three 가 그림자 등을 앞으로 모은 뒤 장면에 넣은 순서(탑 → 지붕 스포트)다
   // 탑에서 60m 안쪽은 60m 에 있는 만큼만 받는다 — 잠실은 탑이 3층 끝에서 23m 라 그 앞 콘크리트와 의자가 하얗게 타서 번진다. 그 밖은 그대로고, 감쇠가 없는 돔(decay 0)은 늘 1 이다
-  const leak = (k) => THREE.ShaderChunk.lights_fragment_begin.replace(/(getSpotLightInfo[\s\S]*?)(RE_Direct\()/, `$1#if ( UNROLLED_LOOP_INDEX < ${towers.length} )
+  // 잠실 좌석 시야에서 카메라 20~45m 안: 그림자 탑의 빛이 6 에 못 미치는 자리는 거기까지(많아야 5.5배) 올린다 — 폴 옆(101 · 120)은 주광이 150m 밖에서 와 1.7 뿐이라 앞쪽이 고르게 어둡고 그늘이 읽히지 않았다. 104 는 4.4 · 411 은 11.
+  // 그늘을 셈하기 전의 양으로 정하니 그늘은 그늘로 남고, 이미 밝은 자리는 그대로다. 반사광(directSpecular)은 올리지 않는다 — 팔걸이가 하얗게 번진다. own 은 재질마다 받는 몫
+  const leak = (k, own = '1.0') => THREE.ShaderChunk.lights_fragment_begin.replace(/(getSpotLightInfo[^;]*;)([\s\S]*?)(RE_Direct\([^;]*;)/, `$1
+keyK = clamp( 6.0 / max( directLight.color.g, 0.01 ), 1.0, 5.5 );
+keySpec = reflectedLight.directSpecular;
+$2#if ( UNROLLED_LOOP_INDEX < ${towers.length} )
 directLight.color *= pow( min( 1.0, length( spotLight.position - geometryPosition ) / 60.0 ), spotLight.decay );
 directLight.color *= underEave( inverseTransformDirection( directLight.direction, viewMatrix ), length( spotLight.position - geometryPosition ), length( geometryPosition ), uEave[ i ] );
 #endif
 #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS )
-directLight.color *= mix(${k}, 1.0, spotLightShadows[ i ].shadowIntensity);
+keyK = mix( 1.0, keyK, uEaveOn * ${own} * spotLightShadows[ i ].shadowIntensity * (1.0 - smoothstep( 20.0, 45.0, length( geometryPosition ) )) );
+directLight.color *= keyK * mix(${k}, 1.0, spotLightShadows[ i ].shadowIntensity);
 #elif ( UNROLLED_LOOP_INDEX < ${towers.length} )
 directLight.color *= ${k};
+keyK = 1.0;
+#else
+keyK = 1.0;
 #endif
-$2`);
+$3
+reflectedLight.directSpecular = keySpec + (reflectedLight.directSpecular - keySpec) / keyK;`);
   // 지붕 그늘(처마에서 들어간 깊이)은 머리 위에서 오는 빛에만 — 맞은편 탑의 낮은 빛(높이각 17° 아래)은 처마 밑으로 그대로 들어오고 30° 를 넘으면 다 가린다
   const roofK = (v) => `mix(1.0, ${v}, smoothstep(0.3, 0.5, inverseTransformDirection(directLight.direction, viewMatrix).y))`;
   // 좌석 줄 사이 바닥(위를 보는 짙은 디딤판)은 앞뒤 의자에 가려 낮은 각의 탑 빛을 거의 못 받는다(여섯 등이 다 그림자를 드리울 때의 밝기에 맞춘 값)
@@ -2580,7 +2592,7 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += clamp(vGlow, 0.0, 12.0) * rowS;')
       // 플라스틱 윤은 남기되 멀리서 좌석 색이 흰 반사로 바래지 않게 정반사를 줄인다(붉은 의자가 분홍으로 바래지 않게 하고, 가까운 의자의 윗모서리에만 짧은 반사를 남긴다). 스치는 각의 반사(F90)도 같이 줄인다 — 빼면 맞은편 탑 빛이 등판을 스칠 때 하얗게 덮는다
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\nfloat gloss = 0.105 + ${low ? '0.0' : '0.9'} * (1.0 - smoothstep(15.0, 40.0, length(vViewPosition))) * smoothstep(0.82, 0.86, vRow.x);\nmaterial.specularColor *= gloss;\nmaterial.specularColorBlended *= gloss;\nmaterial.specularF90 *= gloss;`);
-    leaky(sh, leak(roofK('vRow.z'))); // 좌석 시야의 지붕 그늘
+    leaky(sh, leak(roofK('vRow.z'), '(1.0 - smoothstep(0.5, 0.8, vRow.x))')); // 좌석 시야의 지붕 그늘. 등받이 위쪽은 이미 밝아 주광을 더 올리지 않는다
   };
   const chairs = new THREE.InstancedMesh(chairGeometry(low), seatMat, Math.max(1, seatCount));
   chairs.count = seatCount;

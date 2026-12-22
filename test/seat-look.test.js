@@ -499,6 +499,17 @@ test('건너편 내야 스탠드를 낮추는 몫은 잠실 좌석 시야(high)�
       sc.look(mode, true); sc.update(1 / 60, 0);
       assert.equal([...deep][0].value, mode === 'seat' ? want : 0, `${id} ${quality} ${mode}`);
     }
+    let boosted = 0;
+    sc.group.traverse((o) => {
+      if (!o.material?.onBeforeCompile || o.material.isShaderMaterial) return;
+      const sh = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
+      o.material.onBeforeCompile(sh);
+      const on = sh.fragmentShader.includes('keyK = clamp(');
+      boosted += on;
+      if (on) assert.match(sh.fragmentShader, /keySpec = reflectedLight[\s\S]*uEaveOn \*[\s\S]*RE_Direct\([^;]*;\s*reflectedLight\.directSpecular = keySpec/, '주광은 좌석 시야에만 올리고 반사광은 그대로다');
+      if (sh.uniforms.uShadeOn) assert.ok(!on, '그라운드의 빛은 올리지 않는다');
+    });
+    assert.ok(boosted >= 3);
     if (id === 'jamsil') for (const s of m.sections.filter((x) => x.kind === 'seats')) assert.equal(m.seatPosition(s.id, 0, 0)[2] > -70, m.geo.sections[s.id].curve === 'infield', `${s.id}: z -70 이 내야와 외야를 가른다`);
     sc.dispose();
   }
