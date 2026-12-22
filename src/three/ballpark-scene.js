@@ -804,8 +804,9 @@ export async function buildScene(model, { quality, signage, step }) {
   const kitSteel = (roof) => kitMat([0.37, 0.38, 0.385], { roughness: 0.5 }, roof);
   const kitMats = kit && {
     steel: kitSteel(), roof: kitMat([0.085, 0.1, 0.13], { roughness: 0.6 }), steel_dark: kitMat([0.016, 0.021, 0.034], { roughness: 0.75 }),
-    concrete: kitMat([0.36, 0.36, 0.35]), rubber: kitMat([0.035, 0.038, 0.045], { roughness: 0.85 }), plate: kitMat([0.52, 0.5, 0.42]), wood: kitMat([0.36, 0.17, 0.06], { roughness: 0.7 }), lamp: basic({ vertexColors: true }),
+    concrete: kitMat([0.36, 0.36, 0.35]), rubber: kitMat([0.035, 0.038, 0.045], { roughness: 0.85 }), plate: kitMat([0.52, 0.5, 0.42]), wood: kitMat([0.36, 0.17, 0.06], { roughness: 0.7 }), trim: kitMat([0.08, 0.08, 0.083]), lamp: basic({ vertexColors: true }),
   };
+  if (kitMats) kitMats.trim.onBeforeCompile = matte;
   // 지붕 밑 모형은 지붕보다 위에 있는 등(바로 위 탑)의 빛을 받지 않는다 — 그림자는 등 둘만 드리워서 나머지 탑이 지붕을 뚫고 도리 옆면을 하얗게 태운다. 맞은편 탑의 낮은 빛은 처마 밑으로 들어온다
   if (kitMats) {
     const mat = kitMats.roof, paint = mat.onBeforeCompile;
@@ -1441,7 +1442,7 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     endCap(DG, g, 'infield', dg.t[0], -1, cap, dugRoof);
     endCap(DG, g, 'infield', dg.t[1], 1, cap, dugRoof);
   }
-  if (real) group.add(kitDugout(kit, g, dugUp, kitMats));
+  if (real) group.add(kitDugout(kit, g, dugUp, { ...kitMats, steel: kitMats.trim })); // 지붕 앞 테는 어두운 은색 — 철골 색이면 앞줄에서 번짐 문턱의 세 배로 탄다
   // 홈 뒤 그물: 가장 앞 내야 층의 앞벽 위, 양쪽 더그아웃 사이(잠실은 더그아웃의 홈 쪽 끝까지). 5cm 눈의 옅은 그물 면(높이 5.5m) + 12m 마다 가는 그물 기둥(홈 바로 뒤 가운데는 비운다 — 홈 뒤 좌석 시야 한가운데를 세로로 가르지 않게) + 맨 위 줄(기둥은 가는 은회색. 맨 위 줄은 뺐다)
   const SILVER = color('#aeb6c4'); // 그물 줄·기둥: 조명을 받는 은회색(검은 줄은 하늘에 걸린 전선으로 읽혔다)
   if (lowest && g.dugouts.length) {
