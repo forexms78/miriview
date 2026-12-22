@@ -145,3 +145,25 @@ test('좌석 시야를 드나드는 비행은 끊기지 않는다', async () => 
   sc.look('overview', true); sc.update(1 / 60, 0);
   assert.ok(Math.abs(angle() - far) < 1e-9);
 });
+
+test('셰이더에 구장마다 다른 값을 글자로 박지 않는다', async () => {
+  // 구장을 바꿀 때 새 구장의 셰이더를 앞 구장이 살아 있는 동안 짓는다. three 는 열쇠가 같으면 앞 것을 그대로 물려주는데, 열쇠에는 끼운 값이 안 들어간다
+  const lib = { MeshStandardMaterial: 'standard', MeshPhysicalMaterial: 'physical', MeshLambertMaterial: 'lambert', MeshPhongMaterial: 'phong', MeshBasicMaterial: 'basic', PointsMaterial: 'points', LineBasicMaterial: 'basic', MeshDepthMaterial: 'depth', MeshDistanceMaterial: 'distance' };
+  const seen = new Map();
+  let shared = 0;
+  for (const [n, p] of BALLPARKS.entries()) {
+    globalThis.window.devicePixelRatio = 1 + n % 2; // 화소 비율이 다른 화면으로 옮긴 뒤 구장을 바꾸는 경우까지
+    const sc = await buildScene(buildVenueModel(p), { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+    const mats = new Set();
+    sc.group.traverse((o) => { for (const m of [o.material, o.customDepthMaterial].flat()) if (m && Object.hasOwn(m, 'onBeforeCompile')) mats.add(m); });
+    for (const m of mats) {
+      const { vertexShader = m.vertexShader, fragmentShader = m.fragmentShader } = THREE.ShaderLib[lib[m.type]] ?? {};
+      const sh = { uniforms: {}, vertexShader, fragmentShader };
+      m.onBeforeCompile(sh, any);
+      const key = `${m.type} ${JSON.stringify(m.defines ?? {})} ${m.customProgramCacheKey()}`, text = sh.vertexShader + sh.fragmentShader, was = seen.get(key);
+      if (was) { shared++; const i = [...text].findIndex((c, k) => c !== was.text[k]); assert.ok(text === was.text, `${was.id} → ${p.id}: ${was.text.slice(i - 60, i + 40)} | ${text.slice(i - 60, i + 40)}`); } else seen.set(key, { id: p.id, text });
+    }
+  }
+  globalThis.window.devicePixelRatio = 1;
+  assert.ok(shared > 50, `견준 재질이 너무 적다(${shared})`);
+});

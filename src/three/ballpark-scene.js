@@ -440,13 +440,13 @@ async function cityLights(cx, cz, clear, low, px, glowTex, towers, step) {
   const mat = new THREE.PointsMaterial({ size: 6, map: dash, vertexColors: true, transparent: true, depthWrite: false, fog: false });
   const time = { value: 0 }, gain = { value: 1 }, near = { value: 0 }; // near: 구역 보기 몫(update 가 cur.focus 를 넣는다)
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = time;
-    sh.uniforms.uCity = gain;
+    // 구장마다 다른 값(화소 비율 · 경기장 가운데 · 그라운드 폭)은 글자로 박지 않고 유니폼으로 — 구장을 바꿀 때 앞 구장의 셰이더를 물려받는다(열쇠에는 이 함수의 글만 들어가고 끼운 값은 안 들어간다)
+    Object.assign(sh.uniforms, { uTime: time, uCity: gain, uPx: { value: px } });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aux;\nuniform float uTime;\nuniform float uCity;')
+      .replace('#include <common>', '#include <common>\nattribute float aux;\nuniform float uTime, uCity, uPx;')
       .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb *= (0.82 + 0.18 * sin(uTime * 1.7 + aux)) * uCity;')
       // 멀리 물러나 점이 최소 크기에 걸리면 그만큼 어둡게 — 화면이 불빛으로 덮이지 않는다
-      .replace('#include <fog_vertex>', `#include <fog_vertex>\nvColor.rgb *= clamp(gl_PointSize / ${(2 * px).toFixed(2)}, 0.3, 1.0);\ngl_PointSize = clamp(gl_PointSize, ${(1.7 * px).toFixed(2)}, ${(4 * px).toFixed(2)});`);
+      .replace('#include <fog_vertex>', '#include <fog_vertex>\nvColor.rgb *= clamp(gl_PointSize / (2.0 * uPx), 0.3, 1.0);\ngl_PointSize = clamp(gl_PointSize, 1.7 * uPx, 4.0 * uPx);');
   };
   const points = new THREE.Group();
   const single = glowPoints(lone, 3.2, new THREE.Color(1, 1, 1), glowTex);
@@ -460,10 +460,11 @@ async function cityLights(cx, cz, clear, low, px, glowTex, towers, step) {
     boxMat.onBeforeCompile = (sh) => {
       sh.uniforms.uCity = gain; // 창 불빛도 도시 점과 같이 모드마다 가라앉는다(구역 보기 0.3 — 스탠드 바로 너머 건물 창이 큰 네모로 튀지 않게)
       sh.uniforms.uNear = near;
+      sh.uniforms.uPark = { value: new THREE.Vector2(cx, cz) };
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vWin;\nvarying float vFlood;')
+        .replace('#include <common>', '#include <common>\nuniform vec2 uPark;\nvarying vec3 vWin;\nvarying float vFlood;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-vec2 toPark = vec2(${cx.toFixed(1)}, ${cz.toFixed(1)}) - instanceMatrix[3].xz;
+vec2 toPark = uPark - instanceMatrix[3].xz;
 vFlood = max(dot(normalize((mat3(instanceMatrix) * normal).xz + 1e-5), normalize(toPark)), 0.0) / (1.0 + dot(toPark, toPark) / 90000.0); // 경기장 조명이 넘어와 닿는 만큼: 경기장을 보는 면만, 멀수록 약하게
 vec3 lp = position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
 float sideX = step(0.5, abs(normal.x));
@@ -884,7 +885,7 @@ float mowStripe(float v) { float w = fwidth(v) * 1.5, f = abs(fract(v) - 0.5); r
 vec3 g0 = max(diffuseColor.rgb, vec3(0.0));
 float isGrass = smoothstep(0.2, 0.8, g0.g / max(g0.g + 4.4 * g0.r, 1e-4)), isLine = smoothstep(0.12, 0.5, g0.b);
 diffuseColor.rgb = mix(g0, mix(mix(${glsl3(REAL.dirt)}, ${glsl3(REAL.grass)}, isGrass) * clamp(mix(sqrt(g0.r / 0.056), g0.g / 0.246, isGrass) / mix(1.0, 0.65, 4.0 * isGrass * (1.0 - isGrass)), 0.6, 1.6), g0 * 0.45, isLine), uSeatV);
-vec2 mw = vMapUv * ${rect.side.toFixed(1)}, toCam = normalize(cameraPosition.xz - vMowW.xz);
+vec2 mw = vMapUv * uGrainRep * 2.4, toCam = normalize(cameraPosition.xz - vMowW.xz);
 float s1 = clamp(dot(toCam, vec2(0.7071, 0.7071)) * 2.0, -1.0, 1.0), s2 = clamp(dot(toCam, vec2(-0.7071, 0.7071)) * 2.0, -1.0, 1.0);
 diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1.0 + uMow * (s1 * mowStripe((mw.x + mw.y) / 7.64) + 0.7 * s2 * mowStripe((mw.x - mw.y) / 15.27)));`)
         .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= texture2D(uShade, vMapUv).r;');
@@ -1847,11 +1848,12 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
     big.material.onBeforeCompile = (sh, r) => {
       haloCompile(sh, r);
       sh.uniforms.uHaze = skyK;
+      sh.uniforms.uPx = { value: px };
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uHaze;\nvarying float vNear;')
+        .replace('#include <common>', '#include <common>\nuniform float uHaze, uPx;\nvarying float vNear;')
         .replace('#include <fog_vertex>', `#include <fog_vertex>
 vNear = smoothstep(0.5, 1.0, uHaze);
-gl_PointSize = max(gl_PointSize * (2.0 - vNear), ${(40 * px).toFixed(1)});`);
+gl_PointSize = max(gl_PointSize * (2.0 - vNear), 40.0 * uPx);`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying float vNear;')
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 0.7 + 0.3 * vNear;');
