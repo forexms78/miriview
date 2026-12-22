@@ -488,10 +488,10 @@ export function buildBallpark(data) {
     return { x: p.x, z: p.z, height: topSeatY + 22, yaw: yawOf(-p.x, -50 - p.z) };
   });
 
-  // 더그아웃: 파울라인 12~30m 옆, 내야 앞선에 붙여 1m 낮게 판다
+  // 더그아웃: 파울라인 12~30m(또는 data.dugout) 옆, 내야 앞선에 붙여 1m 낮게 판다
   const dugouts = ['3B', '1B'].map((base) => {
     const v = dir(base === '1B' ? 45 : -45);
-    const ta = nearestT(curves.infield, ...mul(v, 12)), tb = nearestT(curves.infield, ...mul(v, 30));
+    const [ta, tb] = (data.dugout ?? [12, 30]).map((r) => nearestT(curves.infield, ...mul(v, r)));
     return { base, home: base === data.homeDugout, t: [Math.min(ta, tb), Math.max(ta, tb)], d: [0, 3], y: [-1, 1] };
   });
 

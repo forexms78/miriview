@@ -10,9 +10,9 @@ export const NUM = '"Barlow Condensed", "Arial Narrow", ' + FONT;
 // 잠실의 붉은 우레탄 길: 색 지도 색과 좌석 시야의 반사율(사진에서 잔디 · 흙과 견줘 잰 값), 길이 끝나는 내야 곡선 t.
 const RED = '#7d2a19', RED_T = 0.41;
 export const TRACK_SEAT = [0.2, 0.06, 0.026];
-// 잠실 불펜: 더그아웃 끝에서 외야 쪽으로 앞벽에 붙은 흙 칸(파울선에서 잰 자리, m). a 홈에서 파울선을 따라 가까운 끝 · 먼 끝, off 울타리, wall 두 끝의 앞벽, rubber · plate 투수판과 홈플레이트 두 벌의 [along, off]
-// 실제는 along 24~47 · 폭 6.5m 로 스탠드를 파고든 한 단 낮은 칸이다(2022 전경 · 2015 불펜 사진). 좌석을 비우지 않으려고 앞벽 앞에, 그라운드 판을 뚫지 않으려고 같은 높이에 둔다
-export const PEN = { a: [33, 57], off: 8, wall: [13.03, 10.16], rubber: [[35.8, 11.3], [35.8, 9.7]], plate: [[54.24, 9.9], [54.24, 8.8]] };
+// 잠실 불펜: 더그아웃 끝에서 외야 쪽으로 앞벽에 붙은 흙 칸(파울선에서 잰 자리, m). a 홈에서 파울선을 따라 가까운 끝 · 먼 끝, off 울타리, gate 더그아웃 앞 모서리(여기서 울타리까지가 사진기자석 앞), wall 두 끝의 앞벽, rubber · plate 투수판과 홈플레이트 두 벌의 [along, off]
+// 자리와 길이는 실제와 같다(항공 사진 23~47m). 실제는 폭 6.5m 로 스탠드를 파고든 한 단 낮은 칸이다(2022 전경 · 2015 불펜 사진). 좌석을 비우지 않으려고 앞벽 앞에, 그라운드 판을 뚫지 않으려고 같은 높이에 둔다
+export const PEN = { a: [23, 47], off: 9.3, gate: [16.8, 13.1], wall: [14.24, 11.36], rubber: [[25.8, 12.5], [25.8, 10.9]], plate: [[44.24, 11.1], [44.24, 10.1]] };
 
 export function drawGround(model, size) {
   const g = model.geo, field = model.data.field;
@@ -91,19 +91,19 @@ export function drawGround(model, size) {
   polyline(oo);
   ctx.stroke();
   if (jamsil) {
-    // 벽 앞의 길은 더그아웃 끝에서 불펜 울타리 바깥으로 비켜 돈다(울타리와 길 사이는 잔디 1m, 코치 박스에는 닿지 않는다)
+    // 벽 앞의 길은 더그아웃 끝에서 불펜 울타리 바깥으로 비켜 돈다(울타리와 길 사이는 잔디 0.4m, 코치 박스에는 닿지 않는다)
     ctx.strokeStyle = RED;
     ctx.save();
     ctx.beginPath();
     ctx.rect(rect.x, rect.z, side, side);
-    foul(() => { ctx.moveTo(28.5, 8.8); ctx.lineTo(PEN.a[0], PEN.off - 1.4); ctx.lineTo(PEN.a[0] + 3, PEN.off - 1.5); ctx.lineTo(PEN.a[1] + 1, PEN.off - 1.5); ctx.lineTo(PEN.a[1] + 1, 20); ctx.lineTo(28.5, 20); ctx.closePath(); });
+    foul(() => { ctx.moveTo(18.5, 10.1); ctx.lineTo(PEN.a[0], PEN.off - 1.4); ctx.lineTo(PEN.a[0] + 3, PEN.off - 1.5); ctx.lineTo(PEN.a[1] + 1, PEN.off - 1.5); ctx.lineTo(PEN.a[1] + 1, 20); ctx.lineTo(18.5, 20); ctx.closePath(); });
     ctx.clip('evenodd');
     ctx.lineWidth = 9;
     span(io, 0, RED_T);
     span(io, 1 - RED_T, 1);
     ctx.restore();
     ctx.lineWidth = 2;
-    foul(() => { ctx.beginPath(); ctx.moveTo(22, 11.2); ctx.bezierCurveTo(29.2, 10.6, 29.2, 6, 38, 6); ctx.lineTo(54, 6); ctx.bezierCurveTo(59, 6, 60, 7, 65, 7); ctx.stroke(); });
+    foul(() => { ctx.beginPath(); ctx.moveTo(12, 12.5); ctx.bezierCurveTo(18, 11.9, 18, 7.9, 25, 7.9); ctx.lineTo(44, 7.9); ctx.bezierCurveTo(49, 7.9, 50, 8.2, 55, 8.2); ctx.stroke(); });
   } else {
     ctx.lineWidth = 4.4;
     polyline(io);

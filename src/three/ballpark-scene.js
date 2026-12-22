@@ -18,7 +18,7 @@
 //          가까운 좌석 어둠과 발광 끔(카메라에서 25~90m — 거리로 정해, 좌석에서 날아오르는 첫 프레임에 앞 좌석이 하얗게 타지 않는다. 가까이 보는 동안과 나가는 비행에만 걸고 전체 보기에 도착하면 푼다, uGate), 돔 천장 등 고리와 안쪽 벽의 빛(uLit), 담장 패드 무늬, 방 안벽 밝기, 도시 창 불빛 대시
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CAP, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, railFits, towerY } from './kit.js';
+import { CAP, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, kitDugout, railFits, towerY } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
 import { drawGround, drawBoard, drawScoreboard, CLOCK, drawRibbon, drawWord, paint, padTexture, adAtlas, towerAds, AD_COUNT, roomTexture, lampTexture, blockPlates, NUM, NAVY, TRACK_SEAT, PEN } from './ballpark-paint.js';
@@ -807,7 +807,7 @@ export async function buildScene(model, { quality, signage, step }) {
   const kitSteel = (roof) => kitMat([0.37, 0.38, 0.385], KIND.mast[1], { roughness: 0.5 }, roof);
   const kitMats = kit && {
     steel: kitSteel(), roof: kitMat([0.085, 0.1, 0.13], KIND.roofUnder[1], { roughness: 0.6 }), steel_dark: kitMat([0.016, 0.021, 0.034], KIND.rail[1], { roughness: 0.75 }),
-    concrete: kitMat([0.36, 0.36, 0.35], KIND.mast[1]), rubber: kitMat([0.035, 0.038, 0.045], KIND.rail[1], { roughness: 0.85 }), plate: kitMat([0.52, 0.5, 0.42], KIND.mast[1]), lamp: basic({ vertexColors: true }),
+    concrete: kitMat([0.36, 0.36, 0.35], KIND.mast[1]), rubber: kitMat([0.035, 0.038, 0.045], KIND.rail[1], { roughness: 0.85 }), plate: kitMat([0.52, 0.5, 0.42], KIND.mast[1]), wood: kitMat([0.36, 0.17, 0.06], KIND.box[1], { roughness: 0.7 }), lamp: basic({ vertexColors: true }),
   };
   // 지붕 밑 모형은 지붕보다 위에 있는 등(바로 위 탑)의 빛을 받지 않는다 — 그림자는 등 둘만 드리워서 나머지 탑이 지붕을 뚫고 도리 옆면을 하얗게 태운다. 맞은편 탑의 낮은 빛은 처마 밑으로 들어온다
   if (kitMats) {
@@ -1428,29 +1428,30 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
   }
   // 더그아웃: 모델 자리(앞선 아래)에서 지붕을 그라운드 쪽으로 1.9m 내민 열린 칸 — 지붕 판(윗면 · 앞 띠 · 밑면), 안쪽의 어두운 바닥과 뒷벽, 긴 벤치,
   // 앞쪽 기댐 난간(0.92m)과 2.5m 마다 지붕 기둥. 앞을 막지 않아 낮은 자리에서는 지붕 밑 안이 들여다보인다(실제는 바닥이 그라운드보다 1m 낮다 — 그라운드 판을 뚫지 않고 어두운 바닥으로 대신한다)
+  // 잠실은 지붕을 0.5m 올리고(사진: 밑면이 그라운드에서 2.1m — 앞줄 앞을 가리지 않는 만큼만) 지붕 · 안쪽을 짙은 남색으로 칠한다. 앞 테 · 형광등 · 난간 · 긴 의자는 모형. 뒷벽은 앞벽 완충재(0.275)보다 앞에 세운다
+  const dugUp = jamsil ? 0.5 : 0, dugBack = jamsil ? 0.2 : 0.3, DG = jamsil ? { ...M, conc: BK, steel: BK, face: BK } : M, [dugIn, dugRoof] = jamsil ? [color('#0c1220'), color('#141b2e')] : [];
   for (const dg of g.dugouts) {
     const ts = tSamples(g, 'infield', dg.t[0], dg.t[1], -1.9, 1);
-    sweep(M, g, 'infield', ts, [
+    sweep(DG, g, 'infield', ts, [
       { a: [-1.9, 0.01], b: [0.3, 0.01], kind: 'dugout' },
-      { a: [0.3, 0], b: [0.3, 0.95], kind: 'box' },
-      { a: [0.3, 0.95], b: [-1.9, 0.95], kind: 'roofUnder' },
-      { a: [-1.9, 0.95], b: [-1.9, 1.2], kind: 'cap' },
-      { a: [-1.9, 1.2], b: [0.3, 1.2], kind: 'wall' },
-      { a: [-0.15, 0], b: [-0.15, 0.42], kind: 'box' },
-      ...rect(0.05, 0.44, 0.42, 0.05, 'slab'),
-      ...rect(-1.8, 0.92, 0.06, 0.06, 'rail'),
+      { a: [dugBack, 0], b: [dugBack, 0.95 + dugUp], kind: 'box', col: dugIn },
+      { a: [0.3, 0.95 + dugUp], b: [-1.9, 0.95 + dugUp], kind: 'roofUnder', col: dugIn },
+      { a: [-1.9, 0.95 + dugUp], b: [-1.9, 1.2 + dugUp], kind: 'cap', col: dugRoof },
+      { a: [-1.9, 1.2 + dugUp], b: [0.3, 1.2 + dugUp], kind: 'wall', col: dugRoof },
+      ...(real ? [] : [{ a: [-0.15, 0], b: [-0.15, 0.42], kind: 'box' }, ...rect(0.05, 0.44, 0.42, 0.05, 'slab'), ...rect(-1.8, 0.92, 0.06, 0.06, 'rail')]),
     ]);
-    for (let k = 0; k < ts.length; k += 3) { const q = g.pointAt('infield', ts[k], -1.82); M.steel.beam([q.x, 0, q.z], [q.x, 0.95, q.z], 0.07, KIND.rail[1]); }
+    if (!real) for (let k = 0; k < ts.length; k += 3) { const q = g.pointAt('infield', ts[k], -1.82); M.steel.beam([q.x, 0, q.z], [q.x, 0.95 + dugUp, q.z], 0.07, KIND.rail[1]); }
     // 천장 형광등(지붕 밑 가운데 줄, 차가운 흰빛)과 그 빛이 뒷벽·벤치에 떨어진 자국(3m 마다 옅은 빛 웅덩이) — 밤 더그아웃은 안이 밝은 띠로 보인다
-    sweep(M, g, 'infield', ts, [{ a: [-0.6, 0.94], b: [-0.75, 0.94], kind: 'strip', col: new THREE.Color(1.05, 1.15, 1.25) }]);
+    if (!real) sweep(M, g, 'infield', ts, [{ a: [-0.6, 0.94 + dugUp], b: [-0.75, 0.94 + dugUp], kind: 'strip', col: new THREE.Color(1.05, 1.15, 1.25) }]);
     for (let k = 0; k + 3 < ts.length; k += 3) {
-      const A = (i, d, y) => F('infield', ts[k + i], d, y), q = g.pointAt('infield', ts[k], 0);
+      const A = (i, d, y) => F('infield', ts[k + i], d + dugBack - 0.3, y), q = g.pointAt('infield', ts[k], 0);
       M.dpool.flat(A(0, 0.27, 0), A(3, 0.27, 0), A(3, 0.27, 0.93), A(0, 0.27, 0.93), [-q.nx, 0, -q.nz], gray(0.22), [[0, -0.2], [1, -0.2], [1, 1.0], [0, 1.0]]);
     }
-    const cap = [{ a: [-1.9, 0], b: [-1.9, 1.2] }, { a: [-1.9, 1.2], b: [0.3, 1.2] }, { a: [0.3, 1.2], b: [0.3, 0] }];
-    endCap(M, g, 'infield', dg.t[0], -1, cap);
-    endCap(M, g, 'infield', dg.t[1], 1, cap);
+    const cap = [{ a: [-1.9, 0], b: [-1.9, 1.2 + dugUp] }, { a: [-1.9, 1.2 + dugUp], b: [0.3, 1.2 + dugUp] }, { a: [0.3, 1.2 + dugUp], b: [0.3, 0] }];
+    endCap(DG, g, 'infield', dg.t[0], -1, cap, dugRoof);
+    endCap(DG, g, 'infield', dg.t[1], 1, cap, dugRoof);
   }
+  if (real) group.add(kitDugout(kit, g, dugUp, kitMats));
   // 홈 뒤 그물: 가장 앞 내야 층의 앞벽 위, 양쪽 더그아웃 사이. 5cm 눈의 옅은 그물 면(높이 5.5m) + 12m 마다 가는 그물 기둥(홈 바로 뒤 가운데는 비운다 — 홈 뒤 좌석 시야 한가운데를 세로로 가르지 않게) + 맨 위 줄(기둥은 가는 은회색. 맨 위 줄은 뺐다)
   const SILVER = color('#aeb6c4'); // 그물 줄·기둥: 조명을 받는 은회색(검은 줄은 하늘에 걸린 전선으로 읽혔다)
   if (lowest && g.dugouts.length) {
@@ -1461,16 +1462,16 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
       const ts = tSamples(g, 'infield', t0, t1, fw, 2), netD = real ? fw + 0.05 : fw - 0.06; // 모형 기둥은 난간 벽 가운데에 서고 그물은 그 앞면에 붙는다
       sweep(M, g, 'infield', ts, [{ a: [netD, y0], b: [netD, y0 + NH], kind: 'net', v: [0, NH / PERIOD.net] }]); // 맨 위 줄은 두지 않는다 — 1열에서 밝은 하늘을 끝에서 끝까지 가르는 선만 남았다
       if (real) group.add(kitNet(kit, g, lowest, ts, kitMats));
-      else for (let k = 0; k < ts.length; k += 6) { if (Math.abs(ts[k] - 0.5) < 0.15) continue; const q = g.pointAt('infield', ts[k], fw - 0.1); M.steel.beam([q.x, y0 - 0.3, q.z], [q.x, y0 + NH + 0.1, q.z], 0.05, SILVER); }
+      else for (const k of jamsil ? [0, ts.length - 1] : ts.keys()) { if (!jamsil && (k % 6 || Math.abs(ts[k] - 0.5) < 0.15)) continue; const q = g.pointAt('infield', ts[k], fw - 0.1); M.steel.beam([q.x, y0 - 0.3, q.z], [q.x, y0 + NH + 0.1, q.z], 0.05, SILVER); }
     }
   }
   // 불펜(파울 지역, 폴 가까이 — 마운드 둘은 그라운드 그림에 있다): 파울선에서 1.4m 바깥에 1.6m 그물 울타리(4m 마다 기둥, 위 난간)
-  // 잠실은 PEN 자리에 그라운드 쪽과 더그아웃 쪽을 그물 울타리로, 외야 쪽 끝을 남색 완충 벽으로 막고 앞벽에 긴 의자를 붙인다. 토막 = [along, off, along, off]
+  // 잠실은 PEN 자리에 그라운드 쪽과 더그아웃 쪽을 그물 울타리로, 외야 쪽 끝을 남색 완충 벽으로 막고 앞벽에 긴 의자를 붙인다. 더그아웃과 불펜 사이(사진기자석) 앞도 울타리로 잇는다. 토막 = [along, off, along, off]
   for (const k of [-1, 1]) {
     const ux = k * Math.SQRT1_2, uz = -Math.SQRT1_2, nx = k * Math.SQRT1_2, nz = Math.SQRT1_2; // 파울선 방향 · 바깥(파울 쪽)
-    const P = (along, off, y) => [ux * along + nx * off, y, uz * along + nz * off], { a: [a0, a1], off, wall } = PEN;
-    for (const [a, o, b, e] of jamsil ? [[a0, off, a1, off], [a0, off, a0, wall[0]]] : [[56, 1.4, 76, 1.4]]) {
-      const L = b - a + e - o, U = (b - a) / L, V = (e - o) / L;
+    const P = (along, off, y) => [ux * along + nx * off, y, uz * along + nz * off], { a: [a0, a1], off, wall, gate } = PEN;
+    for (const [a, o, b, e] of jamsil ? [[a0, off, a1, off], [a0, off, a0, wall[0]], [...gate, a0, off]] : [[56, 1.4, 76, 1.4]]) {
+      const L = Math.hypot(b - a, e - o), U = (b - a) / L, V = (e - o) / L;
       M.net.flat(P(a, o, 0), P(b, e, 0), P(b, e, 1.6), P(a, o, 1.6), [V * ux - U * nx, 0, V * uz - U * nz], gray(0.5), [[0, 0], [L / PERIOD.net, 0], [L / PERIOD.net, 1.6 / PERIOD.net], [0, 1.6 / PERIOD.net]]);
       if (real) continue;
       M.steel.beam(P(a, o, 1.6), P(b, e, 1.6), 0.06, KIND.rail[1]);
@@ -1482,7 +1483,7 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     for (const [a, s] of [[a1 - T, -1], [a1 + T, 1]]) M.fence.flat(P(a, off, 0), P(a, wall[1], 0), P(a, wall[1], 1.62), P(a, off, 1.62), [s * ux, 0, s * uz], gray(1), uv);
     M.fence.flat(P(a1 - T, off, 1.62), P(a1 - T, wall[1], 1.62), P(a1 + T, wall[1], 1.62), P(a1 + T, off, 1.62), [0, 1, 0], gray(1), uv);
     M.fence.flat(P(a1 - T, off, 0), P(a1 + T, off, 0), P(a1 + T, off, 1.62), P(a1 - T, off, 1.62), [-nx, 0, -nz], gray(1), [[0.1, 0], [0.105, 0], [0.105, 1], [0.1, 1]]);
-    const tilt = (wall[1] - wall[0]) / (a1 - a0), mid = 45, at = wall[0] + tilt * (mid - a0) - 0.4, yaw = Math.atan2(-(uz + tilt * nz), ux + tilt * nx); // 앞벽은 외야 쪽으로 갈수록 파울선에 다가온다
+    const tilt = (wall[1] - wall[0]) / (a1 - a0), mid = 35, at = wall[0] + tilt * (mid - a0) - 0.4, yaw = Math.atan2(-(uz + tilt * nz), ux + tilt * nx); // 앞벽은 외야 쪽으로 갈수록 파울선에 다가온다
     for (const [da, y, hx, hy, hz] of [[0, 0.44, 2.5, 0.025, 0.18], [-2.2, 0.21, 0.04, 0.21, 0.15], [0, 0.21, 0.04, 0.21, 0.15], [2.2, 0.21, 0.04, 0.21, 0.15]]) { const c = P(mid + da, at + tilt * da, y); M.steel.box(c[0], c[1], c[2], hx, hy, hz, yaw, KIND.rail[1]); }
   }
 

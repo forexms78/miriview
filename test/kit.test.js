@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { buildVenueModel } from '../src/model/index.js';
 import { BALLPARKS } from '../src/data/ballparks.js';
-import { readKit, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, railFits } from '../src/three/kit.js';
+import { readKit, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, kitDugout, railFits } from '../src/three/kit.js';
 import { disposeTree } from '../src/three/util.js';
 
 const file = readFileSync(new URL('../src/three/kit.bin', import.meta.url));
@@ -185,11 +185,27 @@ test('앞 난간 · 그물 기둥 · 불펜 울타리', () => {
   assert.equal(pen.children.length, 3);
   const box = new THREE.Box3().setFromObject(pen), P = pos(pen.children[0]);
   assert.ok(Math.abs(box.min.y) < 0.01 && Math.abs(box.max.y - 1.62) < 0.01);
-  assert.equal(P.length, 14); // 한쪽에 그라운드 쪽 여섯 장 + 더그아웃 쪽 한 장. 토막 끝이 4m 마다 이어져 칸의 모서리에 닿는다
+  assert.equal(P.length, 18); // 한쪽에 그라운드 쪽 여섯 장 + 더그아웃 쪽 한 장 + 사진기자석 앞 두 장. 토막 끝이 4m 마다 이어져 칸의 모서리에 닿는다
   const ends = P.flatMap((_, k) => [-2, 2].map((x) => { pen.children[0].getMatrixAt(k, m4); const v = new THREE.Vector3(x, 0, 0).applyMatrix4(m4), a = Math.abs(v.x); return [(a - v.z) * Math.SQRT1_2, (a + v.z) * Math.SQRT1_2]; }));
-  const want = [[33, 8], [33, 12], ...[33, 37, 41, 45, 49, 53, 57].map((a) => [a, 8])];
+  const want = [[23, 9.3], [23, 13.3], [16.8, 13.1], [19.9, 11.2], ...[23, 27, 31, 35, 39, 43, 47].map((a) => [a, 9.3])];
   for (const e of ends) assert.ok(want.some((w) => Math.hypot(w[0] - e[0], w[1] - e[1]) < 1e-3), e.join());
   for (const w of want) assert.ok(ends.filter((e) => Math.hypot(w[0] - e[0], w[1] - e[1]) < 1e-3).length >= 2, `${w} 에 닿는 토막이 없다`);
+});
+
+test('잠실 더그아웃 모형: 지붕 앞 테 · 난간 · 긴 의자가 앞벽 앞 한 칸에 빈틈없이 놓인다', () => {
+  const kit = fresh(), g = jamsil.geo, dug = kitDugout(kit, g, 0.5, mats), along = (v) => (Math.abs(v.x) - v.z) * Math.SQRT1_2;
+  assert.deepEqual([...new Set(dug.children.map((o) => o.name.split('.')[0]))], ['dugout_edge', 'dugout_rail', 'dugout_bench']);
+  for (const o of dug.children) assert.equal(o.count, 8, o.name);
+  const box = new THREE.Box3().setFromObject(dug);
+  assert.ok(box.min.y > -0.01 && box.max.y < 1.8, `높이 ${box.min.y}~${box.max.y}`); // 앞벽 윗면 2.15 아래
+  const rail = dug.children.find((o) => o.name.startsWith('dugout_rail'));
+  const ends = pos(rail).flatMap((_, k) => [-1.25, 1.25].map((x) => { rail.getMatrixAt(k, m4); return new THREE.Vector3(x, 0, 1.8).applyMatrix4(m4); }));
+  for (const s of [-1, 1]) {
+    const e = ends.filter((v) => v.x * s > 0).map(along).sort((a, b) => a - b);
+    assert.ok(Math.abs(e[0] - 6) < 0.6 && Math.abs(e.at(-1) - 17) < 0.6, `${e[0]} ~ ${e.at(-1)}`);
+    for (let k = 1; k + 1 < e.length; k += 2) assert.ok(Math.abs(e[k] - e[k + 1]) < 1e-3, '토막 사이가 벌어진다');
+  }
+  for (const v of ends) assert.ok(Math.abs(Math.min(...Array.from({ length: 4001 }, (_, k) => { const p = g.pointAt('infield', k / 4000, -1.8); return Math.hypot(p.x - v.x, p.z - v.z); }))) < 0.05);
 });
 
 test('못 읽으면 null, 다음에 다시 받고, 받은 뒤에는 기억한다', async (t) => {

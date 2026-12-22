@@ -214,12 +214,27 @@ export function kitNet(kit, g, tier, ts, mats) {
   return new THREE.Group().add(...fixed({ steel_dark: kit.net_mast.steel_dark }, mats, [mast(ts[0], ts[1]), mast(ts[end], ts[end - 1])]));
 }
 
-// 불펜 울타리(mats = { steel_dark, rubber, concrete }): 4m 짜리를 그라운드 쪽에 여섯 장, 더그아웃 쪽 끝을 가로질러 한 장(벽까지 남는 1m 는 문). 그물 면은 장면의 것을 그대로 쓴다
+// 불펜 울타리(mats = { steel_dark, rubber, concrete }): 4m 짜리를 그라운드 쪽에 여섯 장, 더그아웃 쪽 끝을 가로질러 한 장(벽까지 남는 1m 는 문), 사진기자석 앞을 비스듬히 두 장(PEN.gate — 더그아웃 앞 모서리까지). 그물 면은 장면의 것을 그대로 쓴다
 export function kitBullpen(kit, mats) {
   const h = Math.SQRT1_2;
   return new THREE.Group().add(...fixed(kit.bullpen_fence, mats, [-1, 1].flatMap((k) => {
     const put = (a, o, yaw) => at(k * h * (a + o), 0, h * (o - a), yaw), [a0, a1] = PEN.a, list = [put(a0, PEN.off + 2, Math.atan2(-1, k))];
     for (let a = a0 + 2; a < a1; a += 4) list.push(put(a, PEN.off, Math.atan2(-k, -1)));
+    const [ga, go] = PEN.gate, da = a0 - ga, dn = PEN.off - go, L = Math.hypot(da, dn), yaw = Math.atan2(k * (dn - da), -(da + dn));
+    for (const f of [0.25, 0.75]) list.push(put(ga + da * f, go + dn * f, yaw).multiply(new THREE.Matrix4().makeScale(L / 8, 1, 1)));
     return list;
   })));
+}
+
+// 잠실 더그아웃(mats = { steel_dark, steel, lamp, rubber, wood }): 앞벽을 따라 2.5m 토막으로 지붕 앞 테 · 형광등, 앞 난간, 긴 의자. up = 지붕을 올린 높이
+export function kitDugout(kit, g, up, mats) {
+  const low = [], high = [];
+  for (const { t } of g.dugouts) {
+    const [a, b] = t.map((u) => g.pointAt('infield', u, 0)), L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.round(L / 2.5);
+    for (let i = 0; i < n; i++) for (const [list, y] of [[low, 0], [high, up]]) {
+      const f = (i + 0.5) / n;
+      list.push(at(a.x + (b.x - a.x) * f, y, a.z + (b.z - a.z) * f, Math.atan2(-a.nx, -a.nz)).multiply(new THREE.Matrix4().makeScale(L / n / 2.5, 1, 1)));
+    }
+  }
+  return new THREE.Group().add(...fixed(kit.dugout_edge, mats, high), ...fixed(kit.dugout_rail, mats, low), ...fixed(kit.dugout_bench, mats, low.map((m) => m.clone().multiply(at(0, 0, 0.12, 0))))); // 등받이가 뒷벽에 묻히지 않게
 }

@@ -112,6 +112,7 @@ export const BALLPARKS = [
       { tier: 'U', color: '#1c2752' }, // 네이비 — 밤에 검게 죽지 않는 것은 장면의 명도 하한(SEAT_L_MIN)이 맡는다
       { tier: 'OF', color: '#19623e' }, // 그린: 잔디와 갈리게 청록 쪽으로 10° 돌리고 명도 ×0.8
     ],
+    dugout: [4, 15], // 앞벽을 따라 6~17m(지붕이 있는 칸). 항공 사진과 2017 파노라마에서 잰 값, 오차 1m 안팎. 그 너머 17~23m 는 사진기자석, 23~47m 는 불펜(ballpark-paint.js 의 PEN)
     scoreboard: { at: 0.5, width: 28, height: 10, y: 12.2 }, // 화면만(틀 32 × 13m 는 장면이 그린다). 2018-10-06 · 2017-04-28 Commons 사진에서 담장 2.6m 를 자로 잰 값, 오차 1.5m 안팎
     lights: { count: 6, at: [['infield', 0.12], ['infield', 0.33], ['infield', 0.67], ['infield', 0.88], ['outfield', 0.28], ['outfield', 0.72]] }, // 지붕 위 넷(폴 쪽 끝 · 1·3루 옆), 외야는 전광판 양옆 둘
     games: [

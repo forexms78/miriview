@@ -69,8 +69,8 @@ for (const id of ['jamsil', 'gocheok']) {
         }
       }
     });
-    // 모형 재질: 재질 색에 곱한 값이 지금 철골 색(탑 · 난간 · 지붕 밑면) 가운데 하나여야 한다
-    const iron = ['#4a5670', '#4a546c', '#2a3448'].map((c) => new THREE.Color(c).toArray());
+    // 모형 재질: 재질 색에 곱한 값이 지금 철골 색(탑 · 난간 · 지붕 밑면)이나 더그아웃 의자 색 가운데 하나여야 한다
+    const iron = ['#4a5670', '#4a546c', '#2a3448', '#151b27'].map((c) => new THREE.Color(c).toArray());
     for (const [o, src] of frags) {
       const [s] = src.match(/mix\(vec3\([^)]*\), vec3\(1\.0\), uSeatV\)/) ?? [];
       if (!s) continue;
@@ -411,7 +411,7 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
     '앞 난간': ['steel', top + 0.04, ring(fw + 0.15)],
     '통로 손잡이': ['steel', b.y[0] + L.rise + 0.95, (x, z) => Math.hypot(x - q.x, z - q.z) < 0.1],
     '그물 기둥': ['steel', top + 5.6, ring(fw - 0.1)],
-    '불펜 난간': ['steel', 1.6, (x, z) => Math.hypot(Math.abs(x) - 41 * Math.SQRT1_2, z + 25 * Math.SQRT1_2) < 0.1],
+    '불펜 난간': ['steel', 1.6, (x, z) => Math.hypot(Math.abs(x) - 40.3 * Math.SQRT1_2, z + 21.7 * Math.SQRT1_2) < 0.1],
     '조명탑 다리': ['steel', 0, (x, z) => Math.hypot(x - l.x, z - l.z) < 2],
   };
   const has = (sc, [name, y, near]) => { const p = sc.all(new RegExp(`^${name}$`))[0].geometry.attributes.position; for (let i = 0; i < p.count; i++) if (Math.abs(p.getY(i) - y) < 0.1 && near(p.getX(i), p.getZ(i))) return true; return false; };
