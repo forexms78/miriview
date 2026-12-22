@@ -185,11 +185,11 @@ test('앞 난간 · 그물 기둥 · 불펜 울타리', () => {
   assert.equal(pen.children.length, 3);
   const box = new THREE.Box3().setFromObject(pen), P = pos(pen.children[0]);
   assert.ok(Math.abs(box.min.y) < 0.01 && Math.abs(box.max.y - 1.62) < 0.01);
-  assert.ok(Math.abs(closest(P) - 4) < 1e-4);
-  for (const v of P) assert.ok(Math.abs((Math.abs(v.x) + v.z) * Math.SQRT1_2 - 1.4) < 1e-4, '파울선에서 1.4m');
-  pen.children[0].getMatrixAt(9, m4); // 울타리는 파울선과 나란하다
-  const e = new THREE.Vector3(1, 0, 0).transformDirection(m4);
-  assert.ok(Math.abs(Math.abs(e.x) - Math.SQRT1_2) < 1e-6 && Math.abs(e.x + e.z) < 1e-6, e.toArray().join());
+  assert.equal(P.length, 14); // 한쪽에 그라운드 쪽 여섯 장 + 더그아웃 쪽 한 장. 토막 끝이 4m 마다 이어져 칸의 모서리에 닿는다
+  const ends = P.flatMap((_, k) => [-2, 2].map((x) => { pen.children[0].getMatrixAt(k, m4); const v = new THREE.Vector3(x, 0, 0).applyMatrix4(m4), a = Math.abs(v.x); return [(a - v.z) * Math.SQRT1_2, (a + v.z) * Math.SQRT1_2]; }));
+  const want = [[33, 8], [33, 12], ...[33, 37, 41, 45, 49, 53, 57].map((a) => [a, 8])];
+  for (const e of ends) assert.ok(want.some((w) => Math.hypot(w[0] - e[0], w[1] - e[1]) < 1e-3), e.join());
+  for (const w of want) assert.ok(ends.filter((e) => Math.hypot(w[0] - e[0], w[1] - e[1]) < 1e-3).length >= 2, `${w} 에 닿는 토막이 없다`);
 });
 
 test('못 읽으면 null, 다음에 다시 받고, 받은 뒤에는 기억한다', async (t) => {

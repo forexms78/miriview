@@ -1,6 +1,7 @@
 // 구장 모형 묶음(kit.bin)을 읽어 좌석 시야에 놓는다. 부품의 원점 · 치수 · 색은 모형을 만들 때 정했다: 단위 m, Y 위, 의자는 +Z 를 본다.
 // 재질은 모두 부르는 쪽이 준다(vertexColors 를 켠 것 — 볼트 · 닳은 자리가 꼭짓점 색에 있다). 치우기는 util 의 disposeTree 가 맡는다
 import * as THREE from 'three';
+import { PEN } from './ballpark-paint.js';
 
 // 형식: 'MKIT' · 머리글 길이 · 머리글(JSON) · 부품마다 위치 int16×4(넷째는 색 번호) · 법선 int8×4(넷째는 uv 를 펴는 축) · 삼각형 uint16
 export function readKit(buf) {
@@ -213,8 +214,12 @@ export function kitNet(kit, g, tier, ts, mats) {
   return new THREE.Group().add(...fixed({ steel_dark: kit.net_mast.steel_dark }, mats, [mast(ts[0], ts[1]), mast(ts[end], ts[end - 1])]));
 }
 
-// 불펜 울타리(mats = { steel_dark, rubber, concrete }): 파울선에서 1.4m 바깥, 홈에서 56~76m 에 4m 짜리 다섯 장씩. 그물 면은 장면의 것을 그대로 쓴다
+// 불펜 울타리(mats = { steel_dark, rubber, concrete }): 4m 짜리를 그라운드 쪽에 여섯 장, 더그아웃 쪽 끝을 가로질러 한 장(벽까지 남는 1m 는 문). 그물 면은 장면의 것을 그대로 쓴다
 export function kitBullpen(kit, mats) {
   const h = Math.SQRT1_2;
-  return new THREE.Group().add(...fixed(kit.bullpen_fence, mats, [-1, 1].flatMap((k) => [58, 62, 66, 70, 74].map((a) => at(k * h * (a + 1.4), 0, h * (1.4 - a), Math.atan2(-k, -1))))));
+  return new THREE.Group().add(...fixed(kit.bullpen_fence, mats, [-1, 1].flatMap((k) => {
+    const put = (a, o, yaw) => at(k * h * (a + o), 0, h * (o - a), yaw), [a0, a1] = PEN.a, list = [put(a0, PEN.off + 2, Math.atan2(-1, k))];
+    for (let a = a0 + 2; a < a1; a += 4) list.push(put(a, PEN.off, Math.atan2(-k, -1)));
+    return list;
+  })));
 }

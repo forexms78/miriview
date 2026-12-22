@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
+import { PEN } from '../src/three/ballpark-paint.js';
 import { buildVenueModel } from '../src/model/index.js';
 import { BALLPARKS } from '../src/data/ballparks.js';
 import { surfaces } from '../src/three/surface.js';
@@ -410,7 +411,7 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
     '앞 난간': ['steel', top + 0.04, ring(fw + 0.15)],
     '통로 손잡이': ['steel', b.y[0] + L.rise + 0.95, (x, z) => Math.hypot(x - q.x, z - q.z) < 0.1],
     '그물 기둥': ['steel', top + 5.6, ring(fw - 0.1)],
-    '불펜 난간': ['steel', 1.6, (x, z) => Math.hypot(Math.abs(x) - 57.4 * Math.SQRT1_2, z + 54.6 * Math.SQRT1_2) < 0.1],
+    '불펜 난간': ['steel', 1.6, (x, z) => Math.hypot(Math.abs(x) - 41 * Math.SQRT1_2, z + 25 * Math.SQRT1_2) < 0.1],
     '조명탑 다리': ['steel', 0, (x, z) => Math.hypot(x - l.x, z - l.z) < 2],
   };
   const has = (sc, [name, y, near]) => { const p = sc.all(new RegExp(`^${name}$`))[0].geometry.attributes.position; for (let i = 0; i < p.count; i++) if (Math.abs(p.getY(i) - y) < 0.1 && near(p.getX(i), p.getZ(i))) return true; return false; };
@@ -532,4 +533,31 @@ test('잠실 내야 구역마다 번호판이 하나씩 벽과 난간 높이 안
     assert.ok((N.x * q.nx + N.z * q.nz) * (sh.band ? -1 : 1) > 0.9, `${s.id} 보는 쪽 ${(N.x * q.nx + N.z * q.nz).toFixed(2)}`);
     for (let i = 1; i < 6; i++) { const du = uv.getX(k * 12 + i) - uv.getX(k * 12), dr = V(p, k * 12 + i).sub(P[0]).dot(right); assert.ok(du * dr >= 0 && (Math.abs(dr) < 0.1) === (Math.abs(du) < 0.01), `${s.id} 글자가 뒤집혔다`); }
   });
+});
+
+test('잠실 불펜은 더그아웃과 앞벽 사이에 꼭 맞고, 1층 어느 자리에서도 울타리가 내야와 파울선에 선 선수를 가리지 않는다', async () => {
+  const { m } = await jamsil(), g = m.geo, h = Math.SQRT1_2;
+  const uv = (x, z) => [(Math.abs(x) - z) * h, (Math.abs(x) + z) * h];
+  const wall = Array.from({ length: 4001 }, (_, k) => { const p = g.pointAt('infield', k / 4000, 0); return [p.x, p.z]; });
+  for (const k of [-1, 1]) {
+    const side = wall.filter(([x]) => x * k > 0).map(([x, z]) => uv(x, z));
+    PEN.a.forEach((a, i) => { const near = side.reduce((p, q) => (Math.abs(q[0] - a) < Math.abs(p[0] - a) ? q : p)); assert.ok(Math.abs(near[1] - PEN.wall[i]) < 0.05, `along ${a} 앞벽 ${near[1]}`); });
+    for (const d of g.dugouts) for (const t of d.t) { const p = g.pointAt('infield', t, -1.9); if (p.x * k > 0) assert.ok(uv(p.x, p.z)[0] < PEN.a[0] - 0.8, `더그아웃 끝 ${uv(p.x, p.z)[0]}`); }
+  }
+  // 투수판에서 홈플레이트까지 18.44m, 모두 울타리와 벽 사이
+  PEN.rubber.forEach((r, i) => assert.ok(Math.abs(Math.hypot(PEN.plate[i][0] - r[0], PEN.plate[i][1] - r[1]) - 18.44) < 0.1));
+  for (const [a, o] of [...PEN.rubber, ...PEN.plate]) { const w = PEN.wall[0] + ((a - PEN.a[0]) / (PEN.a[1] - PEN.a[0])) * (PEN.wall[1] - PEN.wall[0]); assert.ok(a > PEN.a[0] + 2 && a < PEN.a[1] - 2 && o > PEN.off + 0.5 && o < w - 0.5, `${a}, ${o}`); }
+  // 눈(1.2m)에서 선수의 가슴(1m)을 보는 시선은 울타리(1.62m) 위로 지난다. 먼 파울선의 바닥은 홈 뒤 앞줄에서 덮개에 조금 걸린다
+  const T = [[0, 0], [19.4, -19.4], [0, -38.8], [-19.4, -19.4], [0, -18.44], ...[10, 30, 50, 70, 90].flatMap((r) => [[r * h, -r * h], [-r * h, -r * h]])];
+  let low = Infinity;
+  for (const s of m.sections) { if (g.sections[s.id].tier !== 'L') continue; for (let r = 0; r < s.rows.length; r++) for (let q = 0; q < s.rows[r]; q += 3) {
+    const e = m.seatPosition(s.id, r, q), [ea, eo] = uv(e[0], e[2]), k = Math.sign(e[0]);
+    for (const [x, z] of T) {
+      const ta = (k * x - z) * h, to = (k * x + z) * h;
+      if (to >= PEN.off || eo <= PEN.off) continue;
+      const f = (eo - PEN.off) / (eo - to), a = ea + (ta - ea) * f;
+      if (a > PEN.a[0] && a < PEN.a[1]) low = Math.min(low, e[1] + 1.2 + (1 - e[1] - 1.2) * f);
+    }
+  } }
+  assert.ok(low > 1.62, `울타리 자리에서 시선 높이 ${low}`);
 });

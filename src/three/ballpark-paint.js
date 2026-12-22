@@ -10,6 +10,9 @@ export const NUM = '"Barlow Condensed", "Arial Narrow", ' + FONT;
 // 잠실의 붉은 우레탄 길: 색 지도 색과 좌석 시야의 반사율(사진에서 잔디 · 흙과 견줘 잰 값), 길이 끝나는 내야 곡선 t.
 const RED = '#7d2a19', RED_T = 0.41;
 export const TRACK_SEAT = [0.2, 0.06, 0.026];
+// 잠실 불펜: 더그아웃 끝에서 외야 쪽으로 앞벽에 붙은 흙 칸(파울선에서 잰 자리, m). a 홈에서 파울선을 따라 가까운 끝 · 먼 끝, off 울타리, wall 두 끝의 앞벽, rubber · plate 투수판과 홈플레이트 두 벌의 [along, off]
+// 실제는 along 24~47 · 폭 6.5m 로 스탠드를 파고든 한 단 낮은 칸이다(2022 전경 · 2015 불펜 사진). 좌석을 비우지 않으려고 앞벽 앞에, 그라운드 판을 뚫지 않으려고 같은 높이에 둔다
+export const PEN = { a: [33, 57], off: 8, wall: [13.03, 10.16], rubber: [[35.8, 11.3], [35.8, 9.7]], plate: [[54.24, 9.9], [54.24, 8.8]] };
 
 export function drawGround(model, size) {
   const g = model.geo, field = model.data.field;
@@ -37,6 +40,7 @@ export function drawGround(model, size) {
     for (let i = 1; i < c.x.length; i++) ctx.lineTo(c.x[i], c.z[i]);
   };
   const dir = (deg, r) => [Math.sin(deg * D2R) * r, -Math.cos(deg * D2R) * r];
+  const foul = (draw) => { for (const k of [-1, 1]) { ctx.save(); ctx.transform(k * Math.SQRT1_2, -Math.SQRT1_2, k * Math.SQRT1_2, Math.SQRT1_2, 0, 0); draw(); ctx.restore(); } }; // 3루 · 1루 쪽에 한 번씩: x = 파울선을 따라 홈에서, y = 파울선 바깥으로
 
   // 초록(인조 잔디는 조금 더 푸르다), 탁한 붉은 갈색 흙, 또렷한 흰 선 — 조명이 밝기를 만든다
   const GRASS = field.turf === 'artificial' ? '#0a885c' : '#0a8856', DIRT = '#43291f', TRACK = '#38241b', LINE = '#f3f6f1';
@@ -87,10 +91,19 @@ export function drawGround(model, size) {
   polyline(oo);
   ctx.stroke();
   if (jamsil) {
+    // 벽 앞의 길은 더그아웃 끝에서 불펜 울타리 바깥으로 비켜 돈다(울타리와 길 사이는 잔디 1m, 코치 박스에는 닿지 않는다)
     ctx.strokeStyle = RED;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(rect.x, rect.z, side, side);
+    foul(() => { ctx.moveTo(28.5, 8.8); ctx.lineTo(PEN.a[0], PEN.off - 1.4); ctx.lineTo(PEN.a[0] + 3, PEN.off - 1.5); ctx.lineTo(PEN.a[1] + 1, PEN.off - 1.5); ctx.lineTo(PEN.a[1] + 1, 20); ctx.lineTo(28.5, 20); ctx.closePath(); });
+    ctx.clip('evenodd');
     ctx.lineWidth = 9;
     span(io, 0, RED_T);
     span(io, 1 - RED_T, 1);
+    ctx.restore();
+    ctx.lineWidth = 2;
+    foul(() => { ctx.beginPath(); ctx.moveTo(22, 11.2); ctx.bezierCurveTo(29.2, 10.6, 29.2, 6, 38, 6); ctx.lineTo(54, 6); ctx.bezierCurveTo(59, 6, 60, 7, 65, 7); ctx.stroke(); });
   } else {
     ctx.lineWidth = 4.4;
     polyline(io);
@@ -219,8 +232,24 @@ export function drawGround(model, size) {
   for (const p of [dir(45, 27.432), [0, -38.795], dir(-45, 27.432)]) wear(p[0], p[1], 1.5, 1.5, 0.28);
   for (const deg of [45, -45]) wear(...dir(deg, 24), 0.5, 2.2, 0.18, deg * D2R); // 1·3루 앞 주로
 
+  // 잠실 불펜: 울타리와 앞벽 사이가 모두 흙(벽 밖은 그라운드 윤곽이 자른다), 투수판 둘레는 다져 올린 밝은 흙
+  if (jamsil) foul(() => {
+    const [a, b] = PEN.a;
+    ctx.beginPath();
+    ctx.rect(a, PEN.off, b - a, 9);
+    ctx.clip();
+    dirt((a + b) / 2, 11, 14);
+    for (const [x, y] of PEN.rubber) {
+      ctx.fillStyle = 'rgba(140,104,80,0.14)';
+      ctx.beginPath();
+      ctx.arc(x, y, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      wear(x + 1.5, y, 0.85, 0.5, 0.4);
+    }
+    for (const [x, y] of PEN.plate) wear(x + 0.8, y, 0.7, 0.5, 0.3);
+  });
   // 불펜(파울 지역, 폴 가까이): 작은 마운드
-  for (const deg of [-45, 45]) {
+  else for (const deg of [-45, 45]) {
     const k = deg > 0 ? 1 : -1;
     for (const along of [62, 70]) {
       const [x, z] = dir(deg, along);

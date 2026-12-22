@@ -21,7 +21,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAP, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, railFits, towerY } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
-import { drawGround, drawBoard, drawRibbon, drawWord, paint, padTexture, adAtlas, towerAds, AD_COUNT, roomTexture, lampTexture, blockPlates, NUM, NAVY, TRACK_SEAT } from './ballpark-paint.js';
+import { drawGround, drawBoard, drawRibbon, drawWord, paint, padTexture, adAtlas, towerAds, AD_COUNT, roomTexture, lampTexture, blockPlates, NUM, NAVY, TRACK_SEAT, PEN } from './ballpark-paint.js';
 
 const D2R = Math.PI / 180;
 const color = (hex) => new THREE.Color(hex);
@@ -962,10 +962,16 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
     ground.position.set(rect.x + rect.side / 2, 0, rect.z + rect.side / 2);
     // 마운드: 지름 5.48m · 높이 25cm. 투수판 둘레(0.9m 안)는 평평하고 가장자리로 완만히 내려가 바닥 밑 2cm 로 묻힌다(가장자리가 바닥과 겹쳐 깜빡이지 않게).
     // 같은 재질에 그라운드와 같은 uv 를 매겨 흙 그림이 그대로 얹힌다
-    const mound = new THREE.RingGeometry(0, 2.8, 48, 8).rotateX(-Math.PI / 2).translate(0, 0, -18.44), mp = mound.attributes.position, muv = mound.attributes.uv;
+    const rise = (cx, cz, R, flat, n) => {
+      const m = new THREE.RingGeometry(0, R, 6 * n, n).rotateX(-Math.PI / 2).translate(cx, 0, cz), p = m.attributes.position, sm = THREE.MathUtils.smoothstep;
+      for (let i = 0; i < p.count; i++) { const r = Math.hypot(p.getX(i) - cx, p.getZ(i) - cz); p.setY(i, 0.254 * (1 - sm(r, flat, R - 0.06)) - 0.02 * sm(r, R - 0.3, R)); }
+      return m;
+    };
+    // 잠실 불펜의 투수판 · 홈플레이트 자리 [x, z, 좌우]
+    const penAt = (list) => (jamsil ? [-1, 1].flatMap((k) => list.map(([a, o]) => [k * (a + o) * Math.SQRT1_2, (o - a) * Math.SQRT1_2, k])) : []);
+    const mound = mergeGeometries([rise(0, -18.44, 2.8, 0.9, 8), ...penAt(PEN.rubber).map(([x, z]) => rise(x, z, 1.5, 0.6, 4))]), mp = mound.attributes.position, muv = mound.attributes.uv;
     for (let i = 0; i < mp.count; i++) {
-      const x = mp.getX(i), z = mp.getZ(i), r = Math.hypot(x, z + 18.44), sm = THREE.MathUtils.smoothstep;
-      mp.setY(i, 0.254 * (1 - sm(r, 0.9, 2.74)) - 0.02 * sm(r, 2.5, 2.8));
+      const x = mp.getX(i), z = mp.getZ(i);
       muv.setXY(i, (x - rect.x) / rect.side, 1 - (z - rect.z) / rect.side);
     }
     mound.computeVertexNormals();
@@ -980,6 +986,8 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
     M.conc.flat([-0.215, Y, -0.215], [0.215, Y, -0.215], [0.215, Y, 0], [-0.215, Y, 0], up, chalk);
     M.conc.flat([-0.215, Y, 0], [0.215, Y, 0], [0, Y, 0.215], [0, Y, 0.215], up, chalk);
     M.conc.box(0, 0.27, -18.44, 0.305, 0.025, 0.076, 0, chalk);
+    for (const [x, z, k] of penAt(PEN.rubber)) M.conc.box(x, 0.27, z, 0.305, 0.025, 0.076, Math.atan2(-1, k), chalk);
+    for (const [x, z, k] of penAt(PEN.plate)) M.conc.box(x, 0.01, z, 0.215, 0.01, 0.215, Math.atan2(-1, k), chalk);
     const line = (x0, z0, x1, z1, w = 0.076) => {
       const l = Math.hypot(x1 - x0, z1 - z0), ox = ((z1 - z0) / l) * w * 0.5, oz = (-(x1 - x0) / l) * w * 0.5;
       M.conc.flat([x0 - ox, Y, z0 - oz], [x1 - ox, Y, z1 - oz], [x1 + ox, Y, z1 + oz], [x0 + ox, Y, z0 + oz], up, chalk);
@@ -1451,13 +1459,25 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     }
   }
   // 불펜(파울 지역, 폴 가까이 — 마운드 둘은 그라운드 그림에 있다): 파울선에서 1.4m 바깥에 1.6m 그물 울타리(4m 마다 기둥, 위 난간)
+  // 잠실은 PEN 자리에 그라운드 쪽과 더그아웃 쪽을 그물 울타리로, 외야 쪽 끝을 남색 완충 벽으로 막고 앞벽에 긴 의자를 붙인다. 토막 = [along, off, along, off]
   for (const k of [-1, 1]) {
     const ux = k * Math.SQRT1_2, uz = -Math.SQRT1_2, nx = k * Math.SQRT1_2, nz = Math.SQRT1_2; // 파울선 방향 · 바깥(파울 쪽)
-    const P = (along, y) => [ux * along + nx * 1.4, y, uz * along + nz * 1.4];
-    M.net.flat(P(56, 0), P(76, 0), P(76, 1.6), P(56, 1.6), [-nx, 0, -nz], gray(0.5), [[0, 0], [20 / PERIOD.net, 0], [20 / PERIOD.net, 1.6 / PERIOD.net], [0, 1.6 / PERIOD.net]]);
-    if (real) continue;
-    M.steel.beam(P(56, 1.6), P(76, 1.6), 0.06, KIND.rail[1]);
-    for (let a = 56; a <= 76; a += 4) M.steel.beam(P(a, 0), P(a, 1.62), 0.07, KIND.rail[1]);
+    const P = (along, off, y) => [ux * along + nx * off, y, uz * along + nz * off], { a: [a0, a1], off, wall } = PEN;
+    for (const [a, o, b, e] of jamsil ? [[a0, off, a1, off], [a0, off, a0, wall[0]]] : [[56, 1.4, 76, 1.4]]) {
+      const L = b - a + e - o, U = (b - a) / L, V = (e - o) / L;
+      M.net.flat(P(a, o, 0), P(b, e, 0), P(b, e, 1.6), P(a, o, 1.6), [V * ux - U * nx, 0, V * uz - U * nz], gray(0.5), [[0, 0], [L / PERIOD.net, 0], [L / PERIOD.net, 1.6 / PERIOD.net], [0, 1.6 / PERIOD.net]]);
+      if (real) continue;
+      M.steel.beam(P(a, o, 1.6), P(b, e, 1.6), 0.06, KIND.rail[1]);
+      for (let s = 0; s <= L; s += 4) M.steel.beam(P(a + U * s, o + V * s, 0), P(a + U * s, o + V * s, 1.62), 0.07, KIND.rail[1]);
+    }
+    if (!jamsil) continue;
+    if (real) for (const y of [0.1, 1.6]) M.steel.beam(P(a0, off + 4, y), P(a0, wall[0], y), 0.05, KIND.rail[1]); // 울타리와 벽 사이의 문
+    const w = wall[1] - off, T = 0.12, uv = [[0, 0], [w / PERIOD.pad, 0], [w / PERIOD.pad, 1], [0, 1]];
+    for (const [a, s] of [[a1 - T, -1], [a1 + T, 1]]) M.fence.flat(P(a, off, 0), P(a, wall[1], 0), P(a, wall[1], 1.62), P(a, off, 1.62), [s * ux, 0, s * uz], gray(1), uv);
+    M.fence.flat(P(a1 - T, off, 1.62), P(a1 - T, wall[1], 1.62), P(a1 + T, wall[1], 1.62), P(a1 + T, off, 1.62), [0, 1, 0], gray(1), uv);
+    M.fence.flat(P(a1 - T, off, 0), P(a1 + T, off, 0), P(a1 + T, off, 1.62), P(a1 - T, off, 1.62), [-nx, 0, -nz], gray(1), [[0.1, 0], [0.105, 0], [0.105, 1], [0.1, 1]]);
+    const tilt = (wall[1] - wall[0]) / (a1 - a0), mid = 45, at = wall[0] + tilt * (mid - a0) - 0.4, yaw = Math.atan2(-(uz + tilt * nz), ux + tilt * nx); // 앞벽은 외야 쪽으로 갈수록 파울선에 다가온다
+    for (const [da, y, hx, hy, hz] of [[0, 0.44, 2.5, 0.025, 0.18], [-2.2, 0.21, 0.04, 0.21, 0.15], [0, 0.21, 0.04, 0.21, 0.15], [2.2, 0.21, 0.04, 0.21, 0.15]]) { const c = P(mid + da, at + tilt * da, y); M.steel.box(c[0], c[1], c[2], hx, hy, hz, yaw, KIND.rail[1]); }
   }
 
   // ---- 땅·광장: 땅은 거의 검은 남색 한 장(지평선까지 — 그림 밖은 가장자리 색이 이어진다). 광장은 경기장 윤곽을 PLAZA 만큼 불린 회색 포장면(잔 얼룩·줄눈)이고
