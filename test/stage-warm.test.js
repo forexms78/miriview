@@ -44,7 +44,7 @@ const element = () => {
   return c;
 };
 const win = listeners();
-Object.assign(globalThis, { DOMMatrix: any, window: { devicePixelRatio: 1 }, addEventListener: win.addEventListener, removeEventListener: win.removeEventListener, ResizeObserver: class { observe() {} disconnect() {} }, matchMedia: () => listeners(),
+Object.assign(globalThis, { DOMMatrix: any, window: { devicePixelRatio: 1 }, addEventListener: win.addEventListener, removeEventListener: win.removeEventListener, ResizeObserver: class { constructor(f) { this.f = f; } observe(el) { el.resized = this.f; } disconnect() {} }, matchMedia: () => listeners(),
   document: { ...listeners(), hidden: false, createElement: element, createElementNS: element }, requestAnimationFrame: (f) => setTimeout(() => f(performance.now()), 4).unref(), cancelAnimationFrame: (id) => clearTimeout(id) });
 const kitFile = readFileSync(new URL('../src/three/kit.bin', import.meta.url));
 globalThis.fetch = async () => new Response(kitFile);
@@ -54,7 +54,7 @@ const model = (id) => buildVenueModel(BALLPARKS.find((p) => p.id === id));
 const jamsil = model('jamsil'), gocheok = model('gocheok');
 function open(opt = {}) {
   const [W, H] = opt.size ?? [1440, 900], [gl, st] = gl2(opt), canvas = Object.assign(element(), { getContext: () => gl, clientWidth: W, clientHeight: H, getBoundingClientRect: () => ({ left: 0, top: 0, width: W, height: H }) });
-  const stage = createStage(canvas, { quality: opt.quality ?? 'high' });
+  const stage = createStage(canvas, { quality: opt.quality ?? 'high', reducedMotion: opt.reducedMotion });
   opened.push(stage);
   return { stage, st, canvas };
 }
@@ -332,7 +332,7 @@ test('안 보이는 동안(setShown false)은 무엇을 해도 그리지 않고,
 
 test('눕힌 휴대폰: 글자 자리(avoid)를 알리면 구역 보기만 옆으로 비키고, 좌석 시야 · 전체 보기의 구도는 그대로다', async () => {
   const { stage } = open({ size: [900, 390] }), m = model('munhak'), rest = (ms) => new Promise((res) => setTimeout(res, ms)), off = () => -(stage.camera.view?.enabled ? stage.camera.view.offsetX : 0);
-  const avoid = { name: [142, 192, 441, 246], game: [647, 22, 872, 78] }, seat = { sectionId: '401B', row: 3, seat: 4 };
+  const avoid = { name: [142, 192, 441, 246], game: [647, 22, 872, 78], acts: [0, 0, 0, 0] }, tight = { ...avoid, acts: [649, 322, 872, 362] }, seat = { sectionId: '401B', row: 3, seat: 4 };
   let last = 0;
   stage.on('frame', () => (last = performance.now()));
   const still = async () => { last = performance.now(); while (!stage.state.settled || performance.now() - last < 600) await rest(50); }; // 다 옮기고 나면 그리기를 멈춘다
@@ -348,5 +348,33 @@ test('눕힌 휴대폰: 글자 자리(avoid)를 알리면 구역 보기만 옆�
   assert.ok(px > 40 && px < 120, `옮긴 양 ${px}`);
   const s = m.sectionById['401B'];
   s.rows.forEach((n, row) => { for (const q of [0, n - 1]) { const [x, y, z] = m.seatPosition(s.id, row, q), p = stage.project([x, y + 0.5, z]); assert.ok(p.x < 892 && !(p.x < 441 && p.y > 192 && p.y < 246) && !(p.x > 647 && p.y < 78), `${row}열 ${p.x} ${p.y}`); } });
+  // 끝까지 밀면 아래 줄이 오른쪽 아래 단추 줄 밑으로 들어가는 구역: 단추에 걸리기 전에 멈춘다
+  const low = { sectionId: '418B' }, t = m.sectionById['418B'], [full] = await go('section', low, { avoid }), [part] = await go('section', low, { avoid: tight });
+  assert.ok(part > 20 && part < full - 1, `단추 줄 앞에서 멈춘 양 ${part} / ${full}`);
+  t.rows.forEach((n, row) => { for (let q = 0; q < n; q++) { const [x, y, z] = m.seatPosition(t.id, row, q); for (const h of [0, 0.88]) { const p = stage.project([x, y + h, z]); assert.ok(!(p.x > 649 && p.x < 872 && p.y > 322 && p.y < 362), `${row}열 ${q} ${p.x} ${p.y}`); } } });
+  // 글자 자리를 걷으면(패널을 열면) 제자리로 돌아온다
+  stage.setInsets({});
+  await still();
+  assert.ok(Math.abs(off()) < 1, `걷은 뒤 ${off()}`);
+  stage.dispose();
+});
+
+test('움직임 줄이기: 구역 보기에서 휴대폰을 돌리면 새 크기의 자리로 한 번에 간다 — 옛 크기로 옮긴 데서 미끄러지지 않는다', async () => {
+  const { stage, canvas } = open({ size: [667, 375], reducedMotion: true }), off = () => -(stage.camera.view?.enabled ? stage.camera.view.offsetX : 0), frames = (n) => new Promise((res) => { const end = stage.on('frame', () => { if (!--n) { end(); res(); } }); stage.wake(); });
+  await stage.setVenue(model('munhak'), { signage: { title: 'LG 트윈스 vs 두산 베어스' } });
+  stage.setInsets({ avoid: { name: [142, 177, 441, 231], game: [414, 22, 639, 78], acts: [416, 307, 639, 347] } });
+  stage.setMode('section', { sectionId: '401B' });
+  await frames(3);
+  // 브라우저의 차례 그대로: 앱의 resize(글자 자리) → 한 프레임 → 캔버스 크기
+  stage.setInsets({ avoid: { name: [142, 192, 441, 246], game: [647, 22, 872, 78], acts: [649, 322, 872, 362] } });
+  await frames(1);
+  const old = off();
+  Object.assign(canvas, { clientWidth: 900, clientHeight: 390 });
+  canvas.resized();
+  await frames(1);
+  const first = off();
+  await new Promise((res) => setTimeout(res, 1500)); // 미끄러지는 중이었으면 다 가라앉을 만큼
+  assert.ok(Math.abs(old - off()) > 5, `옛 크기의 자리가 달라야 가려진다 ${old} ${off()}`);
+  assert.ok(Math.abs(first - off()) < 1.5, `첫 프레임 ${first} · 가라앉은 뒤 ${off()}`);
   stage.dispose();
 });

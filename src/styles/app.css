@@ -239,7 +239,7 @@ body[data-phase="section"] #top:has(.game-btn) { background: linear-gradient(to 
   position: fixed; left: var(--pad); bottom: var(--pad); z-index: 10; max-width: min(640px, calc(100% - 2 * var(--pad)));
   display: grid; gap: 14px; justify-items: start; pointer-events: none;
 }
-#info > * { pointer-events: auto; }
+#info :is(button, a), #actions button { pointer-events: auto; } /* 글자와 단추 사이 빈틈은 누름이 3D 로 지나간다 */
 .info-row { display: flex; align-items: center; gap: 34px; min-width: 0; }
 .info-block { display: flex; align-items: center; gap: 16px; min-width: 0; }
 .big-num { font: 700 62px/0.8 var(--font-num); color: var(--hi); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; padding-top: 4px; }
@@ -269,7 +269,7 @@ body:not([data-panel=""]) .map-src { right: calc(var(--panel-w) + var(--pad)); }
 /* 오른쪽 아래 — 글자 단추 줄 + 주 단추 */
 #actions {
   position: fixed; right: var(--pad); bottom: calc(var(--pad) + var(--foot)); z-index: 10;
-  display: flex; align-items: center; gap: 26px; justify-content: flex-end; max-width: calc(100% - 2 * var(--pad));
+  display: flex; align-items: center; gap: 26px; justify-content: flex-end; max-width: calc(100% - 2 * var(--pad)); pointer-events: none;
 }
 #actions .btn.primary { margin-left: 10px; text-shadow: none; }
 /* 패널이 열리면 단추 줄은 패널 왼쪽으로 비켜 선다 */
