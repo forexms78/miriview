@@ -58,6 +58,10 @@ export function itemLine(it, end = '') {
   }</span><span class="line-end"><span class="line-price num">${won(price)}</span>${end}</span></li>`;
 }
 
+// 잠실 둘레는 OpenStreetMap 좌표로 지었다(three/jamsil-around.js) — 그 모습이 다 보이는 홈 미리보기와 전체 보기에 출처를 늘 보인다
+export const mapSource = (venueId) =>
+  venueId === 'jamsil' ? '<a class="demo map-src" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" data-key="map-src">지도 자료 OpenStreetMap</a>' : '';
+
 // 영역 내용을 바꾼다. 같은 글이면 건드리지 않고, 포커스(data-key)와 스크롤(data-scroll)을 지킨다
 export function patch(el, html) {
   if (el._html === html) return;

@@ -2,7 +2,7 @@
 // 글 순서는 이름 → '예매 시작' → 목록(키보드로 목록을 다 지나지 않고 시작에 닿게). 자리는 CSS 가 잡는다
 import { BALLPARKS } from '../data/ballparks.js';
 import { FESTIVALS } from '../data/festivals.js';
-import { esc, num, won, dayRange, venueById, icon } from './common.js';
+import { esc, num, won, dayRange, venueById, icon, mapSource } from './common.js';
 
 // 이름 오른쪽 — 페스티벌은 갈래(록·재즈·EDM)를 늘 보이고, 지역·날짜(when)는 위에서 아래로 읽는 홈에서만 보인다
 function item(v, sel, sub) {
@@ -40,5 +40,5 @@ export function homeView(state) {
       <h2 class="group">페스티벌</h2>
       <ul>${FESTIVALS.map((f) => item(f, state.previewId, dayRange(f.days))).join('')}</ul>
     </div>
-  </nav>`;
+  </nav>${mapSource(state.previewId)}`;
 }

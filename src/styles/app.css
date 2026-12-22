@@ -95,7 +95,7 @@ a { color: inherit; }
 .btn.small { height: 32px; padding: 0 10px; font-size: 13px; }
 /* 터치 화면은 누른 뒤에도 :hover 가 남으므로 마우스가 있을 때만 */
 @media (hover: hover) {
-  .act:hover:not(:disabled), .back:hover, .text-btn:hover { color: #fff; }
+  .act:hover:not(:disabled), .back:hover, .text-btn:hover, .map-src:hover { color: #fff; }
   .btn.outline:hover:not(:disabled) { border-color: rgba(214, 230, 252, 0.5); }
   .btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
 }
@@ -259,6 +259,12 @@ body[data-phase="section"] #top:has(.game-btn) { background: linear-gradient(to 
 }
 .seat-nav .act { color: var(--text-2); font-weight: 600; font-size: 13px; }
 .btn.fs { height: 42px; padding: 0 16px 0 14px; border-radius: 8px; font-size: 14px; font-weight: 700; text-shadow: none; }
+
+/* 지도 출처 — 전체 보기: 넓은 화면은 오른쪽 아래 귀퉁이, 단추 줄이 맨 아래로 내려오는 폭부터는 왼쪽 정보 글 위. 홈: '예매 시작' 단추 위, 좁은 화면은 이름 위. 불빛 위에서도 읽히게 '데모' 보다 덜 옅다 */
+.map-src { position: fixed; right: var(--pad); bottom: 10px; line-height: 16px; opacity: 0.9; text-decoration: none; text-shadow: var(--shadow); visibility: visible; }
+body:not([data-panel=""]) .map-src { right: calc(var(--panel-w) + var(--pad)); }
+#home .map-src { bottom: calc(var(--pad) + 58px); }
+@media (max-width: 1360px) { #info .map-src { position: static; order: -1; margin: 0 0 -10px; } }
 
 /* 오른쪽 아래 — 글자 단추 줄 + 주 단추 */
 #actions {
@@ -544,6 +550,7 @@ dialog::backdrop { background: var(--shade); -webkit-backdrop-filter: blur(6px);
   .home-list { padding: 12px var(--pad) 32px; background: var(--bg); text-shadow: none; }
   .venue-sub .when { display: inline; }
   .home-scroll { overflow: visible; }
+  #home .map-src { position: absolute; left: var(--pad); right: auto; top: calc(var(--home-stage) - 98px); bottom: auto; margin: 0; } /* 목록과 함께 밀려 올라간다 */
   .group { padding-top: 18px; }
 }
 /* 첫 화면 아래 끝에 목록 머리('야구장')와 첫 줄 윗부분이 걸쳐 보이게 — 아래로 밀면 경기장을 바꿀 수 있다는 기척 */
@@ -577,6 +584,7 @@ dialog::backdrop { background: var(--shade); -webkit-backdrop-filter: blur(6px);
   #actions :is([data-panel="sections"], [data-panel="tickets"]) .t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   #actions :is([data-panel="sections"], [data-panel="tickets"]) { width: 36px; justify-content: center; padding: 0; }
   .btn.fs { display: none; }
+  #info .map-src { position: static; order: -1; margin: 0 0 -10px; visibility: inherit; }
   body:not([data-panel=""]) #info, body:not([data-panel=""]) #actions { visibility: hidden; }
   #panel { top: auto; max-height: 60svh; border-left: 0; border-top: 1px solid var(--line-2); border-radius: 8px 8px 0 0; }
   .panel-head { padding: 16px 10px 10px 16px; }

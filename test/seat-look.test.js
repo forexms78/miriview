@@ -558,3 +558,20 @@ test('잠실 전광판은 외야 조명탑 광고판과 겹쳐 보이지 않고,
   const box = new THREE.Box3().setFromPoints(frame).expandByScalar(0.3);
   for (const o of m.sections) if (m.geo.sections[o.id].curve === 'outfield') o.rows.forEach((n, r) => { for (let q = 0; q < n; q++) { const [x, y, z] = m.seatPosition(o.id, r, q); assert.ok(!box.containsPoint(new THREE.Vector3(x, y + 1.7, z)), `${o.id} ${r + 1}열`); } });
 });
+
+test('잠실 둘레: 나무 · 가로등은 묶음 두셋이고 구장과 올림픽로 차로에 서지 않는다. 다른 구장에는 없다', async () => {
+  for (const [id, quality, n] of [['jamsil', 'high', 3], ['jamsil', 'low', 2], ['suwon', 'low', 0]]) {
+    const sc = await buildScene(buildVenueModel(BALLPARKS.find((p) => p.id === id)), { quality, signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+    const found = []; sc.group.traverse((o) => { if (['trees', 'lamp_posts'].includes(o.name)) found.push(o); });
+    assert.equal(found.length, n, id);
+    const tris = found.reduce((a, o) => a + ((o.geometry.index ?? o.geometry.attributes.position).count / 3) * o.count, 0);
+    assert.ok(tris < (quality === 'high' ? 1e5 : 4e4), `${quality} 둘레 삼각형 ${tris}`);
+    const m = new THREE.Matrix4(), p = new THREE.Vector3();
+    for (const o of found) for (let i = 0; i < o.count; i++) {
+      o.getMatrixAt(i, m); p.setFromMatrixPosition(m);
+      assert.ok(Math.hypot(p.x - 1, p.z + 45) > 85, `${o.name} ${i} 구장 안 ${p.x} ${p.z}`);
+      const across = (p.x + 137) * 0.4650 + (p.z + 130) * 0.8853; // 올림픽로 상행 차로 가운데에서 비낀 거리(x −137~−19)
+      if (p.x > -137 && p.x < -19) assert.ok(Math.abs(across) > 8, `${o.name} ${i} 차로 위 ${p.x} ${p.z}`);
+    }
+  }
+});

@@ -1,7 +1,7 @@
 // 경기장 화면 위 얇은 HUD — 위(이름·경기), 왼쪽 아래(가리킨 구역·좌석), 오른쪽 아래(단추), 떠 있는 라벨, 오른쪽 패널
 // 상자·테두리 대신 굵기 대비로 위계를 만든다: 큰 숫자·굵은 한 줄·옅은 한 줄
 import { getSeatStates, getSectionSummary, seatIndex, priceOf } from '../inventory.js';
-import { esc, num, won, dayRange, gameOf, seatText, itemLine, longDate, icon, venueById } from './common.js';
+import { esc, num, won, dayRange, gameOf, seatText, itemLine, longDate, icon, venueById, mapSource } from './common.js';
 import { total, itemsAt, passCount } from '../store.js';
 
 const isFest = (s) => s.model?.kind === 'festival';
@@ -131,7 +131,7 @@ export function infoView(s, fullscreen) {
       <button type="button" class="act" data-act="reset-look" data-key="reset">${icon('reset')}<span class="t">시야 원위치</span></button>
     </div>`;
   }
-  return `${main}${fs}`;
+  return `${main}${fs}${s.phase === 'overview' ? mapSource(s.venue.id) : ''}`;
 }
 
 // ---- 오른쪽 아래 ----

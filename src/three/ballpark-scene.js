@@ -20,6 +20,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAP, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, kitDugout, railFits, towerY } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
+import { jamsilAround, jamsilBlocks, jamsilOpen } from './jamsil-around.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
 import { drawGround, drawBoard, drawScoreboard, CLOCK, drawRibbon, drawWord, paint, padTexture, adAtlas, towerAds, AD_COUNT, roomTexture, lampTexture, blockPlates, NUM, NAVY, TRACK_SEAT, PEN } from './ballpark-paint.js';
 
@@ -386,7 +387,7 @@ function crowdGeometry() {
 // 가까운 블록(900m 안)은 낮은 건물 상자 위에 불빛이 얹힌다(상자는 조명을 받아 어렴풋이 보이고 불빛에 높낮이를 준다).
 // 동네마다 밀도가 달라 빈 어둠이 끼고, 멀어질수록 어둠에 묻힌다. clear(x, z) 가 참인 자리(광장·경기장)는 비운다
 // towers: 조명탑 방위(경기장 가운데에서, 라디안) — 그 뒤 건물은 낮게 둬 탑 실루엣을 묻지 않는다. 높은 건물은 탑 사이 빈 하늘 두 곳(외야 너머 쪽을 먼저)에 무리 짓는다
-async function cityLights(cx, cz, clear, low, px, glowTex, towers, step) {
+async function cityLights(cx, cz, clear, low, px, glowTex, towers, step, blocks = []) { // blocks: 제자리에 세울 건물 [x, z, 폭, 높이, 깊이, 도는 각]
   const rb = random(77); // 건물 키는 따로 뽑는다 — 점(창 불빛) 배치는 전과 같은 난수 줄을 그대로 쓴다(전체 보기 야경을 바꾸지 않게)
   const ang = (a) => Math.atan2(Math.sin(a), Math.cos(a));
   const tw = [...towers].sort((a, b) => a - b), gaps = tw.map((a, i) => [(i + 1 < tw.length ? tw[i + 1] : tw[0] + 6.283) - a, a]);
@@ -436,7 +437,7 @@ async function cityLights(cx, cz, clear, low, px, glowTex, towers, step) {
       if (h) {
         const [wx, wz] = world(x + ox - sp / 2, z + oz - sp * 0.625);
         if (!clear(wx, wz)) {
-          boxes.push(wx, wz, nx * sp, h, nz * sp * 1.25);
+          boxes.push([wx, wz, nx * sp, h, nz * sp * 1.25, -0.31]);
           if (h > 40) red.push(wx, h + 1.2, wz); // 높은 건물 옥상의 항공 장애등
         }
       }
@@ -450,6 +451,7 @@ async function cityLights(cx, cz, clear, low, px, glowTex, towers, step) {
     const r = 120 + 4200 * rnd() ** 1.8, a = rnd() * 6.283;
     put(Math.sin(a) * r, 0.4, Math.cos(a) * r, (0.9 + rnd() * 0.7) * (1 - 0.6 * smooth(r, 400, 2600)), 1, rnd() < 0.1);
   }
+  boxes.push(...blocks);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -509,9 +511,9 @@ if (vWin.z > 0.5) {
 }`)
         .replace('#include <fog_fragment>', '#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 0.75 * smoothstep(250.0, 1000.0, vFogDepth));\n#endif');
     };
-    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), boxMat, boxes.length / 5);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -0.31), v = new THREE.Vector3(), s = new THREE.Vector3();
-    for (let i = 0; i < boxes.length; i += 5) mesh.setMatrixAt(i / 5, m4.compose(v.set(boxes[i], 0, boxes[i + 1]), q, s.set(boxes[i + 2], boxes[i + 3], boxes[i + 4])));
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), boxMat, boxes.length);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3();
+    boxes.forEach(([x, z, w, h, d, yaw], i) => mesh.setMatrixAt(i, m4.compose(v.set(x, 0, z), q.setFromAxisAngle(up, yaw), s.set(w, h, d))));
     points.add(mesh);
   }
   if (red.length) {
@@ -875,7 +877,7 @@ export async function buildScene(model, { quality, signage, step }) {
   const BK = jamsil && mesher(); // 잠실의 전광판 틀 · 백스크린 · 더그아웃 · 베이스와 분필 선: 콘크리트 색으로 옮기지 않고 반사도 없는 칠(matte)
   const up = [0, 1, 0], down = [0, -1, 0];
 
-  const city = await cityLights(center[0], center[2], (x, z) => beyond(x, z) < PLAZA + ROAD + 3, low, px, glowTex, lamps.map((l) => Math.atan2(l.x - center[0], l.z - center[2])), step);
+  const city = await cityLights(center[0], center[2], (x, z) => (jamsil ? jamsilOpen(x, z) : beyond(x, z) < PLAZA + ROAD + 3), low, px, glowTex, lamps.map((l) => Math.atan2(l.x - center[0], l.z - center[2])), step, jamsil ? jamsilBlocks : []);
   if (!city) return bail();
   group.add(city.points);
   if (!(await step(0.1))) return bail();
@@ -1486,37 +1488,12 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
   //      두 줄 사이 한쪽에 불 꺼진 깃대 한 줄. 광장에는 조명탑 빛이 닿지 않으므로 포장 밝기·웅덩이·출입문 빛·경기장 그림자를 모두 발광 지도 한 장에 그린다 ----
   const lampPts = []; // 가로등 머리 자리(돔 외피가 이 빛을 받는다)
   {
-    const R = radius * 1.45 + PLAZA + ROAD + 30, BIG = 6500, N = low ? 1024 : 2048;
+    const R = jamsil ? 380 : radius * 1.45 + PLAZA + ROAD + 30, BIG = 6500, N = low ? 1024 : 2048;
     const [pv, c] = canvas2d(N, N), rl = random(57);
     const trace = (off) => { c.beginPath(); for (let i = 0; i < NA; i++) { const p = round(i, off); if (i) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); } c.closePath(); };
     c.setTransform(N / (2 * R), 0, 0, N / (2 * R), ((R - center[0]) * N) / (2 * R), ((R - center[2]) * N) / (2 * R));
     c.fillStyle = '#050a1b'; // 불빛이 없는 땅도 완전한 검정이 아니라 아주 어두운 남색
     c.fillRect(center[0] - R, center[2] - R, 2 * R, 2 * R);
-    trace(PLAZA + ROAD);
-    c.fillStyle = '#020617';
-    c.fill();
-    c.strokeStyle = 'rgba(70,82,110,0.55)';
-    c.lineWidth = 0.35;
-    c.setLineDash([4, 7]);
-    trace(PLAZA + ROAD / 2);
-    c.stroke();
-    c.setLineDash([]);
-    trace(PLAZA);
-    c.fillStyle = '#232836';
-    c.fill();
-    c.save();
-    trace(PLAZA);
-    c.clip();
-    for (let i = 0; i < 2400; i++) {
-      const p = round(rl() * NA, rl() * PLAZA);
-      c.fillStyle = rl() < 0.6 ? 'rgba(0,0,0,0.14)' : 'rgba(150,150,150,0.06)';
-      c.beginPath();
-      c.arc(p[0], p[1], 0.4 + rl() * 1.6, 0, TAU);
-      c.fill();
-    }
-    c.strokeStyle = 'rgba(0,0,0,0.2)';
-    c.lineWidth = 0.25;
-    for (let off = 6; off < PLAZA; off += 6) { trace(off); c.stroke(); }
     const pool = (px, pz, r, rgb, a) => {
       const gr = c.createRadialGradient(px, pz, 0, px, pz, r);
       gr.addColorStop(0, `rgba(${rgb},${a})`);
@@ -1525,25 +1502,59 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
       c.fillStyle = gr;
       c.fillRect(px - r, pz - r, 2 * r, 2 * r);
     };
-    // 출입문에서 새는 빛
-    for (const [dx, dz, nx, nz] of doors) { pool(dx + nx * 2.5, dz + nz * 2.5, 4, '255,184,112', 0.55); pool(dx + nx * 4, dz + nz * 4, 8, '255,170,96', 0.22); } // 출입문 안 따뜻한 불빛이 문턱과 앞 바닥에 샌다
+    const spill = () => { for (const [dx, dz, nx, nz] of doors) { pool(dx + nx * 2.5, dz + nz * 2.5, 4, '255,184,112', 0.55); pool(dx + nx * 4, dz + nz * 4, 8, '255,170,96', 0.22); } }; // 출입문 안 따뜻한 불빛이 문턱과 앞 바닥에 샌다
     const markPts = [];
-    [11, 28].forEach((off, row) => {
-      for (let u = row * 0.5 + rl(); u < NA;) {
-        const p = round(u, off);
-        pool(p[0], p[1], 12, '160,166,186', 0.2);
-        pool(p[0], p[1], 4.2 + 0.7 * rl(), '226,228,232', 0.7);
-        lampPts.push(p[0], 7.4, p[1]);
-        M.steel.beam([p[0], 0, p[1]], [p[0], 7.2, p[1]], 0.09, KIND.dugout[1]);
-        M.glow.box(p[0], 7.3, p[1], 0.3, 0.07, 0.3, 0, new THREE.Color(1.15, 1.2, 1.3));
-        u += ((24 * (0.85 + 0.3 * rl())) / (TAU * (softAt(u) + off))) * NA;
+    let lampCol = null;
+    if (jamsil) { // 실제 둘레
+      const { lamps: posts, meshes } = jamsilAround({ c, rnd: rl, low, R, center, pool, beyond, round, NA, face: M.face, col: KIND.facade[1] }), lit = posts.filter((l) => l.on);
+      lampPts.push(...lit.flatMap((l) => [l.x, l.h + 0.2, l.z]));
+      lampCol = lit.flatMap((l) => l.rgb.map((v) => (v / 255) ** 2.2 * l.on));
+      group.add(...meshes);
+      spill();
+    } else {
+      trace(PLAZA + ROAD);
+      c.fillStyle = '#020617';
+      c.fill();
+      c.strokeStyle = 'rgba(70,82,110,0.55)';
+      c.lineWidth = 0.35;
+      c.setLineDash([4, 7]);
+      trace(PLAZA + ROAD / 2);
+      c.stroke();
+      c.setLineDash([]);
+      trace(PLAZA);
+      c.fillStyle = '#232836';
+      c.fill();
+      c.save();
+      trace(PLAZA);
+      c.clip();
+      for (let i = 0; i < 2400; i++) {
+        const p = round(rl() * NA, rl() * PLAZA);
+        c.fillStyle = rl() < 0.6 ? 'rgba(0,0,0,0.14)' : 'rgba(150,150,150,0.06)';
+        c.beginPath();
+        c.arc(p[0], p[1], 0.4 + rl() * 1.6, 0, TAU);
+        c.fill();
       }
-    });
-    c.restore();
-    // 깃대: 3루 쪽 광장 가운데 줄에 불 꺼진 가는 기둥 열둘
-    for (let i = 0; i < 12; i++) { const p = round(NA * 0.62 + i * (NA * 9) / (TAU * (softAt(NA * 0.62) + 19)), 19); M.steel.beam([p[0], 0, p[1]], [p[0], 10, p[1]], 0.07, KIND.dugout[1]); }
-    // 도로 안쪽 선의 표지등
-    for (let u = 0; u < NA; u += ((20 / (TAU * (softAt(u) + PLAZA))) * NA)) { const p = round(u, PLAZA + 1.5); markPts.push(p[0], 0.6, p[1]); pool(p[0], p[1], 2.2, '200,206,224', 0.35); }
+      c.strokeStyle = 'rgba(0,0,0,0.2)';
+      c.lineWidth = 0.25;
+      for (let off = 6; off < PLAZA; off += 6) { trace(off); c.stroke(); }
+      spill();
+      [11, 28].forEach((off, row) => {
+        for (let u = row * 0.5 + rl(); u < NA;) {
+          const p = round(u, off);
+          pool(p[0], p[1], 12, '160,166,186', 0.2);
+          pool(p[0], p[1], 4.2 + 0.7 * rl(), '226,228,232', 0.7);
+          lampPts.push(p[0], 7.4, p[1]);
+          M.steel.beam([p[0], 0, p[1]], [p[0], 7.2, p[1]], 0.09, KIND.dugout[1]);
+          M.glow.box(p[0], 7.3, p[1], 0.3, 0.07, 0.3, 0, new THREE.Color(1.15, 1.2, 1.3));
+          u += ((24 * (0.85 + 0.3 * rl())) / (TAU * (softAt(u) + off))) * NA;
+        }
+      });
+      c.restore();
+      // 깃대: 3루 쪽 광장 가운데 줄에 불 꺼진 가는 기둥 열둘
+      for (let i = 0; i < 12; i++) { const p = round(NA * 0.62 + i * (NA * 9) / (TAU * (softAt(NA * 0.62) + 19)), 19); M.steel.beam([p[0], 0, p[1]], [p[0], 10, p[1]], 0.07, KIND.dugout[1]); }
+      // 도로 안쪽 선의 표지등
+      for (let u = 0; u < NA; u += ((20 / (TAU * (softAt(u) + PLAZA))) * NA)) { const p = round(u, PLAZA + 1.5); markPts.push(p[0], 0.6, p[1]); pool(p[0], p[1], 2.2, '200,206,224', 0.35); }
+    }
     // 경기장이 광장에 드리운 그림자: 달빛이 가는 쪽으로 30m 밀린 윤곽(반대쪽은 건물 안에 묻힌다)을 어둡게 얹는다 — 가로등 빛 속에서도 읽힌다
     c.save();
     c.translate(22, 20);
@@ -1553,7 +1564,7 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     // 외벽 유리와 점선 등이 바로 앞 바닥에 번진다(실제 벽 선을 따라 4m 마다, 벽에서 멀수록 옅게. 로비 앞은 따뜻하고 더 밝다). 돔은 1층 유리 띠를 따라
     if (g.dome) for (let i = 0; i < NA; i += 2) wallLit.push([...round(i, 5), false]);
     c.globalCompositeOperation = 'lighter';
-    for (const [x, z, warm] of wallLit) warm ? pool(x, z, 17, '226,178,112', 0.16) : pool(x, z, 17, '224,206,174', 0.085);
+    for (const [x, z, warm] of wallLit) warm ? pool(x, z, 17, '226,178,112', 0.16) : pool(x, z, 17, '224,206,174', jamsil && z < -70 ? 0.03 : 0.085); // 잠실 외야 뒤는 유리 없는 숲 쪽이다
     c.globalCompositeOperation = 'source-over';
     const pools = texture(pv);
     pools.repeat.set(BIG / R, BIG / R);
@@ -1563,7 +1574,10 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     land.receiveShadow = true;
     group.add(land);
     // 램프 머리와 표지등: 작고 또렷한 점(번짐은 점 지름의 두 배 안)
-    group.add(glowPoints(lampPts, 5, new THREE.Color(1.5, 1.6, 1.85), glowTex), glowPoints(markPts, 3.2, new THREE.Color(1.1, 1.18, 1.35), glowTex));
+    const heads = glowPoints(lampPts, lampCol ? 4 : 5, new THREE.Color(1.5, 1.6, 1.85), glowTex);
+    if (lampCol) { heads.geometry.setAttribute('color', new THREE.Float32BufferAttribute(lampCol, 3)); heads.material.vertexColors = true; }
+    group.add(heads);
+    if (markPts.length) group.add(glowPoints(markPts, 3.2, new THREE.Color(1.1, 1.18, 1.35), glowTex));
   }
 
   // 광장 가로등이 면에 주는 빛을 꼭짓점마다 구해 aPlaza 로 둔다: Σ n·l / (d² + 9)(60m 밖은 뺀다) + more(x, y, z, nx, ny, nz)(다른 등 몫). 돔 외피와 스탠드 외벽이 쓴다

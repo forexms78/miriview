@@ -1,0 +1,192 @@
+// 잠실야구장 둘레(잠실종합운동장 단지) — 광장 · 진입로 · 주차장 · 올림픽로 · 탄천동로 · 탄천 · 숲 · 이웃 건물.
+// 자리는 OpenStreetMap(© OpenStreetMap contributors, ODbL — 홈과 전체 보기 화면에 출처를 적는다: ui/common.js mapSource)의 도로 · 주차장 · 건물 윤곽과 위에서 찍은 사진(항공 사진 · 2020년 드론 사진)을 눈으로 보고 1~5m 로 어림했다. 사진은 재질로 쓰지 않는다. 북쪽 주경기장 앞은 공사 전 모습이다.
+// 좌표는 장면과 같다(홈 (0, 0) · 가운데 외야 −z). 실제 방위는 −z 가 남남서라 외야 뒤가 올림픽로, +x 가 탄천, −x 가 종합운동장역이다. 1 = 1m.
+import * as THREE from 'three';
+
+const OLYMPIC = [[-900, 256], [-563, 85], [-137, -130], [-19, -192], [79, -244], [310, -359], [900, -650]], OLYMPIC_FAR = [[-900, 236], [-491, 32], [-18, -211], [71, -259], [305, -371], [900, -668]];
+const BANK = [[-100, -968], [117, -456], [196, -260], [287, -27], [392, 211], [640, 800]], EXPRESS = [[60, -968], [267, -456], [321, -289], [396, -139], [520, 150], [800, 800]]; // 탄천 왼쪽 물가 · 분당수서로
+const TANCHEON = [[55, -251], [64, -213], [79, -192], [142, -37], [281, 286], [316, 387]], AVENUE = [[-178, -109], [-70, 112]], CIRCLE = [-60, 134];
+// 길 [가운데 선, 폭]
+const ROADS = [
+  [OLYMPIC, 17], [OLYMPIC_FAR, 17], [EXPRESS, 27], [TANCHEON, 10], [[[55, -251], [27, -338], [-104, -648]], 9], [[[79, -192], [117, -144], [172, -62], [246, 55], [302, 199]], 6],
+  [[[-508, 18], [-122, -184], [-60, -213]], 8], [[[-196, -145], [-294, -343], [-348, -456]], 9], [AVENUE, 21], [[[-43, 133], [7, 122], [124, 80], [152, 82]], 8], [[[7, 122], [49, 221]], 7], [[[-72, 146], [-98, 162], [-127, 200], [-179, 311]], 15],
+];
+const LOTS = [ // 주차장
+  [[-162, 86], [-129, 71], [-172, -17], [-235, 8], [-240, 16], [-216, 65]], [[46, 107], [25, 78], [23, 61], [-30, 65], [-32, 83], [-60, 90], [-40, 123], [-21, 123]],
+  [[236, 242], [158, 274], [105, 143], [160, 121], [151, 97], [173, 88]], [[180, -280], [104, -241], [354, 360], [430, 329]],
+];
+const PAVED = [ // 걷는 포장면: 지하철역 앞 광장 · 진입로 끝 광장 · 1루 쪽 진입로 가 · 체육관 앞
+  [[-152, -96], [-137, -120], [-92, -130], [-52, -138], [-84, -88], [-92, -52], [-122, -40]], [[-172, 92], [-105, 72], [-60, 88], [-22, 122], [-24, 150], [-92, 192], [-140, 200], [-174, 172]],
+  [[-128, -44], [-92, -52], [-88, 30], [-58, 88], [-70, 104]], [[-255, -30], [-190, -78], [-160, -58], [-178, -20], [-240, 10], [-262, -4]],
+];
+const WOODS = [ // 숲과 정원
+  [[-46, -146], [52, -196], [66, -180], [100, -90], [128, -30], [170, 70], [122, 82], [96, 40], [104, 0], [98, -48], [66, -106], [18, -132], [-30, -134]], // 외야 · 3루 쪽을 감싸는 숲
+  [[106, 31], [81, 56], [68, 81], [69, 91], [124, 67], [122, 42]], [[118, 85], [39, 118], [29, 139], [33, 157], [45, 153], [50, 168], [72, 160], [62, 133], [72, 129], [68, 117], [122, 95]],
+  [[41, 235], [7, 148], [-11, 139], [-27, 146], [-28, 161], [-16, 167], [2, 238]], [[-94, 291], [-70, 214], [-62, 215], [-41, 255], [-84, 299]], [[-101, 223], [-84, 215], [-116, 283], [-134, 350], [-161, 354]],
+  [[-324, 104], [-346, 73], [-356, 100], [-245, 135], [-228, 126], [-205, 150], [-176, 160], [-176, 100], [-218, 72], [-252, 88], [-285, 100]], [[-370, 190], [-360, 110], [-250, 145], [-205, 165], [-150, 200], [-185, 300], [-215, 262], [-235, 214]],
+  [[-240, -44], [-232, -70], [-206, -78], [-192, -56], [-212, -42]], [[-215, -150], [-520, 0], [-560, -10], [-639, -138], [-457, -268], [-374, -228], [-267, -276]], // 아시아공원
+];
+const ROWS = [ // 가로수 줄 [선, 간격]
+  [[[-115, 62], [-156, -22]], 7], [[[-174, -59], [-195, -77]], 8], [[[-202, -84], [-226, -76], [-366, -3], [-500, 66]], 9], [[[-150, -122], [-60, -168], [40, -222]], 9], [[[-130, -196], [-50, -236], [30, -276]], 9],
+  [[[-206, -150], [-302, -343]], 8], [[[-186, -150], [-286, -343]], 8], [[[-84, 44], [-58, 88]], 10], [[[84, -204], [154, -37], [290, 280]], 8], [[[-400, 36], [-215, -58], [-40, -152]], 14],
+];
+// 이웃 건물 [윤곽, 높이]: 정신여고 · 여중, 아시아선수촌 쪽 아파트, 실내수영장, 보조수영장, 주경기장 앞 건물
+const BLOCKS = [
+  [[[-188, -271], [-220, -255], [-201, -218], [-169, -233]], 14], [[[-153, -204], [-185, -187], [-198, -214], [-166, -229]], 18], [[[-191, -340], [-124, -374], [-112, -352], [-180, -320]], 16], [[[-45, -393], [-85, -375], [-73, -346], [-33, -364]], 12],
+  [[[-272, -335], [-65, -436], [-59, -424], [-266, -323]], 17], [[[-296, -381], [-238, -411], [-233, -399], [-290, -371]], 38], [[[-233, -413], [-176, -440], [-171, -428], [-228, -401]], 38],
+  [[[-367, 284], [-233, 223], [-212, 267], [-204, 292], [-300, 350], [-345, 350]], 15], [[[-371, 203], [-275, 211], [-300, 240], [-354, 261]], 10], [[[-67, 192], [-32, 177], [-4, 240], [-35, 252]], 9],
+];
+const SAND = [[-175, -291], [-135, -210], [-27, -264], [-4, -302], [-29, -362]], GYM = [-292, 39, 41], MAIN = [31, 375, 131]; // 학교 운동장 · 학생체육관 · 주경기장 [x, z, 반지름]
+const EXITS = [[-100, -121], [-130, -72], [-174, -49], [-245, -36]]; // 종합운동장역 5 · 6 · 7 · 8번 출구
+const CAMPUS = [[308, 435], [273, 531], [201, 570], [46, 587], [-170, 593], [-275, 562], [-315, 516], [-522, 102], [-502, 67], [-264, -42], [54, -200], [284, 346]], SCHOOL = [[-200, -150], [-305, -350], [-350, -450], [-50, -470], [35, -300], [50, -262]];
+
+const NEAR = 75; // 나무를 촘촘한 면으로 짓는 거리(구장 벽에서)
+const inside = (poly, x, z) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [a, b] = poly[i], [d, e] = poly[j]; if (b > z !== e > z && x < ((d - a) * (z - b)) / (e - b) + a) c = !c; } return c; };
+const off = (line, x, z) => { let m = Infinity; for (let i = 1; i < line.length; i++) { const [a, b] = line[i - 1], u = line[i][0] - a, v = line[i][1] - b, t = Math.min(1, Math.max(0, ((x - a) * u + (z - b) * v) / (u * u + v * v))); m = Math.min(m, Math.hypot(x - a - u * t, z - b - v * t)); } return m; };
+const RIVER = [...BANK, ...EXPRESS.toReversed()], SHORE = [...TANCHEON, ...BANK.toReversed()]; // 하천 · 둔치(탄천동로와 물가 사이)
+// 도시 건물과 창 불빛을 두지 않는 자리: 단지 · 공원 · 학교 · 하천 · 큰길
+export const jamsilOpen = (x, z) => [CAMPUS, SCHOOL, WOODS.at(-1), RIVER, SHORE].some((p) => inside(p, x, z)) || off(OLYMPIC, x, z) < 34 || off(EXPRESS, x, z) < 20 || off(TANCHEON, x, z) < 30;
+
+// 이웃 건물을 도시 건물 상자 [x, z, 폭, 높이, 깊이, 도는 각] 로 — 가장 긴 변에 맞춰 감싼다. 15m 넘는 건물은 옥상에 계단실 둘이 솟는다
+export const jamsilBlocks = BLOCKS.flatMap(([p, h]) => {
+  const edge = p.map((a, i) => { const b = p[(i + 1) % p.length]; return [b[0] - a[0], b[1] - a[1]]; }).sort((a, b) => Math.hypot(...b) - Math.hypot(...a))[0], L = Math.hypot(...edge), ux = edge[0] / L, uz = edge[1] / L;
+  const U = p.map(([x, z]) => x * ux + z * uz), V = p.map(([x, z]) => z * ux - x * uz), u0 = Math.min(...U), u1 = Math.max(...U), v0 = Math.min(...V), v1 = Math.max(...V), yaw = -Math.atan2(uz, ux);
+  const at = (k) => { const u = u0 + (u1 - u0) * k, v = (v0 + v1) / 2; return [u * ux - v * uz, u * uz + v * ux]; };
+  return [[...at(0.5), u1 - u0, h, v1 - v0, yaw], ...(h > 15 ? [0.27, 0.71].map((k) => [...at(k), 6, h + 3.6, Math.min(5, v1 - v0), yaw]) : [])];
+});
+
+// 땅 그림(발광 지도 한 장)을 c 에 그리고 가로등 · 나무 · 이웃 건물을 돌려준다. c 의 눈금은 장면의 m. beyond(x, z): 경기장 벽에서 떨어진 거리
+export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, face, col }) {
+  const path = (p, close) => { c.beginPath(); p.forEach(([x, z], i) => (i ? c.lineTo(x, z) : c.moveTo(x, z))); if (close) c.closePath(); };
+  const fill = (p, s) => { path(p, true); c.fillStyle = s; c.fill(); }, line = (p, w, s, dash = []) => { path(p); c.lineWidth = w; c.strokeStyle = s; c.setLineDash(dash); c.stroke(); c.setLineDash([]); };
+  // 선을 따라 every m 안팎(±spread)마다 옆으로 side m 비낀 자리
+  const along = (p, every, spread, side, fn) => {
+    let left = every * rnd();
+    for (let i = 1; i < p.length; i++) {
+      const [a, b] = p[i - 1], u = p[i][0] - a, v = p[i][1] - b, L = Math.hypot(u, v);
+      for (; left < L; left += every * (1 - spread + 2 * spread * rnd())) fn(a + (u * left - v * side) / L, b + (v * left + u * side) / L, u / L, v / L);
+      left -= L;
+    }
+  };
+  c.lineJoin = c.lineCap = 'round';
+  // ---- 바닥 ----
+  line(OLYMPIC, 130, '#080d18'); fill([...TANCHEON, ...BANK.toReversed()], '#080d16'); fill(CAMPUS, '#090e19'); fill(SCHOOL, '#090e19'); for (const w of WOODS) fill(w, '#060b10'); fill(SAND, '#15171e');
+  fill(RIVER, '#070b15'); line(BANK, 7, '#0b1017');
+  c.save(); path(RIVER, true); c.clip(); line(BANK.map(([x, z]) => [x + 45, z - 17]), 78, '#02050d'); c.restore(); // 물
+  for (const p of PAVED) fill(p, '#1d2029');
+  c.beginPath(); for (let i = 0; i < NA; i++) c.lineTo(...round(i, 15)); c.closePath(); c.fillStyle = '#1b1e27'; c.fill(); // 구장을 두르는 보행로
+  for (const p of LOTS) fill(p, '#14171f');
+  c.beginPath(); c.arc(GYM[0], GYM[1], GYM[2] + 13, 0, 7); c.fillStyle = '#1c1f27'; c.fill();
+  c.beginPath(); c.arc(MAIN[0], MAIN[1], MAIN[2] + 22, 0, 7); c.fill();
+  for (const [p, w] of ROADS) line(p, w + 7, '#191c25'); // 보도
+  for (const [p, w] of ROADS) line(p, w, '#0d1017');
+  // 포장 줄눈과 얼룩
+  c.save();
+  c.beginPath(); for (const p of PAVED) { p.forEach(([x, z], i) => (i ? c.lineTo(x, z) : c.moveTo(x, z))); c.closePath(); } c.clip();
+  for (let k = -300; k < 260; k += 5) { line([[-300, k], [40, k - 172]], 0.3, 'rgba(0,0,0,0.3)'); if (k % 10) line([[k, -160], [k + 178, 220]], 0.3, 'rgba(0,0,0,0.22)'); }
+  c.restore();
+  for (let i = 0; i < 2600; i++) { c.fillStyle = rnd() < 0.6 ? 'rgba(0,0,0,0.13)' : 'rgba(150,150,150,0.045)'; c.beginPath(); c.arc(center[0] + (rnd() - 0.5) * 600, center[2] + (rnd() - 0.5) * 560, 0.5 + rnd() * 2.6, 0, 7); c.fill(); }
+  // 차선 · 중앙분리대 · 횡단보도 · 회전교차로
+  const PAINT = 'rgba(150,156,168,0.34)';
+  for (const p of [OLYMPIC, OLYMPIC_FAR]) for (const k of [-4.2, 0, 4.2]) line(p.map(([x, z]) => [x - k * 0.46, z - k * 0.89]), 0.35, PAINT, [5, 8]);
+  line(EXPRESS, 0.8, 'rgba(120,126,140,0.4)'); for (const k of [-7, 7]) line(EXPRESS.map(([x, z]) => [x + k, z]), 0.35, PAINT, [6, 9]);
+  line(TANCHEON, 0.35, 'rgba(170,140,70,0.35)'); line(AVENUE, 0.6, 'rgba(170,140,70,0.35)'); for (const k of [-5, 5]) line(AVENUE.map(([x, z]) => [x + k, z]), 0.3, PAINT, [4, 6]);
+  const zebra = (x, z, ux, uz, len, w) => { for (let s = -len / 2; s < len / 2; s += 1.5) line([[x + ux * s - uz * w, z + uz * s + ux * w], [x + ux * s + uz * w, z + uz * s - ux * w]], 0.75, 'rgba(176,180,188,0.4)'); };
+  for (const [x, z, ux, uz, len] of [[-172, -97, 0.9, -0.44, 22], [35, -231, -0.42, -0.9, 34], [66, -212, 0.9, -0.35, 12], [-203, -160, 0.9, -0.44, 12], [-80, 92, 0.9, -0.44, 20], [-90, 158, 0.7, 0.7, 15]]) zebra(x, z, ux, uz, len, 2);
+  c.beginPath(); c.arc(...CIRCLE, 19, 0, 7); c.fillStyle = '#0d1017'; c.fill(); c.beginPath(); c.arc(...CIRCLE, 10, 0, 7); c.fillStyle = '#0c1512'; c.fill(); c.lineWidth = 0.8; c.strokeStyle = '#2a2e38'; c.stroke();
+  // 세워 둔 차: 주차장마다 줄 방향과 찬 만큼이 다르다
+  const CAR = ['#3a3d45', '#2a2d34', '#45484f', '#0a0c11', '#101319', '#1a2234', '#2c1a1c'];
+  [[0.42, 0.9, 0.72], [0.97, -0.24, 0.6], [0.38, 0.92, 0.5], [0.385, 0.923, 0.26]].forEach(([ux, uz, full], k) => {
+    const p = LOTS[k], xs = p.map((q) => q[0]), zs = p.map((q) => q[1]), mx = (Math.min(...xs) + Math.max(...xs)) / 2, mz = (Math.min(...zs) + Math.max(...zs)) / 2, H = Math.hypot(Math.max(...xs) - mx, Math.max(...zs) - mz);
+    for (let v = -H, row = 0; v < H; v += row++ % 2 ? 11.5 : 5.4) for (let u = -H; u < H; u += 2.6) {
+      const x = mx + ux * u - uz * v, z = mz + uz * u + ux * v;
+      if (!inside(p, x, z) || !inside(p, x - uz * 3, z + ux * 3) || !inside(p, x + uz * 3, z - ux * 3)) continue;
+      line([[x + ux * 1.3 - uz * 2.4, z + uz * 1.3 + ux * 2.4], [x + ux * 1.3 + uz * 2.4, z + uz * 1.3 - ux * 2.4]], 0.18, 'rgba(150,156,168,0.22)');
+      if (rnd() > full * (1.15 + Math.sin(x * 0.043 + 2 * Math.sin(z * 0.031)) * 1.1)) continue; // 드나드는 데 가까운 쪽부터 몰려 찬다
+      c.save(); c.translate(x, z); c.rotate(Math.atan2(uz, ux)); c.fillStyle = CAR[Math.floor(rnd() * CAR.length)]; c.fillRect(-0.9, -2.2, 1.8, 4.4); c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(-0.75, -0.9, 1.5, 1.9); c.restore();
+    }
+  });
+
+  // ---- 불빛: 실제로 등이 서는 길 · 광장 · 주차장 · 출구에만. 자리마다 세기 · 넓이 · 색 온도가 다르고 몇은 꺼져 있다 ----
+  const lamps = [], WHITE = [222, 228, 238], WARM = [255, 214, 164], SODIUM = [255, 178, 104], blocked = (x, z) => beyond(x, z) < 3 || BLOCKS.some(([p]) => inside(p, x, z));
+  const lamp = (x, z, h, r, a, tone, mix) => {
+    if (blocked(x, z)) return;
+    const on = rnd() < 0.07 ? 0 : 0.6 + 0.5 * rnd(), k = Math.min(1, Math.max(0, mix + (rnd() - 0.5) * 0.35)), rgb = tone.map((v, i) => Math.round(v * (1 - k) + WHITE[i] * k));
+    lamps.push({ x, z, h, on, rgb });
+    if (on && Math.hypot(x - center[0], z - center[2]) < R) { pool(x, z, r * (1.7 + 0.5 * rnd()), rgb, a * on * 0.4); pool(x, z, r * (0.65 + 0.5 * rnd()), rgb, a * on); }
+  };
+  const road = (p, every, side, h, r, a, tone, mix) => along(p, every, 0.24, side, (x, z) => lamp(x, z, h, r, a, tone, mix));
+  road(OLYMPIC, 34, 11, 11, 19, 0.19, WARM, 0.6); road(OLYMPIC_FAR, 37, -11, 11, 19, 0.18, WARM, 0.75);
+  road(EXPRESS, 42, 0, 13, 16, 0.24, SODIUM, 0.35); road(TANCHEON, 33, 6.5, 8, 9, 0.24, SODIUM, 0.15); road(ROADS[4][0], 40, 6, 8, 9, 0.22, SODIUM, 0.1); road(ROADS[7][0], 32, 6, 8, 8, 0.24, SODIUM, 0.2);
+  road(AVENUE, 27, -13, 9, 11, 0.34, WARM, 0.6); road(AVENUE, 31, 13, 9, 11, 0.32, WARM, 0.6); road(ROADS[9][0], 28, 6, 7, 8, 0.3, WARM, 0.3); road(ROADS[11][0], 30, 9, 8, 10, 0.28, WARM, 0.4);
+  for (const [x, z, h, r, a, m] of [[-108, -96, 5, 7, 0.42, 0.4], [-84, -112, 5, 6, 0.4, 0.3], [-116, -62, 5, 8, 0.44, 0.5], [-141, -104, 5, 6, 0.36, 0.3], [-66, -128, 5, 5, 0.36, 0.2], [-102, 8, 5, 6, 0.36, 0.3], [-96, -28, 5, 7, 0.4, 0.4], [-85, 56, 5, 6, 0.36, 0.3], // 역에서 매표소로 걷는 길
+    [-122, 104, 12, 19, 0.3, 0.8], [-88, 170, 12, 17, 0.28, 0.8], [-146, 158, 12, 16, 0.22, 0.7], [-38, 108, 9, 12, 0.3, 0.6], [6, 94, 9, 11, 0.3, 0.6], [-196, 40, 10, 15, 0.22, 0.2], [-172, 58, 10, 14, 0.2, 0.2], [-214, 14, 10, 13, 0.18, 0.2], // 광장 · 주차장의 높은 등
+    [-244, 6, 5, 7, 0.32, 0.3], [-262, 86, 5, 6, 0.26, 0.2], [-232, 60, 5, 6, 0.26, 0.2], [-204, -34, 5, 6, 0.3, 0.3], [168, 160, 10, 15, 0.2, 0.2], [142, 206, 10, 14, 0.18, 0.2], [196, 226, 10, 14, 0.18, 0.2],
+    [168, -150, 11, 18, 0.15, 0.1], [214, -40, 11, 17, 0.14, 0.1], [262, 62, 11, 18, 0.15, 0.1], [326, 214, 11, 17, 0.14, 0.1], [90, 60, 4, 5, 0.28, 0.1], [52, 146, 4, 5, 0.26, 0.1]]) lamp(x, z, h, r, a, WARM, m);
+  // 구장을 두르는 보행로: 1루 · 홈 뒤는 사람이 다녀 촘촘하고, 숲에 붙은 외야와 3루 쪽은 드물다
+  for (let u = 0; u < NA;) { const [x, z] = round(u, 9 + 3 * rnd()), busy = x < 10 && z > -90 || z > 40; lamp(x, z, 5, busy ? 6 : 4, busy ? 0.32 : 0.2, WARM, busy ? 0.5 : 0.1); u += (busy ? 5 : 11) * (0.55 + 0.9 * rnd()); }
+  for (const [x, z] of EXITS) { face.box(x, 1.6, z, 2.8, 1.5, 1.7, -0.46, col.clone().multiplyScalar(0.5)); pool(x, z, 9, WHITE, 0.3); }
+  // 달리는 차: 가까운 차로는 전조등, 먼 차로는 후미등. 신호에 걸려 몰린 데가 있고 빈 데가 있다
+  c.globalCompositeOperation = 'lighter';
+  const traffic = (p, n, lanes, rgb, a, r) => { let run = 0; along(p, 9, 0.5, 0, (x, z, u, v) => { if (rnd() < 0.12) run = rnd() < n ? 1 : 0; if (!run || rnd() < 0.4 || Math.hypot(x - center[0], z - center[2]) > R) return; const k = lanes[Math.floor(rnd() * lanes.length)]; pool(x - v * k, z + u * k, r, rgb, a * (0.6 + 0.5 * rnd())); }); };
+  traffic(OLYMPIC, 0.6, [-6, -2, 2, 6], [255, 236, 208], 0.55, 2.4); traffic(OLYMPIC_FAR, 0.65, [-6, -2, 2, 6], [255, 52, 34], 0.5, 1.7);
+  traffic(EXPRESS, 0.75, [3, 7, 11], [255, 236, 208], 0.45, 2.3); traffic(EXPRESS, 0.7, [-3, -7, -11], [255, 52, 34], 0.42, 1.7); traffic(TANCHEON, 0.3, [-2.4], [255, 236, 208], 0.4, 2); traffic(AVENUE, 0.4, [4, 8], [255, 52, 34], 0.4, 1.5);
+  c.globalCompositeOperation = 'source-over';
+  // 그림 끝은 불 꺼진 땅으로 잦아든다(그림 밖은 가장자리 색이 이어진다)
+  const edge = c.createRadialGradient(center[0], center[2], R * 0.74, center[0], center[2], R * 0.985); edge.addColorStop(0, 'rgba(5,10,27,0)'); edge.addColorStop(1, 'rgba(5,10,27,1)'); c.fillStyle = edge; c.fillRect(center[0] - R, center[2] - R, 2 * R, 2 * R);
+
+  // ---- 나무: 숲은 빽빽하게, 가로수는 줄로. 가까운 등의 빛을 받은 만큼 밝다(발광 지도와 같은 셈 — 등은 조명으로 켜지 않는다) ----
+  const trees = [], tree = (x, z, r) => { if (beyond(x, z) > r + 6 && !ROADS.some(([p, w]) => off(p, x, z) < w / 2 + 1.5) && !blocked(x, z) && Math.hypot(x - GYM[0], z - GYM[1]) > GYM[2] + 5 && Math.hypot(x - MAIN[0], z - MAIN[1]) > MAIN[2] + 5) trees.push([x, z, r]); };
+  for (const p of WOODS) {
+    const xs = p.map((q) => q[0]), zs = p.map((q) => q[1]);
+    for (let x = Math.min(...xs); x < Math.max(...xs); x += 6.4) for (let z = Math.min(...zs); z < Math.max(...zs); z += 6.4) {
+      const a = x + (rnd() - 0.5) * 6, b = z + (rnd() - 0.5) * 6;
+      if (rnd() < (low ? 0.5 : 0.86) && inside(p, a, b)) tree(a, b, 2.7 + 2.3 * rnd());
+    }
+  }
+  for (const [p, every] of ROWS) along(p, every, 0.2, 0, (x, z) => tree(x, z, 2.3 + 1.2 * rnd()));
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) tree(-132 + i * 9.5 + j * 4.3, -78 - i * 4.7 + j * 9 - 14, 2 + 0.6 * rnd()); // 역 앞 광장의 나무 격자
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), k = new THREE.Color(), v = new THREE.Vector3();
+  // 구장 둘레 NEAR m 안은 54면, 그 밖과 폰은 15면(보이지 않는 밑면은 뺐다). 자리로 가르니 비행 중에 바뀌지 않는다
+  const near = low ? [] : trees.filter(([x, z]) => beyond(x, z) < NEAR), woods = [near, trees.filter((t) => !near.includes(t))].filter((list) => list.length).map((list, far) => {
+    const ball = new THREE.IcosahedronGeometry(1, near.length && !far ? 1 : 0).attributes.position, at = [], shade = [];
+    for (let i = 0; i < ball.count; i += 3) {
+      if (ball.getY(i) + ball.getY(i + 1) + ball.getY(i + 2) < -1.05) continue;
+      for (let n = i; n < i + 3; n++) {
+        v.fromBufferAttribute(ball, n);
+        const lump = Math.sin(v.x * 4.1 + v.z * 2.3 + 0.7) * Math.cos(v.y * 3.7 - v.z * 4.3) + 0.6 * Math.sin(v.z * 6.1 - v.x * 3.3 + v.y * 2), g = (0.1 + 0.9 * Math.max(0, v.y * 0.5 + 0.5) ** 1.8) * (0.8 + 0.3 * lump); // 가지 덩이가 울퉁불퉁하고, 아래와 덩이 사이가 어둡다
+        v.multiplyScalar(1 + 0.2 * lump); at.push(v.x, v.y * 0.9, v.z); shade.push(g, g, g);
+      }
+    }
+    const crown = new THREE.BufferGeometry();
+    crown.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+    crown.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
+    const wood = new THREE.InstancedMesh(crown, new THREE.MeshBasicMaterial({ vertexColors: true }), list.length);
+    list.forEach(([x, z, r], i) => {
+      const e = [0.05, 0.062, 0.1]; // 밤하늘과 도시의 옅은 빛
+      for (const l of lamps) { const d2 = (l.x - x) ** 2 + (l.z - z) ** 2; if (d2 < 1600 && l.on) for (let n = 0; n < 3; n++) e[n] += ((l.rgb[n] / 255) ** 2.2 * l.on * 20) / (d2 + 90); }
+      const leaf = 0.8 + 0.5 * rnd();
+      wood.setMatrixAt(i, m.compose(v.set(x, r * 1.35, z), q.setFromAxisAngle(UP, rnd() * 6.28), new THREE.Vector3(r, r * (0.9 + 0.5 * rnd()), r)));
+      wood.setColorAt(i, k.setRGB(0.09 * e[0] * leaf, 0.15 * e[1] * leaf, 0.08 * e[2] * leaf));
+    });
+    wood.name = 'trees';
+    return wood;
+  });
+  // ---- 가로등 기둥 ----
+  const post = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.11, 1, 5, 1, true).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0x10131a }), lamps.length);
+  lamps.forEach((l, i) => post.setMatrixAt(i, m.compose(v.set(l.x, 0, l.z), q.identity(), new THREE.Vector3(1, l.h, 1))));
+  post.name = 'lamp_posts';
+
+  // ---- 학생체육관 · 주경기장: 외벽 콘크리트에 얹는다(가까운 가로등 빛을 받는다). 나머지 이웃 건물은 jamsilBlocks ----
+  const quad = (a, b, y0, y1, n, s = 1) => face.flat([a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]], n, col.clone().multiplyScalar(s));
+  const ringAt = ([x, z], r, i, n) => [x + Math.sin((i / n) * 2 * Math.PI) * r, z + Math.cos((i / n) * 2 * Math.PI) * r];
+  for (let i = 0; i < 48; i++) { // 학생체육관: 부챗살로 접힌 낮은 지붕 · 주경기장: 갈비가 선 바깥벽과 지붕 고리
+    const [a, b] = [ringAt(GYM, GYM[2], i, 48), ringAt(GYM, GYM[2], i + 1, 48)], n = ringAt([0, 0], 1, i + 0.5, 48);
+    quad(a, b, 0, 7, [n[0], 0, n[1]], 0.8);
+    face.tri([a[0], 7, a[1]], [b[0], 7, b[1]], [GYM[0], 17, GYM[1]], [n[0] * 0.24, 0.97, n[1] * 0.24], col.clone().multiplyScalar(i % 2 ? 1.5 : 0.95));
+    const [d, e, f, g] = [ringAt(MAIN, MAIN[2], i, 48), ringAt(MAIN, MAIN[2], i + 1, 48), ringAt(MAIN, 95, i + 1, 48), ringAt(MAIN, 95, i, 48)];
+    quad(d, e, 0, 31, [n[0], 0, n[1]], i % 2 ? 1 : 0.7);
+    face.flat([d[0], 31, d[1]], [e[0], 31, e[1]], [f[0], 27, f[1]], [g[0], 27, g[1]], [0, 1, 0], col.clone().multiplyScalar(i % 2 ? 0.9 : 0.75));
+  }
+  return { lamps, meshes: [...woods, post] };
+}
