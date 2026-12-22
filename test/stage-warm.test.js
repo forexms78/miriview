@@ -232,3 +232,32 @@ test('구역과 좌석을 오가는 비행 도중에 카메라 가까운 사람�
     [performance.now, globalThis.requestAnimationFrame] = real;
   }
 });
+
+test('멈추면 카메라를 화소 하나 안에서 고르게 옮긴 열 장을 겹치고 끈다 — 도중에 깨우면 버리고 다시 멈춘 뒤 처음부터', async () => {
+  const { stage, st } = open(), P = THREE.PerspectiveCamera.prototype, { setViewOffset, clearViewOffset } = P;
+  const offs = []; // 겹치는 장의 옮긴 양. 평소 프레임으로 돌아오면 null
+  P.setViewOffset = function (w, h, x, y, ...a) { offs.push([x, y]); return setViewOffset.call(this, w, h, x, y, ...a); };
+  P.clearViewOffset = function () { if (offs.at(-1)) offs.push(null); return clearViewOffset.call(this); };
+  const until = async (ok) => { const t0 = performance.now(); while (!ok()) { assert.ok(performance.now() - t0 < 8000, '기다리다 끝남'); await new Promise((res) => setTimeout(res, 2)); } };
+  try {
+    await stage.setVenue(jamsil, {});
+    stage.setMode('overview');
+    let frames = 0;
+    stage.on('frame', () => frames++);
+    await until(() => offs.length === 4);
+    const live = frames;
+    stage.wake();
+    await until(() => offs.includes(null));
+    const cut = offs.indexOf(null);
+    assert.ok(cut < 10, '다 모으기 전에 버린다');
+    await until(() => offs.length === cut + 11);
+    const shots = offs.slice(cut + 1);
+    for (const i of [0, 1]) {
+      assert.deepEqual(shots.map((s) => Math.round(s[i] * 100)).sort((a, b) => a - b), [-45, -35, -25, -15, -5, 5, 15, 25, 35, 45]);
+    }
+    assert.ok(frames > live);
+    const [draws, seen] = [st.draws, frames];
+    await new Promise((res) => setTimeout(res, 100));
+    assert.deepEqual([st.draws, frames, offs.length], [draws, seen, cut + 11]); // 다 모으면 아무것도 그리지 않는다
+  } finally { Object.assign(P, { setViewOffset, clearViewOffset }); stage.dispose(); }
+});

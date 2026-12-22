@@ -78,6 +78,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { buildScene as buildBallpark } from './ballpark-scene.js';
 import { buildScene as buildFestival } from './festival-scene.js';
 
@@ -132,13 +134,13 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.75, 0.55, 1.0);
   composer.addPass(bloom);
   const grade = new ShaderPass(new THREE.ShaderMaterial({
-    toneMapped: false,
+    toneMapped: false, transparent: true, blending: THREE.NoBlending, // 섞기는 멈춘 뒤 장을 겹칠 때만 켠다(part 가 그 장의 몫)
     uniforms: {
       tDiffuse: { value: null }, exposure: { value: 1 }, contrast: { value: 1 }, saturation: { value: 1 },
-      tint: { value: new THREE.Vector3(1, 1, 1) }, vignette: { value: 0 }, grain: { value: 0 }, seed: { value: 0 },
+      tint: { value: new THREE.Vector3(1, 1, 1) }, vignette: { value: 0 }, grain: { value: 0 }, seed: { value: 0 }, part: { value: 1 },
     },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform sampler2D tDiffuse; uniform float exposure, contrast, saturation, vignette, grain, seed; uniform vec3 tint; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float exposure, contrast, saturation, vignette, grain, seed, part; uniform vec3 tint; varying vec2 vUv;
       vec3 fit(vec3 v) { vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081; return a / b; }
       void main() {
         vec3 c = texture2D(tDiffuse, vUv).rgb * exposure / 0.6;
@@ -152,15 +154,37 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
         c *= mix(tint, vec3(1.0), smoothstep(0.0, 0.55, l));
         c *= 1.0 - vignette * smoothstep(0.35, 1.0, length((vUv - 0.5) * vec2(1.25, 1.45)));
         c += (fract(sin(dot(gl_FragCoord.xy + seed, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * grain;
-        gl_FragColor = vec4(c, 1.0);
+        gl_FragColor = vec4(c, part);
       }`,
   }));
   composer.addPass(grade);
+  // 멈춘 화면 다듬기: 순환을 끄기 전 마지막 한 장을, 카메라만 화소 하나 안에서 옮긴 SHOTS 장의 평균으로 바꾼다(가는 줄의 끊김 · 튀는 점). shot 0 은 평소, 1~SHOTS 는 겹치는 중. 휴대폰은 한 장 그대로
+  const SHOTS = low ? 1 : 10;
+  let shot = 0, avg = null, blit = null;
+  if (!low) {
+    avg = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+    blit = new FullScreenQuad(new THREE.ShaderMaterial({ ...CopyShader, uniforms: { tDiffuse: { value: avg.texture }, opacity: { value: 1 } }, toneMapped: false }));
+    const paint = grade.render.bind(grade), mat = grade.material;
+    grade.render = (r, write, read) => {
+      if (!shot) return paint(r, write, read);
+      avg.setSize(canvas.width, canvas.height);
+      grade.uniforms.part.value = 1 / shot; // 앞 장들 위에 이만큼 얹으면 늘 지금까지의 평균이다
+      mat.blending = THREE.NormalBlending;
+      grade.renderToScreen = r.autoClear = false;
+      paint(r, avg, read);
+      r.autoClear = true;
+      mat.blending = THREE.NoBlending;
+      grade.uniforms.part.value = 1;
+      r.setRenderTarget(null);
+      blit.render(r);
+    };
+  }
   // 후처리 셰이더는 여기서 한꺼번에 짓기 시작한다 — 처음 그릴 때 지으면 하나 짓고 기다리기를 되풀이해, 처음 여는 사람의 화면이 0.5초 굳는다
   const flat = new THREE.PlaneGeometry().deleteAttribute('normal'), passes = new THREE.Scene(); // 패스가 쓰는 판에는 법선이 없다(있으면 다른 셰이더가 된다)
   for (const p of [gtao, bloom]) for (const m of Object.values(p ?? {}).flat()) if (m?.isMaterial && m !== gtao?.normalMaterial) passes.add(new THREE.Mesh(flat, m));
   compileIn(composer.renderTarget1, passes);
   compileIn(null, new THREE.Mesh(flat, grade.material)); // 화면에 바로 그리는 마지막 패스는 나가는 색 공간이 달라 셰이더도 다르다
+  if (blit) { compileIn(avg, new THREE.Mesh(flat, grade.material)); compileIn(null, new THREE.Mesh(flat, blit.material)); }
   function compileIn(target, what) {
     const rt = renderer.getRenderTarget();
     renderer.setRenderTarget(target);
@@ -626,10 +650,11 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   function frame(now) {
     if (anim || !sc || sc.busy || model.kind === 'festival' || (mode === 'preview' && !reducedMotion)) stillAt = now + SETTLE;
     const still = now >= stillAt;
-    raf = still ? 0 : requestAnimationFrame(frame);
+    shot = still ? shot + 1 : 0;
+    raf = shot >= SHOTS ? 0 : requestAnimationFrame(frame);
     const dt = clamp((now - last) / 1000, 0, 0.1); // 깨운 직후의 프레임 시각은 깨운 때보다 조금 이를 수 있다
     last = now;
-    if (sc) {
+    if (sc && shot < 2) { // 겹치는 동안 장면의 시간은 멈춘다
       if (anim) {
         const e = clamp((now - anim.t0) / anim.dur, 0, 1), s = ease(e);
         const to = restPose(), f = anim.from;
@@ -668,7 +693,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       if (sc.shadowDirty) { renderer.shadowMap.needsUpdate = true; sc.shadowDirty = false; }
     }
     // 안개는 보는 거리에 맞춰 옅게 — 세로 화면처럼 멀리 물러난 전체 보기가 안개에 묻히지 않는다
-    applyLook(dt);
+    if (shot < 2) applyLook(dt);
     scene.fog.density = Math.min(lk.fog, 0.45 / camera.position.distanceTo(curTarget));
     // 가까운 면: 눈높이 시야는 바짝, 멀리서는 깊이 정밀도를 위해 멀리
     camera.near = look && !anim ? 0.1 : clamp(camera.position.distanceTo(curTarget) * 0.012, 0.1, 6);
@@ -678,13 +703,15 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     shift.x += ((orbiting ? ringAt(orbit.sx, orbit.az) : mode === 'section' ? (insets.left - insets.right) / 2 : 0) - shift.x) * sk;
     shift.y += ((orbiting ? ringAt(orbit.sy, orbit.az) : 0) - shift.y) * sk;
     shift.snap = false;
-    if (Math.abs(shift.x) + Math.abs(shift.y) > 0.25) camera.setViewOffset(width, height, -shift.x, -shift.y, width, height);
+    const j = (shot * 7 + 8) % SHOTS, at = (i) => ((i + 0.5) / SHOTS - 0.5) / renderer.getPixelRatio(); // 가운데 가까이에서 시작해 가로·세로를 고르게 한 번씩 — 다 더하면 치우침이 0
+    if (shot) camera.setViewOffset(width, height, at(j) - shift.x, at((j * 3) % SHOTS) - shift.y, width, height);
+    else if (Math.abs(shift.x) + Math.abs(shift.y) > 0.25) camera.setViewOffset(width, height, -shift.x, -shift.y, width, height);
     else if (camera.view) camera.clearViewOffset();
     camera.updateProjectionMatrix();
     composer.readBuffer = composer.renderTarget2; // 켜진 패스 수가 홀수면 두 대상이 프레임마다 뒤바뀐다 — 장면은 늘 다중표본 대상에
     composer.writeBuffer = composer.renderTarget1;
     if (sc) composer.render(dt); // 첫 구장이 서기 전에는 그릴 것이 없다(기다리는 화면이 덮고 있다)
-    emit('frame');
+    if (shot < 2) emit('frame');
   }
   start();
 
@@ -896,6 +923,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       quiet(() => gtao?.dispose());
       quiet(() => bloom.dispose());
       quiet(() => grade.dispose());
+      quiet(() => { avg?.dispose(); blit?.material.dispose(); blit?.dispose(); });
       quiet(() => composer.dispose());
       quiet(() => renderer.dispose());
       quiet(() => renderer.forceContextLoss()); // 컨텍스트를 버려야 그래픽 메모리가 바로 풀린다(위 정리만으로는 캔버스가 쥐고 있다)
