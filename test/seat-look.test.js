@@ -482,7 +482,7 @@ test('잠실 좌석 시야: 제 지붕에 가린 탑의 빛은 막히고, 트인
   sc.dispose();
 });
 
-test('건너편 내야 스탠드를 낮추는 몫은 잠실 좌석 시야(high)에만 걸리고, 의자 · 관중 · 통로가 함께 내려간다', async () => {
+test('건너편 내야를 낮추고 외야를 올리는 몫은 잠실 좌석 시야(high)에만 걸리고, 의자 · 관중 · 통로가 함께 바뀐다', async () => {
   for (const [id, quality, want] of [['jamsil', 'high', 1], ['jamsil', 'low', 0], ['gocheok', 'high', 0]]) {
     const m = buildVenueModel(BALLPARKS.find((p) => p.id === id)), sc = await buildScene(m, { quality, signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
     const deep = new Set(), lib = THREE.ShaderLib.physical, first = m.sections.find((s) => s.kind === 'seats').id;
@@ -491,7 +491,7 @@ test('건너편 내야 스탠드를 낮추는 몫은 잠실 좌석 시야(high)�
       if (!o.material?.onBeforeCompile || o.material.isShaderMaterial) return;
       const sh = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
       o.material.onBeforeCompile(sh);
-      if (sh.uniforms.uDeep) { deep.add(sh.uniforms.uDeep); used += sh.vertexShader.includes('uDeep * step(-70.0'); }
+      if (sh.uniforms.uDeep) { deep.add(sh.uniforms.uDeep); used += sh.vertexShader.includes('uDeep * smoothstep(40.0'); }
     });
     assert.ok(used >= 3 && deep.size === 1, `${id}: 식을 쓰는 재질 ${used} · 값 ${deep.size}`);
     for (const [mode, payload] of [['seat', { sectionId: first, row: 0, seat: 0 }], ['section', { sectionId: first }], ['overview', null]]) {
