@@ -438,8 +438,10 @@ async function cityLights(cx, cz, clear, low, px, glowTex, towers, step, blocks 
       }
       if (h) {
         const [wx, wz] = world(x + ox - sp / 2, z + oz - sp * 0.625);
+        const near = (b) => Math.hypot(b[0] - wx, b[1] - wz) < (Math.min(b[2], b[4]) + Math.min(nx * sp, nz * sp * 1.25)) / 2 + 4;
+        if (blocks.length && h >= 45) h = 18 + (h - 45) * 0.35; // 높은 건물은 실제 자리의 것만 솟는다 — 지어낸 고층 무리는 낮춘다
         const third = [-0.5, -1 / 6, 1 / 6, 0.5]; // 바닥을 3등분한 격자 — 칸이 가장 좁은 길보다 작다
-        if (road && third.some((u) => third.some((v) => road(...world(x + ox - sp / 2 + u * nx * sp, z + oz - sp * 0.625 + v * nz * sp * 1.25))))) h = 0; // 불빛은 땅에 남는다
+        if (blocks.some(near) || road && third.some((u) => third.some((v) => road(...world(x + ox - sp / 2 + u * nx * sp, z + oz - sp * 0.625 + v * nz * sp * 1.25))))) h = 0; // 불빛은 땅에 남는다
         else if (!clear(wx, wz)) {
           boxes.push([wx, wz, nx * sp, h, nz * sp * 1.25, -0.31]);
           if (h > 40) red.push(wx, h + 1.2, wz); // 높은 건물 옥상의 항공 장애등
@@ -456,6 +458,7 @@ async function cityLights(cx, cz, clear, low, px, glowTex, towers, step, blocks 
     put(Math.sin(a) * r, 0.4, Math.cos(a) * r, (0.9 + rnd() * 0.7) * (1 - 0.6 * smooth(r, 400, 2600)), 1, rnd() < 0.1);
   }
   boxes.push(...blocks);
+  for (const [x, z, , h] of blocks) if (h > 100) red.push(x, h + 1.2, z);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -489,17 +492,21 @@ async function cityLights(cx, cz, clear, low, px, glowTex, towers, step, blocks 
     boxMat.onBeforeCompile = (sh) => {
       sh.uniforms.uCity = gain; // 창 불빛도 도시 점과 같이 모드마다 가라앉는다(구역 보기 0.3 — 스탠드 바로 너머 건물 창이 큰 네모로 튀지 않게)
       sh.uniforms.uNear = near;
+      sh.uniforms.uTone = { value: blocks.length ? 1 : 0 };
       sh.uniforms.uPark = { value: new THREE.Vector2(cx, cz) };
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform vec2 uPark;\nvarying vec3 vWin;\nvarying float vFlood;')
+        .replace('#include <common>', '#include <common>\nuniform vec2 uPark;\nuniform float uTone;\nvarying vec3 vWin;\nvarying float vFlood, vGain;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
 vec2 toPark = uPark - instanceMatrix[3].xz;
 vFlood = max(dot(normalize((mat3(instanceMatrix) * normal).xz + 1e-5), normalize(toPark)), 0.0) / (1.0 + dot(toPark, toPark) / 90000.0); // 경기장 조명이 넘어와 닿는 만큼: 경기장을 보는 면만, 멀수록 약하게
 vec3 lp = position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
-float sideX = step(0.5, abs(normal.x));
-vWin = vec3(mix(lp.x, lp.z, sideX) / 2.4, lp.y / 3.1, (1.0 - step(0.5, normal.y)) * (float(gl_InstanceID) + 1.0 + 0.25 * sideX + 0.5 * step(0.0, normal.x + normal.z)));`);
+float sideX = step(0.5, abs(normal.x)), away = length(toPark);
+// 실제 지도 구장(uTone): 600m 밖의 창은 몇 칸을 한 칸으로 묶고 안개에 묻히는 만큼을 일부 되돌린다 — 먼 고층이 창 없는 회색 판으로 뭉개지지 않게. 건물 자리로만 정해 카메라가 움직여도 바뀌지 않는다
+float grid = mix(1.0, max(1.0, away / 600.0), uTone);
+vGain = 1.0 + uTone * 2.2 * smoothstep(250.0, 1000.0, away);
+vWin = vec3(mix(lp.x, lp.z, sideX) / (2.4 * grid), lp.y / (3.1 * grid), (1.0 - step(0.5, normal.y)) * (float(gl_InstanceID) + 1.0 + 0.25 * sideX + 0.5 * step(0.0, normal.x + normal.z)));`);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vWin;\nvarying float vFlood;\nuniform float uCity, uNear;\nfloat hh(float n) { return fract(sin(n) * 43758.5453); }')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWin;\nvarying float vFlood, vGain;\nuniform float uCity, uNear, uTone;\nfloat hh(float n) { return fract(sin(n) * 43758.5453); }')
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 if (vWin.z > 0.5) {
   vec2 cell = floor(vWin.xy), f = fract(vWin.xy), w = fwidth(vWin.xy);
@@ -511,7 +518,11 @@ if (vWin.z > 0.5) {
   totalEmissiveRadiance += uNear * vec3(0.022, 0.034, 0.062) * vFlood * mix(0.2, 1.0, smoothstep(1.0, 11.0, vWin.y)) * (0.7 + 0.6 * hh(vWin.z * 5.1)) * (1.0 - 0.25 * step(0.86, f.y)); // 층마다 바닥 선
   totalEmissiveRadiance += vec3(0.07, 0.05, 0.03) * (1.0 - smoothstep(0.0, 1.6, vWin.y)) * uCity; // 발치: 1층 상가와 가로등이 외벽 아래를 비춘다 — 상자가 땅에 선 건물로 읽힌다
   float lit = mix(on * m, ratio * 0.25, smoothstep(0.25, 0.7, max(w.x, w.y))); // 창이 화소보다 작아지면 평균 밝기로(반짝이지 않게)
-  totalEmissiveRadiance += mix(vec3(0.1, 0.15, 0.27), vec3(0.26, 0.19, 0.11), step(0.75, hh(vWin.z * 2.9))) * lit * uCity * (1.0 + 0.8 * uNear);
+  vec3 tone = mix(vec3(0.1, 0.15, 0.27), vec3(0.26, 0.19, 0.11), step(0.75, hh(vWin.z * 2.9)));
+  // 실제 지도 구장(uTone): 집은 전구색이 많고 사무실은 흰빛이 많다 — 건물마다 그 비율이 다르고 창마다 갈린다
+  float pick = hh(vWin.z * 3.7 + cell.y * 2.3 + cell.x * 7.9), warm = 0.15 + 0.7 * hh(floor(vWin.z) * 2.9);
+  tone = mix(tone, pick < warm ? vec3(0.27, 0.19, 0.105) : pick < warm + 0.6 * (1.0 - warm) ? vec3(0.2, 0.205, 0.21) : vec3(0.12, 0.16, 0.25), uTone);
+  totalEmissiveRadiance += tone * lit * vGain * uCity * (1.0 + 0.8 * uNear);
 }`)
         .replace('#include <fog_fragment>', '#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 0.75 * smoothstep(250.0, 1000.0, vFogDepth));\n#endif');
     };

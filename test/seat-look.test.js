@@ -624,7 +624,7 @@ test('도시 건물: 잠실은 바닥이 길에 걸치지 않고, 다른 구장�
   const m = new THREE.Matrix4(), p = new THREE.Vector3();
   for (const quality of ['high', 'low']) {
     const { blocks, dots } = await city('jamsil', quality), n = blocks.count - jamsilBlocks.length; // 끝의 이웃 건물은 단지 안 제자리에 선다
-    assert.ok(n > (quality === 'high' ? 3400 : 35), `${quality} 도시 건물 ${n}`);
+    assert.ok(n > (quality === 'high' ? 3200 : 20), `${quality} 도시 건물 ${n}`);
     for (let i = 0; i < n; i++) {
       blocks.getMatrixAt(i, m);
       for (const u of [-0.5, 0.5]) for (const v of [-0.5, 0.5]) { p.set(u, 0, v).applyMatrix4(m); assert.ok(!jamsilRoad(p.x, p.z), `${quality} ${i} 가 길에 걸친다 ${p.x} ${p.z}`); }
