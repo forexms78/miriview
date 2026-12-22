@@ -1472,7 +1472,7 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     for (const [a, s] of [[a1 - T, -1], [a1 + T, 1]]) M.fence.flat(P(a, off, 0), P(a, wall[1], 0), P(a, wall[1], 1.62), P(a, off, 1.62), [s * ux, 0, s * uz], gray(1), uv);
     M.fence.flat(P(a1 - T, off, 1.62), P(a1 - T, wall[1], 1.62), P(a1 + T, wall[1], 1.62), P(a1 + T, off, 1.62), [0, 1, 0], gray(1), uv);
     M.fence.flat(P(a1 - T, off, 0), P(a1 + T, off, 0), P(a1 + T, off, 1.62), P(a1 - T, off, 1.62), [-nx, 0, -nz], gray(1), [[0.1, 0], [0.105, 0], [0.105, 1], [0.1, 1]]);
-    const tilt = (wall[1] - wall[0]) / (a1 - a0), mid = 35, at = wall[0] + tilt * (mid - a0) - 0.4, yaw = Math.atan2(-(uz + tilt * nz), ux + tilt * nx); // 앞벽은 외야 쪽으로 갈수록 파울선에 다가온다
+    const tilt = (wall[1] - wall[0]) / (a1 - a0), mid = 35, at = wall[0] + tilt * (mid - a0) - 0.2, yaw = Math.atan2(-(uz + tilt * nz), ux + tilt * nx); // 앞벽은 외야 쪽으로 갈수록 파울선에 다가온다
     for (const [da, y, hx, hy, hz] of [[0, 0.44, 2.5, 0.025, 0.18], [-2.2, 0.21, 0.04, 0.21, 0.15], [0, 0.21, 0.04, 0.21, 0.15], [2.2, 0.21, 0.04, 0.21, 0.15]]) { const c = P(mid + da, at + tilt * da, y); M.steel.box(c[0], c[1], c[2], hx, hy, hz, yaw, KIND.rail[1]); }
   }
 

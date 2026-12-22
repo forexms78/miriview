@@ -494,12 +494,16 @@ test('잠실 내야 구역마다 번호판이 하나씩 벽과 난간 높이 안
 });
 
 test('잠실 불펜은 더그아웃과 앞벽 사이에 꼭 맞고, 1층 어느 자리에서도 울타리가 내야와 파울선에 선 선수를 가리지 않는다', async () => {
-  const { m } = await jamsil(), g = m.geo, h = Math.SQRT1_2;
+  const { m, sc } = await jamsil(), g = m.geo, h = Math.SQRT1_2;
   const uv = (x, z) => [(Math.abs(x) - z) * h, (Math.abs(x) + z) * h];
-  const wall = Array.from({ length: 4001 }, (_, k) => { const p = g.pointAt('infield', k / 4000, 0); return [p.x, p.z]; });
+  // 불펜 안(파울선에서 10m)에서 바깥으로 쏘아 처음 닿는 면까지 — 1m 높이는 앞벽 완충재, 0.44m 는 긴 의자
+  const solids = []; sc.group.updateMatrixWorld(true); sc.group.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && ![o.material].flat()[0].transparent) solids.push(o); });
+  const face = (k, a, y) => 10 + new THREE.Raycaster(new THREE.Vector3(k * h * (a + 10), y, h * (10 - a)), new THREE.Vector3(k * h, 0, h), 0, 9).intersectObjects(solids, false)[0]?.distance;
   for (const k of [-1, 1]) {
-    const side = wall.filter(([x]) => x * k > 0).map(([x, z]) => uv(x, z));
-    PEN.a.forEach((a, i) => { const near = side.reduce((p, q) => (Math.abs(q[0] - a) < Math.abs(p[0] - a) ? q : p)); assert.ok(Math.abs(near[1] - PEN.wall[i]) < 0.05, `along ${a} 앞벽 ${near[1]}`); });
+    const wall = (a) => PEN.wall[0] + ((a - PEN.a[0]) / (PEN.a[1] - PEN.a[0])) * (PEN.wall[1] - PEN.wall[0]);
+    for (const a of [PEN.a[0] + 0.3, 35, PEN.a[1] - 0.3]) { const o = face(k, a, 1); assert.ok(Math.abs(o - wall(a)) < 0.05, `along ${a} 앞벽 ${o}, 불펜 끝 ${wall(a)}`); }
+    const back = wall(35) - face(k, 35, 0.44) - 0.36; // 의자 깊이 0.36
+    assert.ok(back > -0.02 && back < 0.06, `긴 의자가 앞벽에서 ${back}m`);
     for (const d of g.dugouts) for (const t of d.t) { const p = g.pointAt('infield', t, -1.9); if (p.x * k > 0) assert.ok(uv(p.x, p.z)[0] < PEN.a[0] - 0.8, `더그아웃 끝 ${uv(p.x, p.z)[0]}`); }
   }
   // 투수판에서 홈플레이트까지 18.44m, 모두 울타리와 벽 사이
