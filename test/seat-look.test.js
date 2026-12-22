@@ -51,12 +51,13 @@ for (const id of ['jamsil', 'gocheok']) {
     const m = buildVenueModel(BALLPARKS.find((p) => p.id === id));
     const sc = await buildScene(m, { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
 
-    const seen = new Set(), done = new Set();
+    const seen = new Set(), done = new Set(), frags = [];
     sc.group.traverse((o) => {
       for (const mat of [o.material ?? []].flat()) {
         const lib = mat.isMeshStandardMaterial ? THREE.ShaderLib.physical : THREE.ShaderLib.basic;
         const sh = mat.isShaderMaterial ? mat : { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
         if (sh !== mat) mat.onBeforeCompile(sh);
+        frags.push([o, sh.fragmentShader]);
         for (const src of [sh.vertexShader, sh.fragmentShader]) {
           for (const s of src.replace(/\/\/.*|^\s*#.*/gm, '').split(/[;{}]/)) if (/\buSeatV\b/.test(s) && !/\buniform\b/.test(s)) seen.add(s.replace(/\s+/g, ' ').trim());
         }
@@ -70,6 +71,19 @@ for (const id of ['jamsil', 'gocheok']) {
       done.add(k);
     }
     assert.equal(done.size, BEFORE.length, `찾지 못한 식: ${BEFORE.filter((_, k) => !done.has(k)).map((b) => b[0])}`);
+
+    // 가림(그림자 없는 탑)은 three 셰이더의 글자를 찾아 끼운다 — three 판이 바뀌어 그 글자가 없어지면 소리 없이 빠지므로, 끼워졌는지 본다
+    const shut = frags.filter(([, s]) => s.includes('float openK')), roofed = frags.filter(([, s]) => /varying vec3 vRow/.test(s));
+    assert.ok(shut.length >= 2 && roofed.length >= 3, `가림을 쓰는 재질을 찾지 못했다(${shut.length} · ${roofed.length})`);
+    for (const [, s] of shut) assert.equal(s.split('directLight.color *= openK;').length, 2, '줄 사이 바닥 가림이 등 반복문에 끼워지지 않았다');
+    for (const [, s] of roofed) assert.equal(s.split('directLight.color *= mix(1.0, vRow.z').length, 2, '지붕 그늘이 등 반복문에 끼워지지 않았다');
+    // 디딤판은 색 밝기로 고른다: 위를 보는 콘크리트 꼭짓점이 문턱 아래에 넉넉히 있고, 문턱에 걸친 색은 없다
+    const [conc, src] = shut.find(([o]) => o.geometry.attributes.color), [, lo, hi] = src.match(/float openK = .*?smoothstep\(([\d.]+), ([\d.]+), cl\)/).map(Number);
+    const { color, normal } = conc.geometry.attributes, up = [];
+    for (let i = 0; i < normal.count; i++) if (normal.getY(i) > 0.7) up.push(0.2126 * color.getX(i) + 0.7152 * color.getY(i) + 0.0722 * color.getZ(i));
+    const floor = up.filter((v) => v <= lo).length / up.length;
+    assert.ok(floor > 0.2 && floor < 1, `디딤판으로 고른 바닥 몫 ${floor}`);
+    assert.equal(up.filter((v) => v > lo && v < hi).length, 0, '문턱에 걸친 바닥 색이 있다');
 
     // 등 · 하늘빛: 앉았다가 나오면 전체 보기 · 구역 보기의 값이 예전 상수로 되돌아온다
     const lights = [];

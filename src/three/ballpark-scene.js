@@ -1889,7 +1889,8 @@ $2`);
   // 지붕 그늘(처마에서 들어간 깊이)은 머리 위에서 오는 빛에만 — 맞은편 탑의 낮은 빛(높이각 17° 아래)은 처마 밑으로 그대로 들어오고 30° 를 넘으면 다 가린다
   const ROOF_K = 'mix(1.0, vRow.z, smoothstep(0.3, 0.5, inverseTransformDirection(directLight.direction, viewMatrix).y))';
   // 좌석 줄 사이 바닥(위를 보는 짙은 디딤판)은 앞뒤 의자에 가려 낮은 각의 탑 빛을 거의 못 받는다(여섯 등이 다 그림자를 드리울 때의 밝기에 맞춘 값)
-  const SHUT = `float openK = 1.0 - ${low ? '0.4' : '0.62'} * uSeatV * (1.0 - smoothstep(0.0118, 0.0125, cl)) * step(0.7, inverseTransformDirection(normal, viewMatrix).y);\n` + leak('openK');
+  const TREAD = KIND.tread[1].r * 0.2126 + KIND.tread[1].g * 0.7152 + KIND.tread[1].b * 0.0722; // 디딤판 색의 밝기 — 이보다 어두운 바닥만 고른다
+  const SHUT = `float openK = 1.0 - ${low ? '0.4' : '0.62'} * uSeatV * (1.0 - smoothstep(${(TREAD * 1.03).toFixed(5)}, ${(TREAD * 1.08).toFixed(5)}, cl)) * step(0.7, inverseTransformDirection(normal, viewMatrix).y);\n` + leak('openK');
   const seatPaint = (mat, key, body) => {
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uSeatV = seatV;
