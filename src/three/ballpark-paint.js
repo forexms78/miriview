@@ -532,6 +532,37 @@ export const towerAds = () => paint(1024, 330, (x) => {
   });
 });
 
+// 잠실 외야 뒤 광고 띠: 지어낸 상호를 틈 없이 이은 넷 줄(한 줄 2048 × 64 = 48m × 1.6m). 판마다 폭과 바탕이 다르다
+const RIM_ADS = [
+  [['모을빛 조명', '#17233f', '#e6e1d2', 5], ['느루 침대', '#cfccc2', '#23355f', 4], ['TRENVOQ', '#16181c', '#d8d4c8', 4], ['또랑샘 생수', '#1c6a86', '#eceadf', 5], ['포슬 감자칩', '#c9a13a', '#2a1d08', 4]],
+  [['차곡 저축은행', '#cfccc2', '#1d5a40', 6], ['바로켜 전기', '#8f2330', '#efe9dc', 4], ['둥실구름 여행', '#22497f', '#efe9dc', 5], ['KOVALIN', '#d5cfbd', '#22252c', 3], ['별솔찬 대학교', '#17233f', '#e6e1d2', 5]],
+  [['알밤톨톨 제과', '#6b3a22', '#efe3cc', 5], ['너울바위 건설', '#cfccc2', '#8f2330', 4], ['느루 침대', '#23355f', '#e6e1d2', 4], ['또랑샘 생수', '#d2d6d4', '#1c6a86', 5], ['TRENVOQ', '#8f2330', '#efe9dc', 4]],
+  [['둥실구름 여행', '#d5cfbd', '#22497f', 5], ['모을빛 조명', '#16181c', '#d9b54a', 5], ['별솔찬 대학교', '#1d5a40', '#e6e1d2', 5], ['차곡 저축은행', '#17233f', '#e6e1d2', 5], ['바로켜 전기', '#cfccc2', '#17233f', 4]],
+];
+export function rimAds() {
+  const draw = (x) => RIM_ADS.forEach((row, r) => {
+    const k = 2048 / row.reduce((n, a) => n + a[3], 0);
+    let l = 0;
+    x.textBaseline = 'middle';
+    x.textAlign = 'center';
+    for (const [name, bg, fg, w] of row) {
+      x.fillStyle = bg;
+      x.fillRect(l, r * 64, w * k, 64);
+      x.fillStyle = fg;
+      x.font = `800 42px ${FONT}`;
+      x.fillText(name, l + (w * k) / 2, r * 64 + 34, w * k - 40);
+      l += w * k;
+      x.fillStyle = '#0b0d12';
+      x.fillRect(l - 3, r * 64, 3, 64);
+    }
+    x.fillRect(0, r * 64, 2048, 3);
+    x.fillRect(0, r * 64 + 61, 2048, 3);
+  });
+  const map = paint(2048, 256, draw, false);
+  if (document.fonts?.status !== 'loaded') document.fonts?.ready.then(() => { draw(map.image.getContext('2d')); map.needsUpdate = true; }); // 글꼴이 늦게 실리면 다시 그린다
+  return map;
+}
+
 // 잠실 구역 번호판: 한 칸 128 × 160 을 8열로. 레드석은 붉은 판, 나머지는 남색 판에 왼쪽 위 '블록 Block'(밑줄), 아래 큰 숫자(2023 · 2018 사진). 마지막 칸은 글자 없는 뒷면이다
 // uv(k) 는 k 번 칸의 [왼쪽, 아래, 오른쪽, 위]
 export function blockPlates(list) {
