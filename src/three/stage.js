@@ -44,6 +44,7 @@
 //     environment                   (없어도 된다) 반사용 환경 그림 — 등장방형(mapping = EquirectangularReflectionMapping) 텍스처 한 장.
 //                                     stage 는 scene.environment 에 걸기만 한다(three 가 처음 쓸 때 PMREM 으로 바꾸고, 텍스처를 dispose 하면 같이 버린다).
 //                                     만들고 버리는 것은 장면 몫이다. 표준 재질(MeshStandardMaterial)만 영향을 받는다
+//     busy                          (없어도 된다) 늦게 받은 그림을 올리거나 서서히 드러내는 중이면 true — 그동안은 가만히 있어도 stage 가 그리기를 끄지 않는다
 //     shadowDirty                   (없어도 된다) 그림자를 다시 구워야 하면 true 로 둔다 — stage 가 다음 프레임에 한 번 굽고 false 로 돌린다
 //   데우기: setVenue 는 새 장면의 첫 프레임 전에 group 안 모든 재질(visible=false 인 것도)의 셰이더를 미리 짓는다.
 //     그러니 나중에 쓸 메시·재질(구역 강조, 좌석 표시)도 buildScene 안에서 만들어 group 에 넣어 둔다 — 조작 중에 새로 만들면 그 프레임이 멈춘다
@@ -610,7 +611,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
 
   // ---- 프레임 ----
   function frame(now) {
-    if (anim || !sc || model.kind === 'festival' || (mode === 'preview' && !reducedMotion)) stillAt = now + SETTLE;
+    if (anim || !sc || sc.busy || model.kind === 'festival' || (mode === 'preview' && !reducedMotion)) stillAt = now + SETTLE;
     const still = now >= stillAt;
     raf = still ? 0 : requestAnimationFrame(frame);
     const dt = clamp((now - last) / 1000, 0, 0.1); // 깨운 직후의 프레임 시각은 깨운 때보다 조금 이를 수 있다
