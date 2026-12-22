@@ -99,21 +99,18 @@ for (const id of ['jamsil', 'gocheok']) {
     assert.ok(floor > 0.2 && floor < 1, `디딤판으로 고른 바닥 몫 ${floor}`);
     assert.equal(up.filter((v) => v > lo && v < hi).length, 0, '문턱에 걸친 바닥 색이 있다');
 
-    // 등 · 하늘빛: 앉았다가 나오면 전체 보기 · 구역 보기의 값이 예전 상수로 되돌아온다
+    // 등 · 하늘빛의 색은 세 보기가 같다(한 경기장). 전체 보기에 도착하면 탑마다 세기가 고르다
     const lights = [];
     sc.group.traverse((o) => { if ((o.isSpotLight && o.userData.w !== undefined) || o.isHemisphereLight) lights.push(o); });
     const settle = (mode, payload) => { if (payload) sc.view(mode, payload, 1.6); sc.look(mode); for (let i = 0; i < 300; i++) sc.update(1 / 60, i / 60); };
     const look = () => lights.map((l) => (l.isSpotLight ? [l.angle, l.penumbra, l.decay, ...l.color] : [...l.color, ...l.groundColor]));
-    const old = lights.map((l) => (l.isSpotLight ? [((id === 'gocheok' ? 33 : 27) * Math.PI) / 180, 1, id === 'gocheok' ? 0 : 0.7, 0.86, 0.93, 1] : [0.1, 0.19, 0.4, 0.1, 0.2, 0.2]));
-    const near = (a, b) => a.flat().every((v, i) => Math.abs(v - b.flat()[i]) < 1e-9);
     const s = m.sections.find((x) => x.kind === 'seats');
     assert.equal(lights.length, 7);
-    settle('overview'); assert.ok(near(look(), old), '처음 전체 보기');
-    settle('seat', { sectionId: s.id, row: 0, seat: 0 }); assert.ok(!near(look(), old), '좌석 시야에서는 달라야 한다');
-    const seat = look();
-    settle('section', { sectionId: s.id }); assert.ok(near(look(), seat), '구역 보기와 좌석 시야는 같은 빛이다');
-    settle('overview'); assert.ok(near(look(), old), '나온 뒤 전체 보기');
-    for (const l of lights.filter((x) => x.isSpotLight)) assert.ok(Math.abs(l.intensity - 5 * l.userData.w * 100 ** old[0][2]) < 1e-3, '전체 보기의 등 세기');
+    settle('overview'); const all = look();
+    settle('seat', { sectionId: s.id, row: 0, seat: 0 }); assert.deepEqual(look(), all);
+    settle('section', { sectionId: s.id }); assert.deepEqual(look(), all);
+    settle('overview');
+    for (const l of lights.filter((x) => x.isSpotLight)) assert.ok(Math.abs(l.intensity - 5 * 0.75 * l.userData.w * 100 ** l.decay) < 1e-3, '전체 보기의 등 세기');
   });
 }
 
