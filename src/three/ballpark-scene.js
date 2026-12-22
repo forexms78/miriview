@@ -820,7 +820,7 @@ export async function buildScene(model, { quality, signage, step }) {
   const environment = environmentMap(posts.map((p) => ({ dir: new THREE.Vector3(p.x - center[0], p.y, p.z - center[2]).normalize(), intensity: p.w * TOWER.power * 0.15 })));
   owned.push(environment);
 
-  const shadeOn = { value: new THREE.Vector2(1, 1) }; // 그라운드가 그림자 등 둘의 그늘을 받는가 — 잠실은 가까이 보는 동안 aim 이 끈다
+  const shadeOn = { value: new THREE.Vector2(1, 1) }, wallShade = { value: new THREE.Vector2(1, 1) }; // 그라운드 · 앞벽(콘코스 바닥까지)이 그림자 등 둘의 그늘을 받는가 — 잠실은 그라운드는 가까이 보는 동안, 앞벽은 구역 보기 동안 aim 이 끈다
   const mow = { value: 0 }, skyK = { value: SKY.overview }, domeK = { value: g.dome ? 0.6 : 0 }, domeOpen = { value: 1 }, domeBounce = { value: 1 }, skyFog = new THREE.Color(); // 하늘은 좌석 시야에서만 제 밝기. domeK: 돔 천장과 안쪽 벽이 등 빛을 받는 만큼(update 가 모드에 맞춰 섞는다). domeOpen: 전체 보기에서 돔을 잘라 여는 만큼
   let domeWash = null, roofTop = null;
   const capped = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', leak('1.0')); }; // 가까운 탑의 빛을 60m 값에서 멈추기만 한다(leak)
@@ -2334,7 +2334,16 @@ $2`);
   const conc = seatPaint(standard({ vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }), 'conc', `c0.g > 1.5 * max(c0.r, c0.b) ? ${glsl3(REAL.grass)} * cl / 0.154 : ${glsl3(REAL.conc)} * min(1.0, sqrt(cl / 0.07))`);
   if (surf) {
     const paint = conc.onBeforeCompile;
-    conc.onBeforeCompile = (sh) => { paint(sh); wearConc(sh, surf.u, 'sweep'); };
+    conc.onBeforeCompile = (sh) => {
+      paint(sh);
+      wearConc(sh, surf.u, 'sweep');
+      // 구역 보기의 크림색 벽과 콘코스 바닥: 54~86m 앞의 지붕 끝이 칼 같은 선으로 가로지른다(317) — 그라운드(uShadeOn)와 같은 까닭으로 실제 등판이면 십수 m 로 풀릴 선이다.
+      // 그늘 지도 대신 고른 값(0.6 = 볕과 그늘의 사이)을 준다. 의자 밑 디딤판은 그대로 그늘을 받는다. isCream 은 wearConc 의 것
+      sh.uniforms.uWallShade = wallShade;
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec2 uWallShade;')
+        .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\nbool openWall = isCream > 0.5 || distance(c0, ${glsl(KIND.walk[1])}) < 0.002;`)
+        .replace('( directLight.visible && receiveShadow ) ? getShadow( spotShadowMap', 'openWall && uWallShade[ i ] < 0.5 ? mix( 1.0, 0.6, spotLightShadow.shadowIntensity ) : ( directLight.visible && receiveShadow ) ? getShadow( spotShadowMap');
+    };
   }
   solid(M.conc.geometry(), conc).name = 'conc';
   // 외벽 콘크리트: 광장 가로등 빛(aPlaza — 벽 아래쪽이 등 자리마다 밝고 위로 가라앉는다)과 1.5m 마다 거푸집 줄눈(세로 면만)
@@ -2880,6 +2889,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       cur.rank = rank.slice(0, 2).join();
       cur.narrow = near && cur.mode; // 좁힌 지도를 어느 보기에서 구웠는지 — 사람 그늘은 좌석 시야에만 있어 구역과 오갈 때도 풀었다 건다
       shadeOn.value.set(+!(jamsil && near), +!(jamsil && near && posts[rank[1]].roof)); // 그림자가 풀린 장(shade 0)에 바뀐다
+      if (cur.mode === 'section') wallShade.value.copy(shadeOn.value); else wallShade.value.set(1, 1);
       if (near) seatAim.position.set(...P);
       seatAim.updateMatrixWorld();
       rank.forEach((pi, li) => place(towers[li], posts[pi]));

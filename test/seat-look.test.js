@@ -130,6 +130,14 @@ test('좌석 시야를 드나드는 비행은 끊기지 않는다', async (t) =>
   const bright = () => new Map(towers.map((l) => [l.userData.p, l.intensity / 100 ** l.decay])); // 거리 감쇠를 뺀 탑별 세기
   const seats = m.sections.filter((s) => s.kind === 'seats').sort((a, b) => a.center[0] - b.center[0]), left = seats[0], right = seats.at(-1);
   const ground = groundShade(sc.group);
+  let wall; // 앞벽과 콘코스 바닥: 구역 보기에서만 먼 지붕 끝의 그늘 선을 받지 않는다
+  sc.group.traverse((o) => {
+    if (o.name !== 'conc') return;
+    const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+    o.material.onBeforeCompile(sh);
+    wall = sh.uniforms.uWallShade;
+    assert.equal(sh.fragmentShader.split('openWall').length, 3);
+  });
   let contact = false;
   // 더그아웃 앞에는 접지 그늘이 있다: 앞 끝에서 0.3m 는 2.5m 보다 뚜렷이 어둡다
   sc.group.traverse((o) => {
@@ -148,9 +156,9 @@ test('좌석 시야를 드나드는 비행은 끊기지 않는다', async (t) =>
     sc.shadowDirty = false;
     let before = bright();
     for (let i = 0; i < 120; i++) {
-      const posts = towers.map((l) => l.userData.p), was = [...ground.value].join();
+      const posts = towers.map((l) => l.userData.p), was = [...ground.value, ...wall.value].join();
       sc.update(1 / 60, i / 60);
-      if ([...ground.value].join() !== was) { flips++; assert.ok(towers[0].shadow.intensity <= 0.1, `${name} ${i}프레임: 그림자가 걸린 채 그라운드의 그늘을 켜고 껐다(${towers[0].shadow.intensity})`); }
+      if ([...ground.value, ...wall.value].join() !== was) { flips++; assert.ok(towers[0].shadow.intensity <= 0.1, `${name} ${i}프레임: 그림자가 걸린 채 그라운드 · 앞벽의 그늘을 켜고 껐다(${towers[0].shadow.intensity})`); }
       const now = bright();
       for (const [p, v] of now) assert.ok(Math.abs(v / before.get(p) - 1) < 0.15, `${name} ${i}프레임: 탑 밝기 ${(v / before.get(p)).toFixed(2)}배`);
       const swapped = towers.some((l, k) => l.castShadow && l.userData.p !== posts[k]); // 그늘을 드리우는 두 등만 — 나머지는 순서가 바뀌어도 탑마다의 빛이 같다
@@ -161,6 +169,7 @@ test('좌석 시야를 드나드는 비행은 끊기지 않는다', async (t) =>
     }
     assert.equal(towers[0].shadow.intensity, 1);
     assert.deepEqual([...ground.value], mode === 'overview' ? [1, 1] : [0, +(towers[1].position.y > 40)], `${name}: 지붕 위 탑의 그늘은 그라운드에 없다`);
+    assert.deepEqual([...wall.value], mode === 'section' ? [...ground.value] : [1, 1], `${name}: 앞벽의 그늘`);
   };
   sc.look('overview', true);
   sc.update(1 / 60, 0);
