@@ -393,6 +393,10 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
   const keys = []; real.sc.group.traverse((o) => { if (o.isSpotLight && o.castShadow && o.userData.p) keys.push(o.position); });
   assert.equal(keys.length, 2);
   for (const p of keys) assert.ok(g.lights.slice(4).some((q) => Math.hypot(p.x - q.x, p.z - q.z) < 0.1), `그늘 등 ${p.x} ${p.z}`);
+  // 의자: 스치는 각의 반사도 함께 줄인다(빼면 맞은편 탑 빛이 등판을 하얗게 덮는다)
+  const lib = THREE.ShaderLib.physical, sh = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
+  real.all(/^seat_folded\.seat_plastic$/)[0].material.onBeforeCompile(sh);
+  assert.match(sh.fragmentShader, /specularF90 \*= gloss/);
   // 번짐(빛무리)은 모형 램프 높이에서 난다
   const lamps = spots(real.all(/^floodlight_far\.lamp$/)[0]);
   const halos = [];
