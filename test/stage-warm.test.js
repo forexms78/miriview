@@ -13,7 +13,8 @@ function WebGLFake() {
   // 상수는 이름마다 다른 번호. 만든 것 · 지운 것을 센다
   const codes = new Map(), code = (k) => codes.get(k) ?? codes.set(k, 1000 + codes.size).get(k);
   return (opt) => {
-    const live = {}, st = { live, lost: false, draws: 0, fences: 0, linked: 0 };
+    const live = {}, st = { live, lost: false, draws: 0, fences: 0, linked: 0, used: new Map(), ids: new Map() }; // used: 그려 본 [셰이더 × 대상(화면 · 색 · 그림자) × 섞기]
+    let prog = null, to = null, blend = false, rb = null;
     const made = (kind) => () => { if (st.lost && opt.nullWhenLost) return null; const o = { kind }; (live[kind] ??= new Set()).add(o); return o; };
     const gone = (kind) => (o) => { live[kind]?.delete(o); };
     const fn = {
@@ -23,12 +24,16 @@ function WebGLFake() {
       getParameter: (p) => (p === code('VERSION') ? 'WebGL 2.0' : p === code('SCISSOR_BOX') || p === code('VIEWPORT') ? new Int32Array(4) : 16384),
       getProgramParameter: (_, p) => (p === code('ACTIVE_UNIFORMS') || p === code('ACTIVE_ATTRIBUTES') ? 0 : true), getShaderParameter: () => true,
       getProgramInfoLog: () => '', getShaderInfoLog: () => '', getInternalformatParameter: () => new Int32Array([4]), checkFramebufferStatus: () => code('FRAMEBUFFER_COMPLETE'), getError: () => 0,
-      attachShader: (p, s) => { if (!p || !s) throw new TypeError('attachShader null'); }, linkProgram: () => { st.linked++; },
+      attachShader: (p, s) => { if (!p || !s) throw new TypeError('attachShader null'); p.name ??= s.name; }, linkProgram: () => { st.linked++; },
+      shaderSource: (s, t) => { s.name = t.match(/#define SHADER_NAME (.*)/)?.[1] || t.match(/#define SHADER_TYPE (.*)/)?.[1]; }, useProgram: (p) => { prog = p; },
+      bindFramebuffer: (t, f) => { if (t !== code('READ_FRAMEBUFFER')) to = f; }, bindRenderbuffer: (t, r) => { rb = r; }, renderbufferStorageMultisample: () => { rb.many = true; },
+      framebufferTexture2D: (t, a) => { if (to) (to.has ??= new Set()).add(a); }, framebufferRenderbuffer: (t, a) => { if (to) (to.has ??= new Set()).add(a + (rb?.many ? '여럿' : '')); },
+      enable: (c) => { if (c === code('BLEND')) blend = true; }, disable: (c) => { if (c === code('BLEND')) blend = false; },
       fenceSync: () => { st.fences++; return opt.fence === 'none' || st.lost ? null : { kind: 'sync' }; },
       getSyncParameter: (s) => { if (!s) throw new TypeError('getSyncParameter null'); return opt.fence === 'never' ? 0 : code('SIGNALED'); },
     };
     for (const k of ['Program', 'Shader', 'Buffer', 'Texture', 'Framebuffer', 'Renderbuffer', 'VertexArray']) { fn['create' + k] = made(k); fn['delete' + k] = gone(k); }
-    for (const k of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) fn[k] = () => { st.draws++; opt.onDraw?.(st); };
+    for (const k of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) fn[k] = () => { st.draws++; st.used.set([st.ids.get(prog) ?? (st.ids.set(prog, st.ids.size), st.ids.size - 1), to ? [...(to.has ?? [])].sort() : '화면', blend].join(), prog?.name); opt.onDraw?.(st); };
     return [new Proxy(fn, { get: (o, k) => (k in o ? o[k] : typeof k === 'string' && /^[A-Z]/.test(k) ? code(k) : () => {}), set: () => true }), st];
   };
 }
@@ -128,4 +133,21 @@ test('같은 구역이라도 12m 넘게 옮기는 비행은 짧게 하지 않는
   await go(A);
   assert.ok(await go(B) > 750);
   stage.dispose();
+});
+
+test('전체 보기에서 구역 · 좌석으로 처음 날아가는 동안 처음 그려지는 셰이더가 없다', async () => {
+  for (const [m, id] of [[jamsil, '120'], [gocheok, '119']]) { // 외야 — 전체 보기의 그림자 범위 밖에 있던 것이 드러나는 자리
+    const { stage, st } = open(), wait = (ms) => new Promise((res) => setTimeout(res, ms));
+    await stage.setVenue(m, { signage: { title: 'LG 트윈스 vs 두산 베어스', lines: [] } });
+    for (const s of m.sections) if (s.kind === 'seats') stage.setSeatStates(s.id, new Uint8Array(s.seatCount).map((_, k) => k % 3));
+    await new Promise((res) => { const off = stage.on('frame', () => { off(); res(); }); });
+    const was = new Set(st.used.keys()), linked = st.linked;
+    for (const [mode, p] of [['section', { sectionId: id }], ['seat', { sectionId: id, row: 4, seat: 5 }]]) {
+      stage.setMode(mode, p);
+      await wait(1300);
+      assert.deepEqual([...st.used].filter(([k]) => !was.has(k)).map(([, name]) => name), [], `${m.data.name} ${mode}`);
+    }
+    assert.equal(st.linked, linked);
+    stage.dispose();
+  }
 });

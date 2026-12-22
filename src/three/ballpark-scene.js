@@ -1935,7 +1935,8 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
     board.tex = texture(c);
     drawBoard(x, board.W, board.H, signage);
     const sbg = new THREE.Group();
-    const part = (geo) => { const m = new THREE.Mesh(geo, dark); m.castShadow = m.receiveShadow = true; sbg.add(m); return m; };
+    // 거르지 않는다: 이런 그림자가 달리 없는 구장(잠실 · 고척)에서 전체 보기의 그림자 범위 밖이라 빠지면, 외야로 날아가는 도중에 처음 그려져 멈칫한다
+    const part = (geo) => { const m = new THREE.Mesh(geo, dark); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; sbg.add(m); return m; };
     part(new THREE.BoxGeometry(s.width + 1.2, s.height + 1.2, 1.6));
     const face = new THREE.Mesh(new THREE.PlaneGeometry(s.width, s.height), basic({ map: board.tex, color: new THREE.Color(1.5, 1.5, 1.5) }));
     board.face = face.material;
