@@ -390,6 +390,38 @@ test('구역 보기에서 고른 구역의 좌석은 그림자 지도 안에 든
   }
 });
 
+test('잠실 좌석 시야: 제 지붕에 가린 탑의 빛은 막히고, 트인 탑의 빛은 그대로 온다', async () => {
+  const m = buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil')), sc = await buildScene(m, { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+  const roof = [], lamps = [];
+  let eave;
+  sc.group.traverse((o) => {
+    if (o.isSpotLight && o.userData.p) lamps.push(o);
+    if (o.name !== 'steel') return;
+    roof.push(o);
+    const sh = { uniforms: {}, vertexShader: '', fragmentShader: '' };
+    o.material.onBeforeCompile(sh);
+    eave = sh.uniforms;
+  });
+  for (const o of roof) o.material.side = THREE.DoubleSide; // 밑면은 아래를 본다 — 한쪽 면으로만 재면 위에서 오는 빛이 뚫고 지나간다
+  const enter = (mode, payload) => { if (payload) sc.view(mode, payload, 1.6); sc.look(mode, true); sc.update(1 / 60, 0); sc.group.updateMatrixWorld(true); };
+  let wrong = 0, shut = 0, all = 0;
+  for (const id of ['101', '104', '110', '118', '120', '205', '317', '411']) {
+    enter('seat', { sectionId: id, row: 4, seat: 9 });
+    assert.equal(eave.uEaveOn.value, 1);
+    const p = new THREE.Vector3(...m.seatPosition(id, 4, 9)).setY(m.seatPosition(id, 4, 9)[1] + 0.8);
+    lamps.forEach((l, i) => {
+      const e = eave.uEave.value[i], w = l.position.clone().sub(p), D = w.length(), past = (-(w.x * e.x + w.z * e.y) * e.w) / Math.max(w.y, 0.01) - e.z;
+      if (D > 75) return; // 그 너머는 풀린다
+      const hit = new THREE.Raycaster(l.position, w.clone().negate().normalize(), 2, D - 0.5).intersectObjects(roof).length > 0;
+      all++; shut += hit; wrong += hit !== past < 0;
+    });
+  }
+  assert.ok(all > 8 && shut > 6, `가린 탑 ${shut} / ${all}`);
+  assert.equal(wrong, 0, '지붕 모형과 식이 다르게 막는다');
+  for (const mode of ['section', 'overview']) { enter(mode, mode === 'section' && { sectionId: '101' }); assert.equal(eave.uEaveOn.value, 0, `${mode} 는 그대로다`); }
+  sc.dispose();
+});
+
 test('가로 화면 구역 보기: 내야 구역은 맨 앞줄이 화면 68% 에 온다 — 위층이 들어오고 아래 구역 이름과 겹치지 않는다', async () => {
   for (const venue of BALLPARKS) {
     const m = buildVenueModel(venue), sc = await buildScene(m, { quality: 'low', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
