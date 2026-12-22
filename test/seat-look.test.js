@@ -468,6 +468,14 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
     assert.ok(shine.includes('dugout_edge.steel'), '더그아웃 지붕 앞 테는 번지지 않는 칠');
     assert.ok(shine.includes('board_frame'), '짙은 칠의 반사를 끈다 — 켜 두면 백스크린과 더그아웃 지붕이 회색으로 뜬다');
   }
+  // 1 · 2 · 3루 베이스와 홈플레이트는 번짐 문턱을 넘지 않는 흰색(0.26)으로 짙은 칠 메시에 있다
+  {
+    const { position: p, color: c } = real.sc.group.getObjectByName('board_frame').geometry.attributes;
+    for (const [x, z] of [[19.397, -19.397], [0, -38.795], [-19.397, -19.397], [0, 0]]) {
+      const v = []; for (let i = 0; i < p.count; i++) if (Math.hypot(p.getX(i) - x, p.getZ(i) - z) < 0.31 && p.getY(i) < 0.1) v.push(c.getX(i));
+      assert.ok(v.length > 5 && v.every((r) => Math.abs(r - 0.26) < 1e-3), `${x}, ${z}: ${v.length} · ${Math.max(...v)}`);
+    }
+  }
   // 지붕보는 지붕 밑 뼈대처럼 가까이 볼 때만
   const girder = real.all(/^roof_girder\.steel$/)[0], seen = () => { let o = girder; while (o) { if (!o.visible) return false; o = o.parent; } return true; };
   real.sc.look('overview', true); assert.equal(seen(), false);

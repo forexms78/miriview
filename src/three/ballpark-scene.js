@@ -872,6 +872,7 @@ export async function buildScene(model, { quality, signage, step }) {
 
   // 모으는 메시들. conc 콘크리트 · steel 강철 · truss 지붕 밑 뼈대(위에서 보는 전체 보기에서는 숨긴다) · aisle 통로 계단(같은 면 위에 얹혀 깊이를 민다) · glow 발광체 · 나머지는 무늬 있는 면
   const M = Object.fromEntries(['conc', 'steel', 'truss', 'aisle', 'glow', 'pool', 'roofTop', 'pad', 'fence', 'ad', 'ribbon', 'room', 'net', 'glass', 'face', 'dpool', 'sign'].map((k) => [k, mesher()]));
+  const BK = jamsil && mesher(); // 잠실의 전광판 틀 · 백스크린 · 더그아웃 · 베이스와 분필 선: 콘크리트 색으로 옮기지 않고 반사도 없는 칠(matte)
   const up = [0, 1, 0], down = [0, -1, 0];
 
   const city = await cityLights(center[0], center[2], (x, z) => beyond(x, z) < PLAZA + ROAD + 3, low, px, glowTex, lamps.map((l) => Math.atan2(l.x - center[0], l.z - center[2])), step);
@@ -977,16 +978,17 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
     for (let i = 0; i < mn.count; i++) { v.set(mn.getX(i) * 1.8, mn.getY(i), mn.getZ(i) * 1.8).normalize(); mn.setXYZ(i, v.x, v.y, v.z); }
     solid(mound, groundMat).frustumCulled = false; // 그림자에 드리우는 것 가운데 이것만 재질이 달라 깊이 셰이더가 따로 든다 — 첫 굽기에서 등 화각 밖이라 빠지면 구역에 처음 들어가는 프레임에서 지어져 멈춘다
     // 베이스·홈플레이트·투수판과 타석·포수석 분필 선: 색 지도(9cm 선이 한 화소)로는 좌석 시야에서 흐려 사라진다 — 조명 받는 흰 판으로 얹는다(그림 위 2cm)
-    const chalk = color('#e6eae4'), up = [0, 1, 0], Y = 0.02;
-    for (const [x, z] of [[19.397, -19.397], [0, -38.795], [-19.397, -19.397]]) M.conc.box(x, 0.04, z, 0.19, 0.04, 0.19, Math.PI / 4, chalk);
-    M.conc.flat([-0.215, Y, -0.215], [0.215, Y, -0.215], [0.215, Y, 0], [-0.215, Y, 0], up, chalk);
-    M.conc.flat([-0.215, Y, 0], [0.215, Y, 0], [0, Y, 0.215], [0, Y, 0.215], up, chalk);
-    M.conc.box(0, 0.27, -18.44, 0.305, 0.025, 0.076, 0, chalk);
-    for (const [x, z, k] of penAt(PEN.rubber)) M.conc.box(x, 0.27, z, 0.305, 0.025, 0.076, Math.atan2(-1, k), chalk);
-    for (const [x, z, k] of penAt(PEN.plate)) M.conc.box(x, 0.01, z, 0.215, 0.01, 0.215, Math.atan2(-1, k), chalk);
+    // 잠실은 탑 빛이 세어 실제 흰 칠(0.8)이면 베이스가 등불처럼 번진다 — 번짐 문턱 아래에서 가장 희게 두는 값(흙보다 두 배 밝다)
+    const chalk = jamsil ? gray(0.26) : color('#e6eae4'), C = jamsil ? BK : M.conc, up = [0, 1, 0], Y = 0.02;
+    for (const [x, z] of [[19.397, -19.397], [0, -38.795], [-19.397, -19.397]]) C.box(x, 0.04, z, 0.19, 0.04, 0.19, Math.PI / 4, chalk);
+    C.flat([-0.215, Y, -0.215], [0.215, Y, -0.215], [0.215, Y, 0], [-0.215, Y, 0], up, chalk);
+    C.flat([-0.215, Y, 0], [0.215, Y, 0], [0, Y, 0.215], [0, Y, 0.215], up, chalk);
+    C.box(0, 0.27, -18.44, 0.305, 0.025, 0.076, 0, chalk);
+    for (const [x, z, k] of penAt(PEN.rubber)) C.box(x, 0.27, z, 0.305, 0.025, 0.076, Math.atan2(-1, k), chalk);
+    for (const [x, z, k] of penAt(PEN.plate)) C.box(x, 0.01, z, 0.215, 0.01, 0.215, Math.atan2(-1, k), chalk);
     const line = (x0, z0, x1, z1, w = 0.076) => {
       const l = Math.hypot(x1 - x0, z1 - z0), ox = ((z1 - z0) / l) * w * 0.5, oz = (-(x1 - x0) / l) * w * 0.5;
-      M.conc.flat([x0 - ox, Y, z0 - oz], [x1 - ox, Y, z1 - oz], [x1 + ox, Y, z1 + oz], [x0 + ox, Y, z0 + oz], up, chalk);
+      C.flat([x0 - ox, Y, z0 - oz], [x1 - ox, Y, z1 - oz], [x1 + ox, Y, z1 + oz], [x0 + ox, Y, z0 + oz], up, chalk);
     };
     const box = (x, z, w, d) => { line(x, z, x + w, z); line(x + w, z, x + w, z + d); line(x + w, z + d, x, z + d); line(x, z + d, x, z); };
     for (const sx of [-1, 1]) box(sx * 0.15 + (sx < 0 ? -1.22 : 0), -0.9, 1.22, 1.83); // 타석(그라운드 그림과 같은 자리)
@@ -1411,7 +1413,6 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     endCap(into, g, l.curve, l.t[0], -1, segs, into === M ? undefined : KIND.screen[1]);
     endCap(into, g, l.curve, l.t[1], 1, segs, into === M ? undefined : KIND.screen[1]);
   };
-  const BK = jamsil && mesher(); // 잠실의 전광판 틀과 백스크린: 좌석 시야에서도 콘크리트 색으로 옮기지 않는 검은 칠
   for (const l of g.lawns) plainSlope(l, 'lawn', l.y[0] + 0.3);
   if (g.backscreen) {
     const b = g.backscreen;
