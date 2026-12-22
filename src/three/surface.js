@@ -9,15 +9,19 @@ export function surfaces() {
   blank.needsUpdate = true;
   const u = Object.fromEntries(Object.keys(FILES).map((k) => [k, { value: blank }])), S = { u: { ...u, uSurf: { value: 0 } }, k: 0, load, step, dispose };
   let state = 'none', dead = false;
-  async function load(base = 'surface') {
+  async function load() {
     if (state !== 'none') return;
     state = 'loading';
     try {
-      queue.push(...await Promise.all(Object.entries(FILES).map(async ([key, name]) => {
-        const res = await fetch(`${base}/${name}.webp`, { signal: AbortSignal.timeout(15000) });
+      const got = await Promise.allSettled(Object.entries(FILES).map(async ([key, name]) => {
+        const res = await fetch(`surface/${name}.webp`, { signal: AbortSignal.timeout(15000) });
         if (!res.ok) throw new Error(`${name} HTTP ${res.status}`);
         return [key, await createImageBitmap(await res.blob(), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })]; // 화면 밖에서 푼다
-      })));
+      })), bad = got.find((g) => g.reason), maps = got.filter((g) => g.value).map((g) => g.value);
+      if (bad || dead) for (const [, img] of maps) img.close(); // 하나라도 못 받았거나 그사이 장면을 버렸으면 푼 그림도 놓아준다
+      if (bad) throw bad.reason;
+      if (dead) return;
+      queue.push(...maps);
       state = 'ready';
     } catch (e) {
       console.warn('표면 결을 못 받아 결 없이 그린다', e);

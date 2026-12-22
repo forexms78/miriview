@@ -69,6 +69,7 @@ test('자리를 옮기면 값만 바뀌고 남는 것이 없다', () => {
   const kit = fresh(), chairs = chairsOf(jamsil), { group, place } = kitSeats(kit, jamsil, chairs, mats), a = index('120', 4, 11), b = index('120', 0, 0);
   const state = () => group.children.map((o) => [o.count, ...o.instanceMatrix.array.subarray(0, o.count * 16)]);
   const meshes = [...group.children], buffers = meshes.map((o) => o.instanceMatrix.array);
+  assert.ok(meshes.every((o) => !o.frustumCulled), '비어 있는 동안 걸러지면 그림자 셰이더가 첫 비행에서 지어진다');
   place(b);
   const want = state();
   place(a);

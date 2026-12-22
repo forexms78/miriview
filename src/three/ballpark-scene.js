@@ -18,7 +18,7 @@
 //          가까운 좌석 어둠과 발광 끔(카메라에서 25~90m — 거리로 정해, 좌석에서 날아오르는 첫 프레임에 앞 좌석이 하얗게 타지 않는다. 가까이 보는 동안과 나가는 비행에만 걸고 전체 보기에 도착하면 푼다, uGate), 돔 천장 등 고리와 안쪽 벽의 빛(uLit), 담장 패드 무늬, 방 안벽 밝기, 도시 창 불빛 대시
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loadKit, kitSeats, kitRails, kitTowers, kitGirders, kitFront, kitNet, kitBullpen, railFits, towerY } from './kit.js';
+import { CAP, loadKit, kitSeats, kitRails, kitTowers, kitGirders, kitFront, kitNet, kitBullpen, railFits, towerY } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
 import { drawGround, drawBoard, drawRibbon, drawWord, paint, padTexture, adAtlas, AD_COUNT, roomTexture, lampTexture, NUM } from './ballpark-paint.js';
@@ -2171,7 +2171,7 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   }
   chairs.computeBoundingSphere();
   group.add(chairs);
-  // 가까운 의자(좌석 시야, high): view('seat') 때 한 번, 카메라 40m 안 좌석(가까운 순 NEAR 개까지)을 이 메시로 옮기고 먼 의자 메시에서는 0 크기로 숨긴다.
+  // 가까운 의자(좌석 시야, high): view('seat') 뒤 update 가 (날아가는 도중에) 한 번, 카메라 40m 안 좌석(가까운 순 NEAR 개까지)을 이 메시로 옮기고 먼 의자 메시에서는 0 크기로 숨긴다.
   // 다음 좌석 시야까지 그대로 둔다(같은 자리·같은 색이라 멀리서도 차이가 없다). 줄마다 디딤판 앞 모서리에 밝은 콘크리트 띠(nearEdge)
   const NEAR = 4096, NEAR_R = 40;
   const nearMat = low ? seatMat : seatMat.clone(); // 가까운 의자에만 플라스틱 결을 얹는다(clone 은 onBeforeCompile 을 옮기지 않는다)
@@ -2194,7 +2194,7 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   const ks = kit && kitSeats(kit, model, chairs, { seat_plastic: nearMat, steel: kitSteel(kitRoof), plate: kitMats.plate }), kitAt = { me: -1, near: new Set(), dirty: false, open: false, next: null }; // 내 자리 둘레 12m 는 실물 모형(좌석 시야에서만)
   if (ks) group.add(ks.group);
   // 모형 의자 등받이의 번호 딱지(그림이 온 뒤에만 보인다)
-  const plate = ks && new THREE.InstancedMesh(plateGeometry(1260), standard({ map: surf.u.tPlate.value, roughness: 0.45 }), 1260), seatNo = plate && new Float32Array(seatCount);
+  const plate = ks && new THREE.InstancedMesh(plateGeometry(CAP.near + CAP.mid), standard({ map: surf.u.tPlate.value, roughness: 0.45 }), CAP.near + CAP.mid), seatNo = plate && new Float32Array(seatCount);
   if (plate) {
     for (const s of model.sections) if (s.kind === 'seats') { let i = s.firstSeatIndex; for (const n of s.rows) for (let k = 1; k <= n; k++) seatNo[i++] = k; }
     plate.material.onBeforeCompile = (sh) => { plateVert(sh); sh.uniforms.uRoof = kitRoof; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uRoof;').replace('#include <lights_fragment_begin>', leak(roofK('uRoof'))); };

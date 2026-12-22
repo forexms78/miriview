@@ -132,6 +132,17 @@ test('표면 결은 그림이 다 온 뒤 좌석 시야에서만 드러나고, �
   assert.equal(left(), 0); assert.equal(S.u.uSurf.value, 1);
   S.step(0.1, 0); assert.equal(S.u.uSurf.value, 0, '전체 보기 · 구역 보기에 결이 남았다');
   S.dispose();
+
+  // 받는 도중 장면을 버리거나 한 장만 못 받아도 푼 그림은 모두 놓아준다
+  let made = 0, closed = 0;
+  globalThis.createImageBitmap = async () => { made++; return { close() { closed++; } }; };
+  const late = surfaces(), wait = late.load(); late.dispose(); await wait;
+  assert.ok(made > 0); assert.equal(closed, made, '버린 뒤 온 그림이 남았다');
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  globalThis.fetch = async (u) => (String(u).includes('conc') ? { ok: false, status: 404 } : { ok: true, blob: async () => null });
+  made = closed = 0; await surfaces().load();
+  assert.ok(made > 0); assert.equal(closed, made, '한 장을 못 받았을 때 나머지가 남았다');
 });
 
 test('좌석 시야를 드나드는 비행은 끊기지 않는다', async () => {

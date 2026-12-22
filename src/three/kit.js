@@ -52,7 +52,7 @@ function fixed(part, mats, list) {
 }
 
 const NEAR = 4, MID = 12; // 내 자리에서 이 거리(m) 안은 자세한 의자, 그 밖은 중간 의자, 더 멀면 지금 의자
-const CAP = { near: 160, mid: 1100 }; // 한 번에 놓는 좌석 수의 위(아홉 구장 모든 좌석에서 넘지 않는다 — test/kit.test.js)
+export const CAP = { near: 160, mid: 1100 }; // 한 번에 놓는 좌석 수의 위(아홉 구장 모든 좌석에서 넘지 않는다 — test/kit.test.js)
 
 // 가까운 의자. chairs = 모든 좌석의 인스턴스 메시(aSeat · aLit · instanceColor 를 여기서 옮겨 온다), mats = { seat_plastic: 좌석 셰이더, steel, plate }
 // place(내 좌석 번호) 는 메시를 새로 만들지 않고 값만 바꾸며, 지금 의자를 숨길 좌석 번호를 돌려준다(-1 이면 모두 치운다). 좌석 상태가 바뀌면 같은 번호로 다시 부른다
@@ -77,6 +77,7 @@ export function kitSeats(kit, model, chairs, mats) {
     }
     mesh.count = 0;
     mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false; // 걸러지면 그림자 셰이더가 첫 비행 도중에 지어져 멈춘다 — 비어 있어도 전체 보기의 첫 굽기에서 짓게
     group.add(mesh);
     return mesh;
   });
