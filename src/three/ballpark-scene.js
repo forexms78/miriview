@@ -698,7 +698,7 @@ export async function buildScene(model, { quality, signage, step }) {
   // 램프 자리. lightStyle 'roof': 내야 쪽 조명은 탑 없이 위층 지붕(테두리) 위에 얹는다
   const rimTier = model.data.lightStyle === 'roof' && g.tiers.find((t) => t.curve === 'infield' && isOuter(t)), rimPts = [];
   if (rimTier) for (const [t0, t1] of rimTier.spans) for (const t of tSamples(g, 'infield', t0, t1, rimTier.back.d, 6)) {
-    const q = g.pointAt('infield', t, rimTier.back.d + RIM / 2), cn = rimTier.canopy;
+    const q = g.pointAt('infield', t, rimTier.back.d + RIM / 2 - (model.data.lights.at ? 1.5 : 0)), cn = rimTier.canopy; // 폴 쪽 끝의 탑은 그라운드를 보느라 벽과 비스듬하다 — 1.5m 들여야 바깥 발이 지붕을 벗어나지 않는다
     rimPts.push([q.x, q.z, cn && t >= cn.t[0] && t <= cn.t[1] ? cn.y + ROOF_LIFT : rimTier.back.y + WALL]);
   }
   const lamps = g.lights.map((l) => {
