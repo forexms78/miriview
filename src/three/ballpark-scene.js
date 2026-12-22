@@ -2341,10 +2341,11 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
   const seatLamp = new THREE.Color(...REAL.lamp), seatHaze = new THREE.Color(...REAL.haze), seatHemi = REAL.hemi.map((c) => new THREE.Color(...c));
   const hl = { hover: -1, open: -1, zone: null, rest: false };
   const cur = { mode: null, viewP: null, viewF: null, focus: 0, seat: 0, seatT: 0, dim: 1, swapIn: 0, rank: '', narrow: false, dip: false, shade: 1, snap: false, spot: 0, wide: 0, wideTo: 0, lit: false, slide: 1, away: Infinity };
-  // 구역 빛이 갈 자리 [빛, 자리, 겨눈 점] — 가까이 보는 자리끼리 옮길 때(cur.lit)는 껐다 켜지 않고 update 가 카메라와 같은 걸음(cur.slide, 0.7초)으로 거기까지 옮긴다
+  // 구역 빛이 갈 자리 [빛, 자리, 겨눈 점] — 가까이 보는 자리끼리 옮길 때(cur.lit)는 껐다 켜지 않고 update 가 카메라와 같은 걸음(cur.slide, FLY)으로 거기까지 옮긴다
   const spots = [areaSpot, wallSpot].map((l) => [l, l.position.clone(), l.target.position.clone()]); // 처음에는 제자리 — 지붕 기구가 없는 구장의 wallSpot 은 끝까지 여기 머문다
   const snap = ([l, at, to]) => { l.position.copy(at); l.target.position.copy(to); };
   const ease = (s) => (s < 0.5 ? 4 * s * s * s : 1 - (-2 * s + 2) ** 3 / 2); // stage 의 비행과 같은 가감속
+  const FLY = 0.9; // stage 의 비행 시간(0.8~1초). 빛과 색을 카메라와 같은 걸음으로 옮긴다
   const seatIndexOf = (h) => {
     const s = h && model.sectionById[h.sectionId];
     if (!s || !(h.row < s.rows.length) || !(h.seat < s.rows[h.row])) return -1;
@@ -2605,13 +2606,13 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
     overview: (aspect) => (aspect < 1 ? { elevation: 70 * D2R, fill: 0.99, xfill: 0.98, azimuth: 0, frame: hull } : { elevation: 48 * D2R, fill: 0.99, xfill: 0.8, frame: ring(PLAZA + (g.dome ? 14 : 0)) }), // 돔은 남은 지붕 꼭대기까지 화면에 들게 조금 더 물러난다
 
     update(dt) {
-      const k = cur.snap ? 1 : 1 - Math.exp(-dt * 7), mode = cur.mode ?? 'overview'; // 날지 않고 바로 옮겨진 뒤 첫 프레임은 서서히 따라가지 않고 곧장 그 모드의 값이다
+      const k = cur.snap ? 1 : 1 - Math.exp((-dt * 5) / FLY), mode = cur.mode ?? 'overview'; // 날지 않고 바로 옮겨진 뒤 첫 프레임은 서서히 따라가지 않고 곧장 그 모드의 값이다
       cur.snap = false;
       if (cur.swapIn > 0 && (cur.swapIn -= dt) <= 0) aim();
       cur.focus += ((mode === 'section' ? 1 : 0) - cur.focus) * k;
       U.uFocus.value = cur.focus;
       if (mode === 'seat' || mode === 'section') U.uDim.value += ((mode === 'seat' ? 1 : 0) - U.uDim.value) * k;
-      // 가까이 보는 모드를 떠난 지 0.9초(stage 의 비행은 0.8초 안에 끝난다)가 지나면 도착한 것이다 — 거리로 거르던 것을 푼다(uGate)
+      // 가까이 보는 모드를 떠나 비행이 끝날 만큼 지나면 도착한 것이다 — 거리로 거르던 것을 푼다(uGate)
       cur.away = mode === 'seat' || mode === 'section' ? 0 : cur.away + dt;
       // 가까이 보던 자리(cur.lit)에서 떠날 때는 눈앞의 의자 · 관중을 첫 프레임에 바꾸지 않고 카메라가 가장 빠른 때에 바꾼다. 한 프레임에 몰리지 않게 나눈다: 관중 셈하기 0.15초 앞 → 의자 0.05초 앞 → 관중 올리기 · 탑 바꿔 꽂기 · 그림자 굽기(aim)
       const by = (s) => !cur.lit || cur.swapIn <= s, chairsNow = by(0.05);
@@ -2629,12 +2630,12 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
         if (kitAt.open && cur.swapIn <= 0) handle.shadowDirty = true; // 날아가는 중이면 곧 aim 이 굽는다
         kitAt.open = false;
       }
-      for (const m of crowd) [m.visible, m.castShadow] = [cur.away <= 0.9, mode === 'seat']; // 사람의 그늘은 좌석 시야에서만. 전체 보기에 도착하면 숨긴다(나가는 비행 동안은 그대로)
-      U.uGate.value += ((cur.away > 0.9 ? 0 : 1) - U.uGate.value) * k;
+      for (const m of crowd) [m.visible, m.castShadow] = [cur.away <= FLY + 0.2, mode === 'seat']; // 사람의 그늘은 좌석 시야에서만. 전체 보기에 도착하면 숨긴다(나가는 비행 동안은 그대로)
+      U.uGate.value += ((cur.away > FLY + 0.2 ? 0 : 1) - U.uGate.value) * k;
       U.uRest.value += ((hl.rest && hl.hover >= 0 && mode === 'overview' ? 1 : 0) - U.uRest.value) * k;
       cur.dim += ((DIM[mode] ?? 1) - cur.dim) * k;
-      // 좌석 시야 몫: 비행(0.7초)과 같은 걸음으로 — 앞질러 바뀌면 아직 자리에 앉은 채 그라운드 색이 뒤집힌다. uDim·uGate 는 도착한 뒤 0.9초까지 붙들려 있어 쓰지 않는다
-      cur.seatT = THREE.MathUtils.clamp(cur.seatT + (mode === 'seat' ? dt : -dt) / 0.7, 0, 1);
+      // 좌석 시야 몫: 비행(FLY)과 같은 걸음으로 — 앞질러 바뀌면 아직 자리에 앉은 채 그라운드 색이 뒤집힌다. uDim·uGate 는 도착할 때까지 붙들려 있어 쓰지 않는다
+      cur.seatT = THREE.MathUtils.clamp(cur.seatT + (mode === 'seat' ? dt : -dt) / FLY, 0, 1);
       cur.seat = ease(cur.seatT);
       seatV.value = cur.seat;
       if (surf) {
@@ -2670,7 +2671,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       const off = cur.swapIn > 0 && !(cur.lit && (mode === 'section' || mode === 'seat'));
       let ks = k; // 옮겨 가는 동안은 세기도 같은 걸음으로 — 시간으로만 바꾸면 아직 보고 있는 옛 구역이 먼저 어두워진다
       if (cur.slide < 1) {
-        const e0 = ease(cur.slide), e1 = ease((cur.slide = Math.min(1, cur.slide + dt / 0.7)));
+        const e0 = ease(cur.slide), e1 = ease((cur.slide = Math.min(1, cur.slide + dt / FLY)));
         ks = (e1 - e0) / (1 - e0 || 1);
         for (const [l, at, to] of spots) { l.position.lerp(at, ks); l.target.position.lerp(to, ks); }
       }

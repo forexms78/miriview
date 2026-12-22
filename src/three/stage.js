@@ -388,7 +388,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     const from = { pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov };
     const dist = from.pos.distanceTo(restPose().pos);
     // 구역·좌석 사이는 서로 보이는 자리라 곧게 간다(솟아올랐다 내려오면 지붕을 뚫고 지나가 한 프레임이 하얗게 튄다)
-    anim = { from, t0: performance.now(), dur: 600 + 200 * clamp(dist / 300, 0, 1), flat: wasNear && !!view, hook: wasLook !== !!look && !(wasNear && !!view) && (sc.hook ?? 90) };
+    // 옆 좌석으로 옮기는 것만 짧게(0.6초), 나머지는 거리에 따라 0.8~1초 — 장면이 빛을 옮기는 시간(ballpark-scene 의 FLY)도 여기에 맞춰져 있다
+    anim = { from, t0: performance.now(), dur: (wasLook && look && dist < 30 ? 600 : 800) + 200 * clamp(dist / 300, 0, 1), flat: wasNear && !!view, hook: wasLook !== !!look && !(wasNear && !!view) && (sc.hook ?? 90) };
     emit('modechange', { mode, settled: false });
   }
 
@@ -592,8 +593,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
 
   let raf = 0, last = performance.now(), lost = false;
   // 멈추면 그리기를 끈다: 화면이 달라질 일이 생길 때마다 wake 를 부르고, 마지막 wake 나 비행 끝에서 SETTLE 이 지나면(장면이 섞던 값이 다 가라앉는다 —
-  // 가장 늦은 것이 전체 보기 도착 0.9초 뒤에 풀리는 거르기) 마지막 한 장을 그리고 순환을 멈춘다. 저절로 움직이는 화면(페스티벌 · 도는 홈 미리보기)은 멈추지 않는다
-  const SETTLE = 1500;
+  // 가장 늦은 것이 전체 보기에 도착한 뒤에 풀리는 거르기) 마지막 한 장을 그리고 순환을 멈춘다. 저절로 움직이는 화면(페스티벌 · 도는 홈 미리보기)은 멈추지 않는다
+  const SETTLE = 2000;
   let stillAt = 0;
   function wake() {
     stillAt = performance.now() + SETTLE;
