@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { parse } from '../src/router.js';
 import { venueById, won } from '../src/ui/common.js';
 import { state, set, cleanOrders, loadOrders, eventFor } from '../src/store.js';
-import { dayGroups } from '../src/ui/hud.js';
+import { dayGroups, topView } from '../src/ui/hud.js';
 
 test('주소 해석 — 깨진 % 는 던지지 않고, 객체 기본 이름은 경기장이 아니다', () => {
   assert.deepEqual(parse('#/v/%'), { name: 'venue', venueId: '%', sectionId: null, row: null, seat: null });
@@ -63,6 +63,19 @@ test('구장별 경기 기억 — 다른 곳에 갔다 와도 마지막에 고�
   set({ eventByVenue: { jamsil: 'gone' } }); // 데이터에서 사라진 경기면 첫 경기
   assert.equal(eventFor(v), 'g1');
   assert.equal(eventFor({ id: 'f' }), null); // 페스티벌
+});
+
+test('경기 고르기 목록 — 날짜순으로 보이고, 고른 경기 표시와 처음 여는 경기는 그대로', () => {
+  const v = venueById.gwangju; // 자료 순서는 4.10 · 4.4 · 5.5
+  for (const [eventId, now] of [['g1', '4월 10일'], ['g2', '4월 4일'], ['none', '4월 10일']]) {
+    const [head, menu] = topView({ venue: v, model: { kind: 'ballpark' }, eventId, gameMenu: true }).split('id="game-menu"');
+    const rows = [...menu.matchAll(/aria-checked="(\w+)"[^>]*data-id="(\w+)".*?(\d+월 \d+일)/gs)].map((m) => m.slice(1));
+    assert.deepEqual(rows.map((r) => r[1] + ' ' + r[2]), ['g2 4월 4일', 'g1 4월 10일', 'g3 5월 5일']);
+    assert.deepEqual(rows.filter((r) => r[0] === 'true').map((r) => r[2]), [now]);
+    assert.ok(head.includes(now));
+  }
+  set({ eventByVenue: {} });
+  assert.equal(eventFor(v), 'g1');
 });
 
 test('표의 날짜 묶음 — 이어진 날 묶음, 요일이 정해진 표는 그 날 하나', () => {

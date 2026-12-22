@@ -50,7 +50,8 @@ export function topView(s) {
   } else {
     const g = gameOf(v, s.eventId) ?? v.games[0];
     const menu = s.gameMenu
-      ? `<ul class="game-menu" id="game-menu" role="menu" aria-label="경기 바꾸기">${v.games
+      ? `<ul class="game-menu" id="game-menu" role="menu" aria-label="경기 바꾸기">${[...v.games]
+          .sort((a, b) => a.dateLabel.localeCompare(b.dateLabel, 'ko', { numeric: true })) // 보이는 순서만 — 처음 여는 경기는 자료의 첫 경기다
           .map(
             (x) => `<li role="none"><button type="button" role="menuitemradio" class="game-opt" aria-checked="${x.id === g.id}" data-act="pick-game" data-id="${
               x.id
