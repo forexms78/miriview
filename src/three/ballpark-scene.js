@@ -1467,9 +1467,14 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
       { a: [dugBack, 0], b: [dugBack, 0.95 + dugUp], kind: 'box', col: dugIn },
       { a: [0.3, 0.95 + dugUp], b: [-1.9, 0.95 + dugUp], kind: 'roofUnder', col: dugIn },
       { a: [-1.9, 0.95 + dugUp], b: [-1.9, 1.2 + dugUp], kind: 'cap', col: dugRoof },
-      { a: [-1.9, 1.2 + dugUp], b: [0.3, 1.2 + dugUp], kind: 'wall', col: dugRoof },
+      ...(jamsil ? [] : [{ a: [-1.9, 1.2 + dugUp], b: [0.3, 1.2 + dugUp], kind: 'wall' }]),
       ...(real ? [] : [{ a: [-0.15, 0], b: [-0.15, 0.42], kind: 'box' }, ...rect(0.05, 0.44, 0.42, 0.05, 'slab'), ...rect(-1.8, 0.92, 0.06, 0.06, 'rail')]),
     ]);
+    // 잠실 지붕 윗면(2016 해 질 녘 사진): 푸른 기 도는 회색 판을 두 줄로 잇고 이음매가 옅게 밝다. 색은 같은 사진의 앞벽 콘크리트를 REAL.conc 로 놓고 잰 비율. 이음매는 겹쳐 얹지 않고 면을 나눈다 — 먼 자리에서 깜빡이지 않게
+    if (jamsil) {
+      const rt = tSamples(g, 'infield', dg.t[0], dg.t[1], -0.8, 2.5), e = (0.03 * (rt[1] - rt[0])) / 2.5, y = 1.2 + dugUp, sheet = new THREE.Color(0.117, 0.133, 0.146), seam = new THREE.Color(0.17, 0.185, 0.19), on = (k) => (k % 2 ? seam : sheet);
+      sweep(DG, g, 'infield', rt.flatMap((t, i) => (i && i < rt.length - 1 ? [t - e, t + e] : [t])), [{ a: [-1.9, y], b: [-0.83, y], kind: 'wall', on }, { a: [-0.83, y], b: [-0.77, y], kind: 'wall', col: seam }, { a: [-0.77, y], b: [0.3, y], kind: 'wall', on }]);
+    }
     if (!real) for (let k = 0; k < ts.length; k += 3) { const q = g.pointAt('infield', ts[k], -1.82); M.steel.beam([q.x, 0, q.z], [q.x, 0.95 + dugUp, q.z], 0.07, KIND.rail[1]); }
     // 천장 형광등(지붕 밑 가운데 줄, 차가운 흰빛)과 그 빛이 뒷벽·벤치에 떨어진 자국(3m 마다 옅은 빛 웅덩이) — 밤 더그아웃은 안이 밝은 띠로 보인다
     if (!real) sweep(M, g, 'infield', ts, [{ a: [-0.6, 0.94 + dugUp], b: [-0.75, 0.94 + dugUp], kind: 'strip', col: new THREE.Color(1.05, 1.15, 1.25) }]);
@@ -1478,8 +1483,19 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
       M.dpool.flat(A(0, 0.27, 0), A(3, 0.27, 0), A(3, 0.27, 0.93), A(0, 0.27, 0.93), [-q.nx, 0, -q.nz], gray(0.22), [[0, -0.2], [1, -0.2], [1, 1.0], [0, 1.0]]);
     }
     const cap = [{ a: [-1.9, 0], b: [-1.9, 1.2 + dugUp] }, { a: [-1.9, 1.2 + dugUp], b: [0.3, 1.2 + dugUp] }, { a: [0.3, 1.2 + dugUp], b: [0.3, 0] }];
-    endCap(DG, g, 'infield', dg.t[0], -1, cap, dugRoof);
-    endCap(DG, g, 'infield', dg.t[1], 1, cap, dugRoof);
+    if (!jamsil) { endCap(M, g, 'infield', dg.t[0], -1, cap); endCap(M, g, 'infield', dg.t[1], 1, cap); continue; }
+    // 잠실의 두 끝은 막히지 않았다(2015 · 2017 · 2018 사진): 얇은 지붕 밑이 트여 안이 들여다보이고, 허리 높이 완충 벽 두 토막 위에 틀을 두른 그물이 선다. 앞 난간은 모서리 기둥에서 끝난다
+    for (const [t, way] of [[dg.t[0], -1], [dg.t[1], 1]]) {
+      const q = g.pointAt('infield', t, 0), top = 0.95 + dugUp, P = (d, y, side) => { const p = g.pointAt('infield', t, d); return [p.x - q.nz * side * way * turn, y, p.z + q.nx * side * way * turn]; };
+      const a = g.pointAt('infield', Math.max(0, t - 1e-3), 0), b = g.pointAt('infield', Math.min(1, t + 1e-3), 0), turn = Math.sign((b.z - a.z) * q.nx - (b.x - a.x) * q.nz) || 1; // side + 가 더그아웃 바깥쪽
+      const slab = (d0, d1, y0, y1, s0, s1, col) => BK.prism(P, [[d0, y0], [d1, y0], [d1, y1], [d0, y1]], s0, s1, col), pad = color('#24304c'), post = color('#0f141f');
+      slab(-1.9, 0.3, top, 1.2 + dugUp, -0.02, 0, dugRoof);
+      for (const [d0, d1] of [[-1.68, -0.76], [-0.72, 0.2]]) { slab(d0, d1, 0.04, 0.86, -0.13, -0.01, dugRoof); slab(d0, d1, 0.86, 0.92, -0.14, 0, pad); }
+      slab(-1.88, -1.72, 0, 0.965, -0.13, 0.03, post); // 난간의 굵은 덮개가 여기서 끝난다
+      for (const d of [-1.84, -0.76]) slab(d, d + 0.06, 0.92, top, -0.1, -0.04, post);
+      slab(-1.8, 0.2, top - 0.06, top, -0.1, -0.04, post);
+      M.net.flat(P(-1.8, 0.92, -0.07), P(0.2, 0.92, -0.07), P(0.2, top, -0.07), P(-1.8, top, -0.07), P(0, 0, 1).map((v, i) => v - P(0, 0, 0)[i]), gray(0.5), [[0, 0], [2 / PERIOD.net, 0], [2 / PERIOD.net, (top - 0.92) / PERIOD.net], [0, (top - 0.92) / PERIOD.net]]);
+    }
   }
   if (real) group.add(kitDugout(kit, g, dugUp, { ...kitMats, steel: kitMats.trim })); // 지붕 앞 테는 어두운 은색 — 철골 색이면 앞줄에서 번짐 문턱의 세 배로 탄다
   // 홈 뒤 그물: 가장 앞 내야 층의 앞벽 위, 양쪽 더그아웃 사이(잠실은 더그아웃의 홈 쪽 끝까지). 5cm 눈의 옅은 그물 면(높이 5.5m) + 12m 마다 가는 그물 기둥(홈 바로 뒤 가운데는 비운다 — 홈 뒤 좌석 시야 한가운데를 세로로 가르지 않게) + 맨 위 줄(기둥은 가는 은회색. 맨 위 줄은 뺐다)
@@ -1510,6 +1526,8 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
       for (let s = 0; s <= L; s += 4) M.steel.beam(P(a + U * s, o + V * s, 0), P(a + U * s, o + V * s, 1.62), 0.07, KIND.rail[1]);
     }
     if (!jamsil) continue;
+    // 울타리의 굵은 위 덮개는 덮개 씌운 기둥에서 끝나고 꺾인다(2015 불펜 · 2022 더그아웃 사진) — 토막의 기둥은 끝에서 0.7m 안쪽이라 관 끝이 떠 보였다
+    if (real) for (const [a, o, b, e] of [[...gate, a0, off], [a0, off, a1, off]]) { const c = P(a, o, 0), n = P(b, e, 0), yaw = Math.atan2(-(n[2] - c[2]), n[0] - c[0]); BK.box(c[0], 0.47, c[2], 0.045, 0.47, 0.045, yaw, color('#1a2233')); BK.box(c[0], 1.285, c[2], 0.1, 0.345, 0.1, yaw, color('#343f5b')); }
     if (real) for (const y of [0.1, 1.6]) M.steel.beam(P(a0, off + 4, y), P(a0, wall[0], y), 0.05, KIND.rail[1]); // 울타리와 벽 사이의 문
     const w = wall[1] - off, T = 0.12, uv = [[0, 0], [w / PERIOD.pad, 0], [w / PERIOD.pad, 1], [0, 1]];
     for (const [a, s] of [[a1 - T, -1], [a1 + T, 1]]) M.fence.flat(P(a, off, 0), P(a, wall[1], 0), P(a, wall[1], 1.62), P(a, off, 1.62), [s * ux, 0, s * uz], gray(1), uv);
