@@ -4,12 +4,12 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { buildVenueModel } from '../src/model/index.js';
 import { BALLPARKS } from '../src/data/ballparks.js';
-import { readKit, loadKit, kitSeats, kitRails, kitTowers, kitGirders, railFits } from '../src/three/kit.js';
+import { readKit, loadKit, kitSeats, kitRails, kitTowers, kitGirders, kitFront, kitNet, kitBullpen, railFits } from '../src/three/kit.js';
 import { disposeTree } from '../src/three/util.js';
 
 const file = readFileSync(new URL('../public/kit/kit.bin', import.meta.url));
 const fresh = () => readKit(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
-const mat = new THREE.MeshStandardMaterial(), mats = Object.fromEntries(['seat_plastic', 'steel', 'steel_dark', 'plate', 'concrete', 'lamp'].map((k) => [k, mat]));
+const mat = new THREE.MeshStandardMaterial(), mats = Object.fromEntries(['seat_plastic', 'steel', 'steel_dark', 'plate', 'concrete', 'lamp', 'rubber'].map((k) => [k, mat]));
 // 장면의 좌석 메시 흉내: aSeat = (구역, 상태, 좌석 번호, 글자), 좌석마다 다른 색 · 빛
 const chairsOf = (m) => {
   const geo = new THREE.BufferGeometry(), chairs = new THREE.InstancedMesh(geo, mat, m.seatCount);
@@ -119,6 +119,42 @@ test('손잡이 · 조명탑 · 지붕보', () => {
   const b = new THREE.Box3().setFromObject(beams);
   assert.equal(beams.count, 3);
   assert.ok(b.max.y <= roofY + 0.01 && b.min.y > up.back.y + 1.1 - 0.06, `보 ${b.min.y}~${b.max.y}, 뒷벽 위 ${up.back.y + 1.1}`);
+});
+
+test('앞 난간 · 그물 기둥 · 불펜 울타리', () => {
+  const kit = fresh(), g = jamsil.geo, tier = g.tiers.find((t) => t.id === 'L'), top = tier.bands[0].y[0] + 0.75, d = tier.bands[0].d[0];
+  const curve = Array.from({ length: 6001 }, (_, k) => g.pointAt('infield', k / 6000, d - 0.15)), off = (x, z) => Math.min(...curve.map((p) => Math.hypot(p.x - x, p.z - z)));
+  const span = (part) => new THREE.Box3().setFromBufferAttribute(part.steel_dark.attributes.position);
+  for (const [low, tall, name] of [[false, 0.5, 'rail_front'], [true, 0.112, 'rail_front_low']]) {
+    const o = kitFront(kit, g, tier, mats, low).children[0], w = span(kit[name]).max.x;
+    const box = new THREE.Box3().setFromObject(o);
+    assert.ok(Math.abs(box.min.y - top) < 0.01 && Math.abs(box.max.y - top - tall) < 0.01, `${name} 높이 ${box.min.y}~${box.max.y}`);
+    let prev = null;
+    for (let k = 0; k < o.count; k++) {
+      o.getMatrixAt(k, m4);
+      const a = new THREE.Vector3(-w, 0, 0).applyMatrix4(m4), b = new THREE.Vector3(w, 0, 0).applyMatrix4(m4), c = a.clone().add(b).multiplyScalar(0.5);
+      if (prev) assert.ok(prev.distanceTo(a) < 1e-3, `${name} ${k} 번째가 앞 토막과 ${prev.distanceTo(a)}m 떨어졌다`);
+      for (const p of [a, b, c]) assert.ok(off(p.x, p.z) < 0.12, `${name} ${k}: 벽 가운데에서 ${off(p.x, p.z)}m`);
+      prev = b;
+    }
+  }
+  const ts = Array.from({ length: 61 }, (_, k) => 0.2 + k * 0.01), [mast, post] = kitNet(kit, g, tier, ts, mats).children;
+  assert.deepEqual([mast.count, post.count], [2, 4]);
+  for (const o of [mast, post]) for (const v of pos(o)) assert.ok(Math.abs(v.y - top) < 1e-4 && off(v.x, v.z) < 0.01);
+  for (const [k, t] of [[0, 0.25], [1, 0.75]]) { // 사다리는 그물 안쪽에서 먼 쪽
+    mast.getMatrixAt(k, m4);
+    const inside = g.pointAt('infield', t, d), far = (x) => { const v = new THREE.Vector3(x, 0, 0).applyMatrix4(m4); return Math.hypot(v.x - inside.x, v.z - inside.z); };
+    assert.ok(far(-0.7) > far(0));
+  }
+  const pen = kitBullpen(kit, mats);
+  assert.equal(pen.children.length, 3);
+  const box = new THREE.Box3().setFromObject(pen), P = pos(pen.children[0]);
+  assert.ok(Math.abs(box.min.y) < 0.01 && Math.abs(box.max.y - 1.62) < 0.01);
+  assert.ok(Math.abs(closest(P) - 4) < 1e-4);
+  for (const v of P) assert.ok(Math.abs((Math.abs(v.x) + v.z) * Math.SQRT1_2 - 1.4) < 1e-4, '파울선에서 1.4m');
+  pen.children[0].getMatrixAt(9, m4); // 울타리는 파울선과 나란하다
+  const e = new THREE.Vector3(1, 0, 0).transformDirection(m4);
+  assert.ok(Math.abs(Math.abs(e.x) - Math.SQRT1_2) < 1e-6 && Math.abs(e.x + e.z) < 1e-6, e.toArray().join());
 });
 
 test('못 읽으면 null', async (t) => {

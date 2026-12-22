@@ -159,3 +159,34 @@ export function kitGirders(kit, g, tier, ts, roofY, mats) {
   const d0 = tier.canopy.d[0], deep = new THREE.Matrix4().makeScale(1, 1, (tier.back.d - d0) / 11.1); // 모형의 깊이 11.1
   return new THREE.Group().add(...fixed(kit.roof_girder, mats, ts.map((t) => { const p = g.pointAt(tier.curve, t, d0); return at(p.x, roofY, p.z, Math.atan2(-p.nx, -p.nz)).multiply(deep); })));
 }
+
+// 층 앞 난간(mats = { steel_dark }): 난간 벽 윗면 가운데에 곡선을 따라 이어 놓는다. 실물 높이 0.50, low 면 0.11(그라운드를 많이 가릴 때)
+export function kitFront(kit, g, tier, mats, low = false) {
+  const d = tier.bands[0].d[0] - 0.15, y = tier.bands[0].y[0] + 0.75, [part, len] = low ? [kit.rail_front_low, 2] : [kit.rail_front, 2.5], list = [];
+  for (const [t0, t1] of tier.spans) {
+    const P = Array.from({ length: 1201 }, (_, k) => g.pointAt(tier.curve, t0 + ((t1 - t0) * k) / 1200, d)), L = [0];
+    for (let k = 1; k < P.length; k++) L.push(L[k - 1] + Math.hypot(P[k].x - P[k - 1].x, P[k].z - P[k - 1].z));
+    const n = Math.max(1, Math.round(L.at(-1) / len)), cut = (i) => P[L.findIndex((v) => v >= (L.at(-1) * i) / n - 1e-9)];
+    for (let i = 0; i < n; i++) {
+      const a = cut(i), b = cut(i + 1);
+      list.push(at((a.x + b.x) / 2, y, (a.z + b.z) / 2, Math.atan2(a.z - b.z, b.x - a.x)).multiply(new THREE.Matrix4().makeScale(Math.hypot(b.x - a.x, b.z - a.z) / len, 1, 1)));
+    }
+  }
+  return new THREE.Group().add(...fixed(part, mats, list));
+}
+
+// 홈 뒤 그물의 기둥(mats = { steel_dark }): ts = 그물 면을 만든 자리(2m 마다). 양 끝은 사다리 달린 큰 기둥, 사이는 12m 마다 — 홈 바로 뒤는 비운다(좌석 시야 한가운데를 가른다).
+// 난간 벽 위에 세우고 모형의 콘크리트 받침은 뺀다(첫 줄 의자 자리와 겹친다). 그물 면은 기둥 앞 0.10, 곧 첫 줄 앞 끝에서 0.25 앞이다
+export function kitNet(kit, g, tier, ts, mats) {
+  const d = tier.bands[0].d[0] - 0.15, y = tier.bands[0].y[0] + 0.75, end = ts.length - 1, p = (t) => g.pointAt(tier.curve, t, d);
+  const post = (t, turn = 0) => { const q = p(t); return at(q.x, y, q.z, Math.atan2(-q.nx, -q.nz) + turn); };
+  const mast = (t, next) => { const q = p(t), o = p(next); return post(t, (o.x - q.x) * q.nz - (o.z - q.z) * q.nx > 0 ? Math.PI : 0); }; // 사다리(-X)는 그물 바깥쪽으로
+  const mid = ts.filter((t, k) => k && k % 6 === 0 && k < end - 2 && Math.abs(t - 0.5) >= 0.15), only = (part) => ({ steel_dark: part.steel_dark });
+  return new THREE.Group().add(...fixed(only(kit.net_mast), mats, [mast(ts[0], ts[1]), mast(ts[end], ts[end - 1])]), ...(mid.length ? fixed(only(kit.net_post), mats, mid.map((t) => post(t))) : []));
+}
+
+// 불펜 울타리(mats = { steel_dark, rubber, concrete }): 파울선에서 1.4m 바깥, 홈에서 56~76m 에 4m 짜리 다섯 장씩. 그물 면은 장면의 것을 그대로 쓴다
+export function kitBullpen(kit, mats) {
+  const h = Math.SQRT1_2;
+  return new THREE.Group().add(...fixed(kit.bullpen_fence, mats, [-1, 1].flatMap((k) => [58, 62, 66, 70, 74].map((a) => at(k * h * (a + 1.4), 0, h * (1.4 - a), Math.atan2(-k, -1))))));
+}
