@@ -820,7 +820,7 @@ export async function buildScene(model, { quality, signage, step }) {
   owned.push(environment);
 
   const shadeOn = { value: new THREE.Vector2(1, 1) }; // 그라운드가 그림자 등 둘의 그늘을 받는가 — 잠실은 가까이 보는 동안 aim 이 끈다
-  const mow = { value: 0 }, skyK = { value: SKY.overview }, domeK = { value: g.dome ? 0.6 : 0 }, domeOpen = { value: 1 }, domeBounce = { value: 1 }, skyFog = new THREE.Color(); // 하늘은 좌석 시야에서만 제 밝기. domeK: 돔 천장과 안쪽 벽이 등 빛을 받는 만큼(update 가 모드에 맞춰 섞는다). domeOpen: 전체 보기에서 돔을 잘라 여는 만큼
+  const mow = { value: 0 }, skyK = { value: SKY.overview }, domeK = { value: g.dome ? 0.6 : 0 }, domeOpen = { value: 1 }, domeBounce = { value: 1 }, skyFog = new THREE.Color(), haloK = { value: 1 }; // haloK: 탑 둘레 빛무리와 빛줄기의 몫 — 잠실 좌석 시야에서는 4분의 1 로 줄인다(그대로 두면 다리와 등 틀 뒤를 하얗게 채워 등이 지붕 위에 떠 보인다. 밤 사진에서 다리는 뒤 배경의 두세 배 밝다). 하늘은 좌석 시야에서만 제 밝기. domeK: 돔 천장과 안쪽 벽이 등 빛을 받는 만큼(update 가 모드에 맞춰 섞는다). domeOpen: 전체 보기에서 돔을 잘라 여는 만큼
   let domeWash = null, roofTop = null;
   // 잠실 지붕 위 탑의 빛은 제 지붕 앞 끝을 넘어서만 내려온다(좌석 시야) — 그림자 지도가 없는 탑은 지붕을 뚫고 들어와, 101 구역에서는 자리에 오는 빛의 68% 가 등 뒤 탑이었고 의자 그늘을 메웠다.
   // p[i] = (그라운드 쪽 방향 x · z, 탑에서 지붕 앞 끝까지, 등에서 지붕까지의 높이). 외야 탑은 지붕이 없어 늘 지나간다. 다른 구장도 식은 같고(셰이더를 나눠 쓴다) on 이 0 이다
@@ -2260,12 +2260,13 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
       const halo = glowPoints(pts, size, c, glowTex);
       halo.geometry.setAttribute('facing', new THREE.Float32BufferAttribute(faces, 3));
       halo.material.onBeforeCompile = (sh) => {
+        sh.uniforms.uHalo = haloK;
         sh.vertexShader = sh.vertexShader
           .replace('#include <common>', '#include <common>\nattribute vec3 facing;\nvarying float vFace;')
           .replace('#include <project_vertex>', '#include <project_vertex>\nvFace = smoothstep(-0.25, 0.55, dot(normalize(cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz), facing));');
         sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying float vFace;')
-          .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor *= vFace;');
+          .replace('#include <common>', '#include <common>\nvarying float vFace;\nuniform float uHalo;')
+          .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor *= vFace * uHalo;');
       };
       return halo;
     };
@@ -2300,7 +2301,7 @@ gl_PointSize = max(gl_PointSize * (2.0 - vNear), 40.0 * uPx);`);
     const beam = new THREE.Mesh(mergeGeometries(cones), new THREE.ShaderMaterial({
       // uLid: 잠실은 탑 넷이 지붕 위라 원뿔이 지붕을 지난다 — 램프에서 지붕 윗면까지 사라져, 지붕 밑에서 볼 때 밑면 앞에 찢어진 조각처럼 겹치지 않는다. 외야 탑은 자르지 않는다.
       // 가까운 탑(68~139m)은 머리가 지붕이나 화면 끝에 가리고 빛줄기만 하늘에 띠로 뜬다(301 · 330) — 100m 안은 그리지 않는다. 머리가 화면에 드는 탑은 모두 141m 밖이다. 다른 구장은 0(그대로)
-      uniforms: { uHaze: skyK, uLid: { value: jamsil ? g.tiers.find((t) => t.canopy).canopy.y + ROOF_LIFT + 0.3 : 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+      uniforms: { uHaze: skyK, uHalo: haloK, uLid: { value: jamsil ? g.tiers.find((t) => t.canopy).canopy.y + ROOF_LIFT + 0.3 : 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
       vertexShader: `varying float vAlong; varying float vEdge; varying float vY; varying float vOn; varying float vFar;
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
@@ -2311,8 +2312,8 @@ gl_PointSize = max(gl_PointSize * (2.0 - vNear), 40.0 * uPx);`);
           vEdge = abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz)));
           gl_Position = projectionMatrix * mv;
         }`,
-      fragmentShader: `uniform float uHaze, uLid; varying float vAlong; varying float vEdge; varying float vY; varying float vOn; varying float vFar;
-        void main() { float a = clamp(1.0 - vAlong, 0.0, 1.0), lid = uLid > 0.0 ? mix(1.0, smoothstep(uLid, uLid + 7.2, vY), vOn) * smoothstep(100.0, 140.0, vFar) : 1.0; gl_FragColor = vec4(vec3(0.86, 0.93, 1.0) * 0.3 * smoothstep(0.5, 1.0, uHaze) * a * a * lid * smoothstep(0.15, 0.75, vEdge), 1.0); }`, // pow 는 음수 밑에서 NaN 이 되고 번짐이 그것을 화면 전체로 키운다 — 보간 끝에서 1 - vAlong 이 -0 아래로 샌다
+      fragmentShader: `uniform float uHaze, uHalo, uLid; varying float vAlong; varying float vEdge; varying float vY; varying float vOn; varying float vFar;
+        void main() { float a = clamp(1.0 - vAlong, 0.0, 1.0), lid = uLid > 0.0 ? mix(1.0, smoothstep(uLid, uLid + 7.2, vY), vOn) * smoothstep(100.0, 140.0, vFar) : 1.0; gl_FragColor = vec4(vec3(0.86, 0.93, 1.0) * 0.3 * uHalo * uHalo * smoothstep(0.5, 1.0, uHaze) * a * a * lid * smoothstep(0.15, 0.75, vEdge), 1.0); }`, // pow 는 음수 밑에서 NaN 이 되고 번짐이 그것을 화면 전체로 키운다 — 보간 끝에서 1 - vAlong 이 -0 아래로 샌다
     }));
     beam.userData.noAO = true;
     group.add(beam);
@@ -3140,7 +3141,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       // 좌석 시야 몫: 비행(FLY)과 같은 걸음으로 — 앞질러 바뀌면 아직 자리에 앉은 채 그라운드 색이 뒤집힌다. uDim·uGate 는 도착할 때까지 붙들려 있어 쓰지 않는다
       cur.seatT = THREE.MathUtils.clamp(cur.seatT + (mode === 'seat' ? dt : -dt) / FLY, 0, 1);
       cur.seat = U.uAll.value = ease(cur.seatT);
-      if (real) eave.on.value = cur.seat;
+      if (real) { eave.on.value = cur.seat; haloK.value = 1 - 0.75 * cur.seat; }
       // 가까이 보는 몫: 색과 빛은 세 보기가 같고, 그림자를 드리우는 두 등이 앞서는 것만 가까이 볼 때의 일이다
       cur.toneT = THREE.MathUtils.clamp(cur.toneT + (mode === 'seat' || mode === 'section' ? dt : -dt) / FLY, 0, 1);
       cur.tone = ease(cur.toneT);
