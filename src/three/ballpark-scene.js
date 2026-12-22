@@ -1446,7 +1446,7 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
     const rail = [0, R / 2, R - 1].map(Math.floor).map((r) => A(da(r), y(r)).map((v, i) => mix(v, B(db(r), y(r))[i], 0.5) + (i === 1 ? 0.95 : 0)));
     M.steel.beam(rail[0], rail[2], 0.05, KIND.rail[1]);
     for (const p of rail) M.steel.beam([p[0], p[1] - 0.95, p[2]], p, 0.05, KIND.rail[1]);
-    for (const [t, y, d, k] of [[0.17, 5.55, -0.7, 5], [0.6, 2.4, 0, 2]]) signBoard(j.curve, t, d, deck + y, 6.4, k);
+    for (const [t, y, d, k] of [[0.17, 5.55, -0.85, 5], [0.6, 2.4, 0, 2]]) signBoard(j.curve, t, d, deck + y, 6.4, k);
   }
   // ---- 구장마다 실물에서 가장 눈에 띄는 구조물(평가서 7). 실물 사진으로 확인한 것만 ----
   let roofRet = null; // 고유 지붕을 전체 보기에서 걷는 정도(0 덮음 ~ 1 걷음) — update 가 domeK 를 따라 움직인다
@@ -2881,9 +2881,13 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       handle.shadowDirty = true;
     }
     for (const o of [truss, ...girders]) o.visible = near;
-    cur.spot = 0;
     const lit = cur.lit;
     cur.lit = near;
+    placeSpots(P, f, lit);
+  };
+  // 구역 빛이 놓일 자리. 전체 보기에서 들어갈 때는 look 이 먼저 부른다 — 빛은 꺼져 있어도 의자의 빛 웅덩이(uPool)가 이 자리를 읽어, 늦게 옮기면 밝기가 한 프레임에 튄다
+  const placeSpots = (P, f, lit) => {
+    cur.spot = 0;
     if (!P) return;
     const near1 = fixtures.map((o) => [Math.hypot(o.pos[0] - P[0], o.pos[2] - P[2]), o]).sort((a, b) => a[0] - b[0])[0];
     const roofed = !(cur.mode === 'section' && cur.open) && near1 && near1[0] <= 60; // 내려다보는 외야 구역은 60m 안에 내야 지붕 끝 기구가 있어도 지붕 밑이 아니다 — 그 기구 빛은 구역에 닿지 않아 끝 구역만 양옆이 검었다
@@ -3077,6 +3081,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
         const two = (r) => (cur.narrow ? r.slice(0, 2) : r.slice(0, 2).sort()).join(); // 가까이 볼 때는 순서도 본다 — 좁힌 그림자 지도는 첫째 등에만 있다
         cur.dip = two(rankNow()) !== two(cur.rank.split(',').map(Number)) || ((mode === 'section' || mode === 'seat') && mode) !== cur.narrow || (cur.narrow && seatAim.position.distanceTo(new THREE.Vector3(...cur.viewP)) > 10); // 옆자리로 옮길 때는 그림자가 그대로라 풀지 않는다
         if (cur.lit && (mode === 'section' || mode === 'seat')) { cur.slide = 0; aim(true); } // 가까이 보는 자리끼리: 구역 빛은 지금부터 옮기고 탑 바꿔 꽂기만 0.4초 뒤에
+        else if (mode === 'section' || mode === 'seat') placeSpots(cur.viewP, cur.viewF, false);
       }
       const look = LOOKS[mode] ?? LOOKS.overview;
       skyFog.set(look.fog[0]);
@@ -3124,7 +3129,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       U.uSpeck.value = (low ? 0 : 1) * cur.tone; // 먼 관중의 옷 색 점도 같은 걸음으로 — 전체 보기로 나가는 길에 흰 점이 구장을 덮었다가 한꺼번에 꺼지지 않게
       cur.dim += ((DIM[mode] ?? 1) - cur.dim) * k;
       if (surf) {
-        surf.step(dt, Math.max(cur.seat, 0.5 * cur.tone), cur.toneT === +(mode === 'seat' || mode === 'section') && cur.seatT === +(mode === 'seat')); // 구역 보기는 절반만 — 다 걸면 벽의 물 자국이 때처럼 보인다
+        surf.step(dt, Math.max(cur.seat, 0.5 * cur.tone), cur.toneT === +(mode === 'seat' || mode === 'section') && cur.seatT === +(mode === 'seat') && cur.slide >= 1); // 구역 보기는 절반만 — 다 걸면 벽의 물 자국이 때처럼 보인다
         nearEdge.visible = surf.u.uSurf.value < 0.5; // 디딤판 앞의 밝은 띠는 사진에 없다 — 바닥 그림의 닳은 모서리가 대신한다
         if (plate) { plate.visible = surf.k > 0; plate.material.map = surf.u.tPlate.value; }
       }

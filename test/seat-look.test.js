@@ -137,7 +137,7 @@ test('좌석 시야를 드나드는 비행은 끊기지 않는다', async () => 
     if (!o.material?.isMeshLambertMaterial || !(side > 100) || o.geometry.type !== 'PlaneGeometry') return;
     const sh = { uniforms: {}, vertexShader: '', fragmentShader: '' }; o.material.onBeforeCompile(sh);
     const { data, width: N } = sh.uniforms.uShade.value.image, at = (u, d) => { const q = m.geo.pointAt('infield', u, d); return data[Math.floor((0.5 - (q.z - o.position.z) / side) * N) * N + Math.floor(((q.x - o.position.x) / side + 0.5) * N)]; };
-    for (const { t: [a, b] } of m.geo.dugouts) assert.ok(at((a + b) / 2, -2.2) < 0.85 * at((a + b) / 2, -4.4), `더그아웃 접지 ${at((a + b) / 2, -2.2)} · ${at((a + b) / 2, -4.4)}`);
+    for (const { t: [a, b] } of m.geo.dugouts) assert.ok(at((a + b) / 2, -2.2) < 0.55 * at((a + b) / 2, -4.4), `더그아웃 접지 ${at((a + b) / 2, -2.2)} · ${at((a + b) / 2, -4.4)}`);
     contact = true;
   });
   assert.ok(contact, '그라운드를 찾지 못했다');
@@ -181,6 +181,26 @@ test('좌석 시야를 드나드는 비행은 끊기지 않는다', async () => 
   go('overview', null, '좌석→전체');
   assert.ok(swaps >= 2, `탑을 바꿔 꽂은 비행이 없다(${swaps})`);
   assert.ok(flips >= 2, `그라운드의 그늘을 켜고 끈 비행이 없다(${flips})`);
+
+  // 한 구역을 보고 전체 보기로 나갔다가 맞은편 구역으로 들어가도 의자의 빛 웅덩이(셰이더의 POOLED 와 같은 식)가 한 프레임에 튀지 않는다
+  let pool = null;
+  sc.group.traverse((o) => {
+    if (pool || !o.isInstancedMesh || !Object.hasOwn(o.material, 'onBeforeCompile')) return;
+    const sh = { uniforms: {}, vertexShader: '', fragmentShader: '' }; o.material.onBeforeCompile(sh);
+    if (sh.uniforms.uPool) pool = sh.uniforms;
+  });
+  const lights = () => [left, right].map((s) => { const p = pool.uPool.value, d = Math.hypot(p.x - s.center[0], p.y - s.center[1], p.z - s.center[2]); return 1 + pool.uFocus.value * (THREE.MathUtils.clamp(1.45 * (p.w / Math.max(d, 1)) ** 1.6, 0.5, 1.7) - 1); });
+  for (const [mode, s] of [['section', left], ['overview'], ['section', right], ['overview'], ['section', left]]) {
+    if (s) sc.view(mode, { sectionId: s.id }, 1.6);
+    sc.look(mode);
+    for (let i = 0, was = lights(); i < 120; i++) {
+      sc.update(1 / 60, i / 60);
+      const now = lights();
+      now.forEach((v, k) => assert.ok(Math.abs(v - was[k]) < 0.1, `${mode} ${s?.id ?? ''} ${i}프레임: 의자 밝기 ${was[k].toFixed(2)} → ${v.toFixed(2)}배`));
+      was = now;
+    }
+  }
+  sc.look('overview');
 
   // 움직임 줄이기: 날지 않고 옮겨지면 첫 프레임부터 다 바뀌어 있다
   const angle = () => towers[0].angle;

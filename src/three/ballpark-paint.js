@@ -458,7 +458,7 @@ export function paint(w, h, draw, repeat = true) {
 
 // 담장·앞벽 패드: 어두운 청록 패드와 이음매(2.4m 마다 어두운 골 + 옆의 밝은 턱). 48m 를 한 장으로 되풀이한다.
 // plain: 외야 담장용 — 패드와 이음매만(광고는 adAtlas 판을 따로 붙인다). 아니면(내야 앞벽) 광고 다섯 장을 패드 위에 그린다(2048×128 — 광고 글자가 읽히게)
-// navy: 잠실 — 짙은 남색 완충재에 광고 글자를 바로 칠한다
+// navy: 잠실 — 짙은 남색 완충재(광고는 따로 붙이므로 늘 plain 과 함께 쓴다)
 export const padTexture = (plain = false, navy = false) => paint(plain ? 1024 : 2048, plain ? 64 : 128, (x) => {
   if (!plain) x.scale(2, 2);
   x.fillStyle = navy ? NAVY : '#081a26';
@@ -476,7 +476,7 @@ export const padTexture = (plain = false, navy = false) => paint(plain ? 1024 : 
     x.fillRect(0, 0, 1024, 64);
   }
   if (plain) return;
-  const m = 1024 / 48, ads = adCanvas(navy);
+  const m = 1024 / 48, ads = adCanvas();
   [[2.5, 0], [12.5, 3], [22.5, 5], [32.5, 6], [42, 1]].forEach(([at, k]) => x.drawImage(ads, (k % 2) * 1024, Math.floor(k / 2) * 256, 1024, 256, at * m, 9, 5.2 * m, 46));
 });
 
