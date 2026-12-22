@@ -2867,7 +2867,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       aisleMat.emissiveIntensity = U.uGlow.value;
       // 전체 보기를 오갈 때만 구역 빛을 껐다가 새 자리에서 켠다. 가까이 보는 자리끼리는 켜 둔 채 옛 자리에서 새 자리로 옮긴다(껐다 켜면 비행 가운데에서 장면 전체가 어두워진다)
       const off = cur.swapIn > 0 && !(cur.lit && (mode === 'section' || mode === 'seat'));
-      // 섞는 값의 목표가 바뀔 때마다 k 로 섞는 값이 가라앉는 시간(움직인 폭의 0.3% 만 남는 FLY x 1.15)을 다시 센다 — 끝나야 stage 가 다듬고 멈춘다(busy)
+      // 섞는 값의 목표가 바뀔 때마다 k 로 섞는 값이 가라앉는 시간(움직인 폭의 0.3% 만 남는 FLY x 1.15)을 다시 센다 — 끝나야 stage 가 다듬고 멈춘다(busy). 모드 말고 다른 것으로 목표가 바뀌는 값을 새로 섞으면 goal 에도 넣는다
       const goal = [mode, off, cur.away > FLY + 0.2, rest].join();
       cur.left = goal === cur.goal ? cur.left - dt : k === 1 ? 0 : 1.15 * FLY;
       cur.goal = goal;
