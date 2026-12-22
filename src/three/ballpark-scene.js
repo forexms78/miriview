@@ -1262,7 +1262,7 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
       const [a, b] = [ts[k], ts[k + 1]], q = g.pointAt(j.curve, (a + b) / 2, 0), P = (t, d, y) => F(j.curve, t, d, y), out = [q.nx, 0, q.nz], inn = [-q.nx, 0, -q.nz], floor = (t) => mix(deck, O.back.y, THREE.MathUtils.clamp((t - 0.45) / 0.15, 0, 1));
       quad(M.conc, P(a, 0, floor(a)), P(b, 0, floor(b)), P(b, 0, top(b) - 0.3), P(a, 0, top(a) - 0.3), inn, 'cream');
       quad(M.steel, P(a, -over(a), top(a) - 0.3), P(b, -over(b), top(b) - 0.3), P(b, RIM, top(b) - 0.3), P(a, RIM, top(a) - 0.3), down, 'roofUnder');
-      quad(M.conc, P(a, -over(a), top(a)), P(b, -over(b), top(b)), P(b, RIM, top(b)), P(a, RIM, top(a)), up, 'rimtop');
+      M.glow.flat(P(a, -over(a), top(a)), P(b, -over(b), top(b)), P(b, RIM, top(b)), P(a, RIM, top(a)), up, WALK_LIT); // 항공 사진: 지붕이 좁아지며 외야 테로 이어지는 한 판. 탑 빛이 닿지 않아 외야 테 위 길과 같은 스스로 밝은 회색으로 깐다
       quad(M.steel, P(a, -over(a), top(a) - 0.45), P(b, -over(b), top(b) - 0.45), P(b, -over(b), top(b) + 0.15), P(a, -over(a), top(a) + 0.15), inn, 'beam');
       // 외벽의 흰 띠 둘이 낮아지는 벽을 따라 외야까지 이어진다(항공 사진). 벽과 틈은 띠보다 0.35 안쪽이고, 외벽 꼭대기(yO)에 닿으면 아래 띠부터 사라진다
       const { upper, gap, lower, white } = JAM, W = RIM + 0.05, V = W - 0.35, lv = (t, h) => Math.max(yO, top(t) - h);
@@ -1283,8 +1283,11 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
       quad(M.conc, A(da(r), y(r)), B(db(r), y(r)), B(db(r + 1), y(r)), A(da(r + 1), y(r)), up, 'stair');
     }
     quad(M.conc, A(da(R), y(R - 1)), B(db(R), y(R - 1)), B(db(R), O.back.y), A(da(R), deck), face, 'cream');
-    // 아래층 끝을 막는 크림색 옆벽(계단보다 0.6m 높다 — 앉은 눈높이 1.2m 밑)
-    for (const s of [1, -1]) quad(M.conc, A(a0, 0), A(da(R), 0), A(da(R), y(R - 1) + 0.6), A(a0, y(0) + 0.6), wall.map((v) => v * s), 'cream');
+    // 아래층 끝을 막는 크림색 옆벽(계단보다 0.6m 높다 — 앉은 눈높이 1.2m 밑). 두께 0.15m 는 계단 쪽으로 준다 — 아래층 끝면(endCap)과 한 자리에 서면 두 면이 얼룩진다
+    const S = (d, y, k) => A(d, y).map((v, i) => v + wall[i] * 0.15 * k), [h0, h1] = [y(0) + 0.6, y(R - 1) + 0.6];
+    for (const k of [0, 1]) quad(M.conc, S(a0, 0, k), S(da(R), 0, k), S(da(R), h1, k), S(a0, h0, k), wall.map((v) => (k ? v : -v)), 'cream');
+    quad(M.conc, S(a0, h0, 0), S(da(R), h1, 0), S(da(R), h1, 1), S(a0, h0, 1), up, 'cream');
+    quad(M.conc, S(a0, 0, 0), S(a0, 0, 1), S(a0, h0, 1), S(a0, h0, 0), face, 'cream');
     // 계단 가운데 손잡이
     const rail = [0, R / 2, R - 1].map(Math.floor).map((r) => A(da(r), y(r)).map((v, i) => mix(v, B(db(r), y(r))[i], 0.5) + (i === 1 ? 0.95 : 0)));
     M.steel.beam(rail[0], rail[2], 0.05, KIND.rail[1]);
