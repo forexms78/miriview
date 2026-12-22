@@ -686,8 +686,36 @@ test('잠실 전광판은 외야 조명탑 광고판과 겹쳐 보이지 않고,
     const p = m.geo.pointAt('outfield', t, 0.7), hit = new THREE.Raycaster(new THREE.Vector3(p.x, b.y + 0.7, p.z), new THREE.Vector3(p.nx, 0, p.nz).normalize()).intersectObject(black)[0];
     assert.ok(hit && Math.abs(hit.distance + 0.7 - b.d[1]) < 0.1, `t ${t}: 검은 면까지 ${hit?.distance + 0.7}m`);
   }
+  // 홈 뒤 · 두 폴 쪽 자리의 눈에서 화면 아래 모서리의 세 점까지, 백스크린의 검은 벽과 외야 뒷벽 어느 것도 앞을 막지 않는다
+  const solid = []; sc.group.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && !o.material.transparent && o.geometry.attributes.position.count > 3000) solid.push(o); });
+  for (const id of ['110', '101', '120', '215']) for (const e of [-0.48, 0, 0.48]) {
+    const q = m.seatPosition(id, 0, 5), eye = new THREE.Vector3(q[0], q[1] + 1.15, q[2]), at = new THREE.Vector3(s.x + e * s.width * Math.cos(s.yaw), s.y + 0.1, s.z - e * s.width * Math.sin(s.yaw)), far = eye.distanceTo(at);
+    const hit = new THREE.Raycaster(eye, at.sub(eye).normalize(), 60, far - 1.5).intersectObjects(solid)[0];
+    assert.ok(!hit, `${id}: 전광판 화면 아래쪽이 가린다(${hit?.object.name} y ${hit?.point.y.toFixed(1)})`);
+  }
   const box = new THREE.Box3().setFromPoints(frame).expandByScalar(0.3);
   for (const o of m.sections) if (m.geo.sections[o.id].curve === 'outfield') o.rows.forEach((n, r) => { for (let q = 0; q < n; q++) { const [x, y, z] = m.seatPosition(o.id, r, q); assert.ok(!box.containsPoint(new THREE.Vector3(x, y + 1.7, z)), `${o.id} ${r + 1}열`); } });
+});
+
+test('잠실 외야는 폴 쪽으로 갈수록 끝 줄이 높고, 좌석 · 통로 계단이 단에 붙어 있다. 다른 구장은 줄마다 높이가 같다', async () => {
+  for (const p of BALLPARKS.filter((x) => x.id !== 'jamsil')) {
+    const m = buildVenueModel(p);
+    for (const s of m.sections) if (s.rows) { const { y } = m.geo.sections[s.id]; assert.equal(m.seatPosition(s.id, 0, 0)[1], Math.fround(y[0])); s.rows.forEach((n, r) => { if (n) assert.equal(m.seatPosition(s.id, r, 0)[1], m.seatPosition(s.id, r, n - 1)[1], `${p.id} ${s.id} ${r}`); }); }
+    assert.equal(m.geo.lift('outfield', 0, 30, 30), 0);
+  }
+  const { m, sc } = await jamsil(), of = m.geo.tiers.find((t) => t.id === 'OF'), last = (id) => m.seatPosition(id, 16, 0)[1], ids = m.sections.filter((s) => m.geo.sections[s.id].tier === 'OF').map((s) => s.id);
+  assert.deepEqual([ids.length, ids.reduce((n, id) => n + m.sectionById[id].seatCount, 0)], [22, 5668]);
+  assert.ok(last('401') > 12.2 && last('422') > 12.2, `폴 옆 끝 줄 ${last('401')} ${last('422')}`);
+  for (const id of ['408', '411', '412', '415']) assert.ok(Math.abs(last(id) - of.back.y) < 1e-4, `${id}: 가운데는 그대로`);
+  for (const id of ids) assert.ok(Math.abs(m.seatPosition(id, 0, 0)[1] - of.bands[0].y[0]) < 1e-4, `${id}: 첫 줄은 그대로`);
+  // 좌석마다 바로 밑 바닥까지
+  sc.group.updateMatrixWorld(true);
+  const solid = []; sc.group.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && o.visible && o.geometry.attributes.position.count > 3000 && o.material.side !== undefined && !o.material.transparent) solid.push(o); });
+  const down = new THREE.Vector3(0, -1, 0);
+  for (const id of ['401', '404', '411', '419', '422']) for (const r of [0, 5, 11, 16]) for (const q of [0, m.sectionById[id].rows[r] - 1]) {
+    const [x, y, z] = m.seatPosition(id, r, q), hit = new THREE.Raycaster(new THREE.Vector3(x, y + 0.3, z), down, 0, 3).intersectObjects(solid)[0];
+    assert.ok(hit && Math.abs(hit.point.y - y) < 0.04, `${id} ${r + 1}열 ${q + 1}번: 바닥까지 ${hit && y - hit.point.y}`);
+  }
 });
 
 test('잠실 둘레: 나무 · 가로등은 묶음 두셋이고 구장과 올림픽로 차로에 서지 않는다. 다른 구장에는 없다', async () => {
