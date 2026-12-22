@@ -10,7 +10,7 @@ import { getSeatStates, priceOf, seatIndex } from './inventory.js';
 import { createStage2d } from './ui/stage2d.js';
 import { venueById, patch, toast, gameOf, dayRange, seatText, won, icon } from './ui/common.js';
 import { homeView } from './ui/home.js';
-import { topView, infoView, actionsView, labelView, labelTarget, panelView, listed, dayGroups } from './ui/hud.js';
+import { topView, infoView, nameInWay, actionsView, labelView, labelTarget, panelView, listed, dayGroups } from './ui/hud.js';
 import { checkoutView, confirmView } from './ui/checkout.js';
 import { ordersView } from './ui/orders.js';
 
@@ -713,6 +713,11 @@ function applyInsets() {
     } else if (panelOpen) ins.right = box('#panel').width;
   }
   for (const k in ins) ins[k] = Math.round(ins[k]);
+  if (nameInWay(state, innerHeight, narrow.matches)) {
+    const at = (sel) => { const b = box(sel); return b && [b.left, b.top, b.right, b.bottom].map(Math.round); };
+    const name = at('#info .info-block'), game = at('#top .game-btn');
+    if (name && game) ins.avoid = { name, game };
+  }
   document.body.style.setProperty('--top-h', `${ins.top}px`); // 좁은 화면의 #notice 는 날짜·장소 줄 아래에 둔다
   const key = JSON.stringify(ins);
   if (key === insetKey) return;

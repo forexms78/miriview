@@ -8,6 +8,7 @@ import { PEN } from '../src/three/ballpark-paint.js';
 import { buildVenueModel } from '../src/model/index.js';
 import { BALLPARKS } from '../src/data/ballparks.js';
 import { surfaces } from '../src/three/surface.js';
+import { vomitoryRow } from '../src/three/kit.js';
 
 const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : any), apply: () => any, construct: () => any, set: () => true });
 const pixels = (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
@@ -830,6 +831,15 @@ test('잠실 외야는 폴 쪽으로 갈수록 끝 줄이 높고, 좌석 · 통�
     const [x, y, z] = m.seatPosition(id, r, q), hit = new THREE.Raycaster(new THREE.Vector3(x, y + 0.3, z), down, 0, 3).intersectObjects(solid)[0];
     assert.ok(hit && Math.abs(hit.point.y - y) < 0.04, `${id} ${r + 1}열 ${q + 1}번: 바닥까지 ${hit && y - hit.point.y}`);
   }
+  // 출입구 머리는 어느 통로에서나 셋째 줄 바닥 위 0.9m
+  const b = of.bands[0]; let heads = 0;
+  b.aisles.forEach((t, ai) => {
+    const r0 = vomitoryRow(of.rows, of.rise, ai); if (r0 < 0) return;
+    const d = b.d[0] + (r0 + 3) * of.rowDepth - 0.3, y = b.y[0] + (r0 + 2) * of.rise, p = m.geo.pointAt('outfield', t, d), floor = y + m.geo.lift('outfield', t, d, y);
+    const hit = new THREE.Raycaster(new THREE.Vector3(p.x, floor + 2.5, p.z), down, 0, 3).intersectObjects(solid)[0];
+    assert.ok(hit && Math.abs(hit.point.y - floor - 0.9) < 0.02, `${ai}번 통로 출입구 머리: 바닥 위 ${hit && hit.point.y - floor}m`); heads++;
+  });
+  assert.ok(heads > 8, `출입구 ${heads}`);
 });
 
 test('잠실 둘레: 나무 · 가로등은 묶음 두셋이고 구장과 올림픽로 차로에 서지 않는다. 다른 구장에는 없다', async () => {
@@ -870,4 +880,14 @@ test('도시 건물: 잠실은 바닥이 길에 걸치지 않고, 다른 구장�
   const hash = createHash('md5'), cm = (a) => Buffer.from(Int32Array.from(a, (v) => Math.round(v * 100)).buffer);
   for (const { id } of BALLPARKS) if (id !== 'jamsil') for (const quality of ['high', 'low']) { const { blocks, dots } = await city(id, quality); hash.update(cm(blocks.instanceMatrix.array)).update(cm(dots.array)); }
   assert.equal(hash.digest('hex'), '349870dce5b4d79e3df4061f1f12398e'); // 여덟 구장 배치 전부(1cm 까지) — 잠실 둘레를 고치기 전(153e215)과 같다. 배치를 일부러 바꿀 때만 고친다
+});
+
+test('휴대폰 좌석 시야: 바로 앞 몇 줄만 두께 있는 의자로 바꾸고, 나오면 되돌린다', async () => {
+  const m = buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil')), sc = await buildScene(m, { quality: 'low', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+  const near = sc.group.getObjectByName('near'), at = { sectionId: '101', row: 4, seat: 11 };
+  sc.view('seat', at, 0.46); sc.look('seat', true); sc.update(1 / 60, 0);
+  assert.ok(near.visible && near.count > 40 && near.count < 300, `가까운 의자 ${near.count}개`); // 하나에 64삼각형 — 휴대폰에서는 몇 줄을 넘기지 않는다
+  sc.view('section', { sectionId: '101' }, 0.46); sc.look('section', true); sc.update(1 / 60, 0);
+  assert.equal(near.count, 0);
+  sc.dispose();
 });
