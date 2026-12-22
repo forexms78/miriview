@@ -109,6 +109,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   const camera = new THREE.PerspectiveCamera(OVERVIEW_FOV, 1, 0.1, 9000);
 
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: low ? 2 : 4 }));
+  // 다중표본은 장면을 그리는 대상(renderTarget2)에만. 그늘·번짐을 얹는 대상까지 다중표본이면 전체 화면 패스마다 네 배 크기를 읽고 쓴다(2160x1350 에서 한 장 2~4.5ms)
+  Object.assign(composer.renderTarget1, { samples: 0, depthBuffer: false });
   composer.addPass(new RenderPass(scene, camera));
   // 맞닿는 곳의 어둠: 깊이·법선을 그릴 때 그늘을 만들면 안 되는 것(투명 재질·noAO)을 잠깐 숨긴다(점·선은 패스가 스스로 뺀다)
   const gtao = low ? null : new GTAOPass(scene, camera);
@@ -652,6 +654,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     if (Math.abs(shift.x) + Math.abs(shift.y) > 0.25) camera.setViewOffset(width, height, -shift.x, -shift.y, width, height);
     else if (camera.view) camera.clearViewOffset();
     camera.updateProjectionMatrix();
+    composer.readBuffer = composer.renderTarget2; // 켜진 패스 수가 홀수면 두 대상이 프레임마다 뒤바뀐다 — 장면은 늘 다중표본 대상에
+    composer.writeBuffer = composer.renderTarget1;
     composer.render(dt);
     emit('frame');
   }
@@ -698,7 +702,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       // 그려질 때와 같은 조건(합성기 대상)으로 짓는다. compile 은 그림자 깊이 셰이더를 짓지 않지만 렌더 상태에 빛 수를 먼저 채워 둔다 —
       // render 는 그림자 굽기가 빛 정리보다 앞이라, 이것이 없으면 첫 굽기의 깊이 셰이더가 빛 수 0 으로 지어졌다가 다음 굽기에서 다시 지어진다
       const rt = renderer.getRenderTarget();
-      renderer.setRenderTarget(composer.renderTarget1);
+      renderer.setRenderTarget(composer.renderTarget2);
       renderer.compile(scene, camera);
       renderer.setRenderTarget(rt);
       for (const p of renderer.info.programs) p.getUniforms();
