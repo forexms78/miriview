@@ -2545,14 +2545,14 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
   };
   // 그 모드의 그림자·지붕 스포트·지붕 밑 뼈대. 그림자를 드리우는 두 등(towers 앞의 둘)은 그 자리 좌석이 마주 보는 탑에, 전체 보기에서는 가장 센 두 탑에 붙인다
   const rankNow = () => {
-    const P = cur.mode === 'section' || cur.mode === 'seat' ? cur.viewP : null, f = cur.viewF;
-    // 좌석 시야: 내 자리에 가장 센 두 탑(세기 × 원뿔 ÷ 거리). 지붕에 가린 탑은 맨 뒤로 — 내 쪽 지붕 위의 탑이 뽑히면 앞좌석이 통째로 그늘이다
+    const P = cur.mode === 'section' || cur.mode === 'seat' ? cur.viewP : null;
+    // 가까이 보는 두 보기: 내 자리 · 고른 구역에 가장 센 두 탑(세기 × 원뿔 ÷ 거리). 지붕에 가린 탑은 맨 뒤로 — 내 쪽 지붕 위의 탑이 뽑히면 앞좌석이 통째로 그늘이다
     const reach = (p) => {
       const from = new THREE.Vector3(p.x, p.y, p.z), dir = new THREE.Vector3(...P).sub(from), D = dir.length(), cone = dir.normalize().dot(new THREE.Vector3(...p.aim).sub(from).normalize());
       const hidden = roofTop && new THREE.Raycaster(from, dir, 0, D).intersectObject(roofTop).length;
       return (p.w * THREE.MathUtils.smoothstep(cone, Math.cos(TOWER.seatAngle * D2R), 1) * (hidden ? 0.01 : 1)) / D;
     };
-    return posts.map((p, i) => [cur.mode === 'seat' ? reach(p) : P ? p.w * Math.max(0.05, ((p.x - P[0]) * f[0] + (p.z - P[2]) * f[1]) / Math.hypot(p.x - P[0], p.z - P[2])) : p.w, i]).sort((a, b) => b[0] - a[0]).map((r) => r[1]);
+    return posts.map((p, i) => [P ? reach(p) : p.w, i]).sort((a, b) => b[0] - a[0]).map((r) => r[1]);
   };
   const aim = (spotsOnly) => {
     const near = cur.mode === 'section' || cur.mode === 'seat', P = near ? cur.viewP : null, f = cur.viewF, rank = rankNow();

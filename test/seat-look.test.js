@@ -341,8 +341,12 @@ test('구역 보기에서 고른 구역의 좌석은 그림자 지도 안에 든
         return n;
       });
       assert.deepEqual(lost, [0, 0], `${venue} ${sectionId}: 지도 밖 좌석`);
+      // 같은 구역의 좌석으로 들어가도 그늘을 드리우는 탑이 그대로다
+      const at = () => keys.map((l) => l.position.toArray().map(Math.round).join()), before = at();
       const [l] = keys, cell = (2 * Math.tan(l.shadow.camera.fov * Math.PI / 360) * l.position.distanceTo(new THREE.Vector3(...s.center))) / l.shadow.mapSize.x;
       assert.ok(cell < 0.05, `${venue} ${sectionId}: 지도 한 칸 ${cell}m`);
+      enter('seat', { sectionId, row: s.rows.length >> 1, seat: s.rows[s.rows.length >> 1] >> 1 });
+      assert.deepEqual(at(), before, `${venue} ${sectionId}: 좌석으로 들어가면 탑이 바뀐다`);
     }
     enter('overview');
     for (const l of keys) assert.ok(Math.abs(l.shadow.camera.fov - 54) < 0.01, '전체 보기의 지도는 좁은 원뿔 그대로다');
