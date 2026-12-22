@@ -528,7 +528,7 @@ export const BALLPARKS = [
     lights: { count: 6 },
     games: [
       { id: 'g1', home: 'KIA 타이거즈', away: '롯데 자이언츠', dateLabel: '4.10(금)', time: '18:30', dayType: W },
-      { id: 'g2', home: 'KIA 타이거즈', away: 'SSG 랜더스', dateLabel: '4.11(토)', time: '17:00', dayType: E },
+      { id: 'g2', home: 'KIA 타이거즈', away: 'SSG 랜더스', dateLabel: '4.4(토)', time: '17:00', dayType: E },
       { id: 'g3', home: 'KIA 타이거즈', away: '한화 이글스', dateLabel: '5.5(화)', time: '14:00', dayType: W },
     ],
     maxTickets: 4,
@@ -591,7 +591,7 @@ export const BALLPARKS = [
     lights: { count: 8 },
     games: [
       { id: 'g1', home: 'NC 다이노스', away: 'KT 위즈', dateLabel: '4.24(금)', time: '18:30', dayType: W },
-      { id: 'g2', home: 'NC 다이노스', away: '삼성 라이온즈', dateLabel: '4.25(토)', time: '17:00', dayType: E },
+      { id: 'g2', home: 'NC 다이노스', away: '삼성 라이온즈', dateLabel: '5.2(토)', time: '17:00', dayType: E },
     ],
     maxTickets: 4,
     sources: ['https://www.ncdinos.com/dinos/stadium.do', 'https://www.yna.co.kr/view/PYH20250318187200013', 'https://www.idomin.com/news/articleView.html?idxno=906977'],

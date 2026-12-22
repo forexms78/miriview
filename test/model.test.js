@@ -222,6 +222,8 @@ test('경기 · 공연 날짜의 요일이 2026년 달력과 맞는다', () => {
     const [, m, d, w] = dateLabel.match(/^(\d+)\.(\d+)\((.)\)$/);
     assert.equal('일월화수목금토'[new Date(Date.UTC(2026, m - 1, d)).getUTCDay()], w, `${v.id} ${dateLabel}`);
   }
+  const busy = BALLPARKS.flatMap((v) => v.games.flatMap((g) => [g.home, g.away, v.id].map((x) => `${g.dateLabel} ${x}`)));
+  assert.deepEqual(busy.filter((x, i) => busy.indexOf(x) !== i), [], '한 팀 · 한 구장은 하루에 한 경기');
 });
 
 test('모르는 종류는 오류', () => {
