@@ -18,7 +18,7 @@
 //          가까운 좌석 어둠과 발광 끔(카메라에서 25~90m — 거리로 정해, 좌석에서 날아오르는 첫 프레임에 앞 좌석이 하얗게 타지 않는다. 가까이 보는 동안과 나가는 비행에만 걸고 전체 보기에 도착하면 푼다, uGate), 돔 천장 등 고리와 안쪽 벽의 빛(uLit), 담장 패드 무늬, 방 안벽 밝기, 도시 창 불빛 대시
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CAP, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, kitDugout, railFits, towerY } from './kit.js';
+import { CAP, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, kitDugout, railFits, towerY, LEG_X, LEG_TOP } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
 import { jamsilAround, jamsilBlocks, jamsilOpen, jamsilRoad } from './jamsil-around.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
@@ -42,6 +42,7 @@ const KIND = {
   strip: ['glow', new THREE.Color(1.5, 1.62, 1.9)],
   cream: ['conc', color('#6a675d')], stair: ['conc', color('#3a3f49')], // 잠실의 크림색 콘크리트 벽과 그 계단
 };
+const TOWER_LEG = [0.42, 0.28]; // 지붕 위 탑 다리의 밝기(등 바로 밑 → 지붕). 밤 사진에서 다리는 옆 하늘보다 화면 값 50 쯤 밝다
 const WALK_LIT = new THREE.Color(0.06, 0.06, 0.065), WALK_LAMP = new THREE.Color(0.55, 0.38, 0.2), LINE = KIND.strip[1].clone().multiplyScalar(3), HALO = KIND.strip[1].clone().multiplyScalar(0.17), RIM_LINE = KIND.strip[1].clone().multiplyScalar(0.35), AISLE = color('#8f9ab2'), AISLE_RISER = color('#3a4560'), LENS = new THREE.Color(2.6, 2.8, 3.2), DOOR = new THREE.Color(0.85, 0.92, 1.1), DOOR_LOW = new THREE.Color(0.13, 0.16, 0.23);
 const CREAM = color('#696969'); // 잠실 출입구의 칠: 회색에 가까운 크림색(항공 · 야간 사진) — 콘크리트 색(REAL.conc)으로 옮겨져 따뜻한 기가 돈다
 // 잠실 외벽(높이는 사진에서 갈비 간격 8m 로 잰 값): 벽 꼭대기에서 위 띠 0~2.0 · 틈 ~2.9 · 아래 띠 ~4.45, 그 밑은 안쪽으로 들어간다. deck 은 복도 바닥 높이.
@@ -2077,6 +2078,18 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
         return geo.translate(dx, -6.8, 0.25).rotateY(l.yaw).translate(l.x, l.H, l.z);
       }));
       if (boards.length) group.add(Object.assign(new THREE.Mesh(mergeGeometries(boards), basic({ map: towerAds(), color: gray(0.5) })), { name: 'tower_board' }));
+      // 지붕 위 탑의 다리 셋: 사진처럼 아래로 벌어지는 격자(폭 0.55 → 1.1m, 지붕 윗면 0.1m 밑까지)와 셋을 잇는 보. 제 등에서 새는 빛으로 밤하늘보다 밝다(등에서 멀수록 어둡다) — 빛무리는 하늘과 다리에 똑같이 얹혀, 다리가 어두우면 묻히고 등이 떠 보인다
+      for (const l of lamps) if (l.on) {
+        const cs = Math.cos(l.yaw), sn = Math.sin(l.yaw), N = 6, P = (x, y, z) => [l.x + x * cs + z * sn, l.H + y, l.z - x * sn + z * cs], lit = (k) => new THREE.Color(1, 1, 1.04).multiplyScalar(TOWER_LEG[0] + ((TOWER_LEG[1] - TOWER_LEG[0]) * k) / N);
+        for (const x of LEG_X) {
+          const at = (i, k) => { const r = 0.275 + (0.275 * k) / N, [a, b] = [[-r, -r], [r, -r], [r, r], [-r, r]][i % 4]; return P(x + a, LEG_TOP - (5.85 * k) / N, b - 0.45); };
+          for (let k = 0; k < N; k++) for (let i = 0; i < 4; i++) {
+            M.glow.beam(at(i, k), at(i, k + 1), 0.13, lit(k + 0.5));
+            M.glow.beam(at(i + (k % 2), k), at(i + 1 - (k % 2), k + 1), 0.08, lit(k + 0.5));
+          }
+        }
+        for (const y of [-4.5, -5.1]) M.glow.beam(P(LEG_X[0], y, -0.45), P(LEG_X[2], y, -0.45), 0.14, lit(3.3));
+      }
     } else {
       solid(mergeGeometries(heads), standard({ color: gray(0.4), roughness: 0.6 })).name = 'lamp_rack'; // 아연 도금한 철
       group.add(Object.assign(new THREE.Mesh(mergeGeometries(fronts), basic({ map: lampTexture(), color: LAMP })), { name: 'lamp_panel' }));

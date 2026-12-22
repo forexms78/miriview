@@ -158,9 +158,15 @@ export const towerY = (l) => (l.on ? l.base + 7.5 : l.H);
 const ROOF = [1, 2, 3, 4, 9, 10, 11, 12, 13, 14, 18, 19, 20, 21, 22, 23, 27, 28, 29, 30].flatMap((k) => [1.19, 0.49, -0.21, -0.91].map((y) => [-11 + (k + 0.5) * 0.6875, y, 0.3]));
 const UP = [0, 1, 2, 3, 4, 5, 8.7, 9.7, 10.7, 11.7, 12.7, 13.7, 17.5, 18.5, 19.5, 20.5, 21.5, 26.4, 27.4, 28.4, 29.4, 30.4, 31.4];
 const OUT = [[0.23, UP], [-0.45, [...UP, 6, 7, 8, 23.4, 24.4, 25.4]]].flatMap(([y, ks]) => ks.map((k) => [-10.68 + 0.69 * k, y, 0.33]));
+// 지붕 위 탑의 다리 자리와 격자 틀 바로 밑. 모형의 다리(0.36m 네모기둥)는 틀 밑에서 끊고, 그 아래는 장면이 격자로 세운다
+export const LEG_X = [-6.82, 0, 6.82], LEG_TOP = -1.45;
 export function kitTowers(kit, lamps, mats) {
   const group = new THREE.Group(), on = lamps.filter((l) => l.on), out = lamps.filter((l) => !l.on), m4 = (l) => at(l.x, towerY(l), l.z, l.yaw);
-  if (on.length) group.add(...fixed(kit.tower_head, mats, on.map(m4)));
+  if (on.length) {
+    const steel = kit.tower_head.steel.clone(), p = steel.attributes.position;
+    for (let i = 0; i < p.count; i++) if (p.getY(i) < -7.59 && LEG_X.some((x) => Math.abs(Math.abs(p.getX(i) - x) - 0.18) < 0.005)) p.setY(i, LEG_TOP);
+    group.add(...fixed({ ...kit.tower_head, steel }, mats, on.map(m4)));
+  }
   if (out.length) {
     const post = new THREE.BoxGeometry(0.75, 1, 0.75).translate(0, 0.5, 0), paint = kit.tower_head_outfield.concrete.attributes.color; // 모형의 기둥과 같은 굵기 · 색
     post.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: 24 }, () => [...paint.array.subarray(0, 3)]).flat(), 3));

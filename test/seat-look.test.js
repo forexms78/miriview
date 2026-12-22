@@ -480,6 +480,19 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
       assert.ok(v.length > 5 && v.every((r) => Math.abs(r - 0.26) < 1e-3), `${x}, ${z}: ${v.length} · ${Math.max(...v)}`);
     }
   }
+  // 지붕 위 탑의 다리: 모형의 기둥은 틀 밑에서 끊기고, 스스로 밝은 격자가 틀 밑에서 지붕 속(윗면 0.5m 안)까지 내려가 등이 떠 보이지 않는다
+  const heads = real.all(/^tower_head\.steel$/)[0], stand = new THREE.Matrix4(), foot = new THREE.Vector3(), hp = heads.geometry.attributes.position;
+  let lens; real.sc.group.traverse((o) => { if (o.material?.customProgramCacheKey?.() === 'lens') lens = o; });
+  for (let i = 0; i < hp.count; i++) if (Math.abs(hp.getX(i)) < 0.19) assert.ok(hp.getY(i) > -5.2, '가운데 기둥이 남았다');
+  for (let k = 0; k < heads.count; k++) {
+    heads.getMatrixAt(k, stand); stand.invert();
+    for (const x of [-6.82, 0, 6.82]) {
+      let lo = 0, hi = -9, dim = 9; const { position: q, color: c } = lens.geometry.attributes;
+      for (let i = 0; i < q.count; i++) { foot.fromBufferAttribute(q, i).applyMatrix4(stand); if (Math.hypot(foot.x - x, foot.z + 0.45) < 0.9 && foot.y < 0 && foot.y > -9) { lo = Math.min(lo, foot.y); hi = Math.max(hi, foot.y); dim = Math.min(dim, c.getY(i)); } }
+      assert.ok(hi > -1.55 && lo < -7.2 && lo > -7.45, `탑 ${k} 다리 ${x}: ${hi} ~ ${lo}`); // 지붕 윗면은 -7.2
+      assert.ok(dim >= 0.28, `탑 ${k} 다리 ${x} 밝기 ${dim}`);
+    }
+  }
   // 탑의 빛 원뿔은 지붕 윗면보다 아래로 내려오지 않는다
   let cone; real.sc.group.traverse((o) => { if (o.material?.isShaderMaterial && o.material.uniforms.uLid) cone = o.material; });
   assert.ok(Math.abs(cone.uniforms.uLid.value - (U.canopy.y + 2.8)) < 1e-6);
