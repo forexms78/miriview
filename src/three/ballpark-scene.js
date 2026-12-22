@@ -2242,7 +2242,7 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   }
   const wordPx = drawWord(wordText).getContext('2d').getImageData(0, 0, 512, 64).data;
 
-  const U = { uSecTex: { value: secTex }, uRest: { value: 0 }, uFocus: { value: 0 }, uSeat: { value: -1 }, uGlow: { value: GLOW.overview }, uDim: { value: 1 }, uGate: { value: 0 }, uSpeck: { value: 0 }, uSeatV: seatV, uAll: { value: 0 }, uHome: { value: new THREE.Color() }, uAway: { value: new THREE.Color() }, ...towerU };
+  const U = { uSecTex: { value: secTex }, uRest: { value: 0 }, uFocus: { value: 0 }, uSeat: { value: -1 }, uGlow: { value: GLOW.overview }, uDim: { value: 1 }, uGate: { value: 0 }, uSpeck: { value: 0 }, uSeatV: seatV, uAll: { value: 0 }, uMe: { value: new THREE.Vector3() }, uHome: { value: new THREE.Color() }, uAway: { value: new THREE.Color() }, ...towerU };
   const seatMat = standard({ vertexColors: true, roughness: 0.55, side: low ? THREE.DoubleSide : THREE.FrontSide });
   seatMat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
@@ -2389,17 +2389,18 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   crowdMat.onBeforeCompile = (sh) => { // 좌석 SEAT_VERT 의 lit 식과 같게 둔다(발광 몫은 조각에서 얼굴·옷 색을 가른 뒤에 곱한다)
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aLit;\nattribute float aSkin;\nuniform float uGlow, uDim, uGate, uFocus, uSeatV, uAll;\nvarying float vGlowK, vHead;\nvarying vec3 vSkin, vHP;\nvarying vec3 vRow;' + TOWER_GLSL)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed *= mix(step(who, ${SPARSE}), 1.0, uAll);`) // 구역 보기에서 뺄 사람은 크기를 접어 둔다 — 좌석으로 날아가는 동안 함께 커진다
+      .replace('#include <common>', '#include <common>\nattribute vec3 aLit;\nattribute float aSkin;\nuniform float uGlow, uDim, uGate, uFocus, uSeatV, uAll;\nuniform vec3 uMe;\nvarying float vGlowK, vHead;\nvarying vec3 vSkin, vHP;\nvarying vec3 vRow;' + TOWER_GLSL)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed *= fold;')
       .replace('#include <color_vertex>', `#include <color_vertex>
-float who;
+float fold;
 {
 vec3 wp = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-who = fract(sin(dot(wp, vec3(12.9898, 78.233, 37.719))) * 43758.5453); // 사람마다 다른 값
+// 두 보기에서 뺄 사람은 목록에 둔 채 크기를 접는다(구역 보기는 SPARSE 만, 좌석 시야는 내 자리 uMe 둘레를 비운다) — 비행과 함께 접고 펴니 목록을 갈아 끼우는 장에 튀지 않는다. aLit.z 는 사람마다 다른 0~1
+fold = mix(step(aLit.z, ${SPARSE}), step(aLit.z, (distance(wp, uMe) - ${CLEAR[0]}.0) / ${CLEAR[1] - CLEAR[0]}.0), uAll);
 float shade = mix(0.6, 1.0, smoothstep(0.42, 1.25, position.y));
 vColor.rgb *= shade;
 // 얼굴 살색: 다섯 단계(밝은 베이지~짙은 갈색), 위에서 오는 빛이라 이마가 밝고 턱 아래가 어둡다(법선 y 로 ×0.7~1.0)
-vSkin = vec3(0.318, 0.227, 0.178) * (0.6 + 0.15 * floor(5.0 * who)) * mix(0.7, 1.0, normal.y * 0.5 + 0.5) * shade;
+vSkin = vec3(0.318, 0.227, 0.178) * (0.6 + 0.15 * floor(5.0 * fract(sin(dot(wp, vec3(12.9898, 78.233, 37.719))) * 43758.5453))) * mix(0.7, 1.0, normal.y * 0.5 + 0.5) * shade;
 vHead = aSkin;
 vSkin = mix(vSkin, vec3(0.05, 0.052, 0.056) * shade, uFocus * 0.9);
 vColor.rgb = mix(vColor.rgb, vec3(0.05, 0.052, 0.056) * shade, uFocus * 0.9);
@@ -2416,7 +2417,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       .replace('#include <lights_fragment_begin>', leak(roofK('vRow.z')))
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * clamp(vGlowK, 0.0, 12.0) / max(1.0, 1.7 * dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)));');
   };
-  const crowdLit = new THREE.InstancedBufferAttribute(new Float32Array(CROWD * 2), 2);
+  const crowdLit = new THREE.InstancedBufferAttribute(new Float32Array(CROWD * 3), 3);
   const crowd = [bodyGeo, headGeo].map((geo) => {
     geo.setAttribute('aLit', crowdLit);
     const m = new THREE.InstancedMesh(geo, crowdMat, CROWD);
@@ -2425,11 +2426,13 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
     m.userData.noAO = true;
     m.visible = false;
     m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CROWD * 3), 3);
+    m.onBeforeShadow = () => { m.count = crowdAt.cast; }; // 좌석 시야에서 접어 둔 사람(목록 뒤쪽)은 그늘도 드리우지 않는다
+    m.onAfterShadow = () => { m.count = crowdAt.shown; };
     return m;
   });
   const crowdOn = !low;
   if (crowdOn) group.add(...crowd);
-  const crowdAt = { q: null, skip: -1, dirty: false, next: -1 }; // next: 셈해 두고 아직 화면에 올리지 않은 사람 수(-1 이면 없다)
+  const crowdAt = { q: null, skip: -1, dirty: false, next: -1, seated: 0, shown: 0, cast: 0 }; // next · seated: 셈해 두고 아직 화면에 올리지 않은 사람 수(-1 이면 없다)와 그 가운데 좌석 시야에서 접지 않는 수. shown · cast: 화면에 올린 것의 그 둘
   const seatCrowd = (q, skip) => { // 같은 자리를 다시 보면 다시 앉히지 않는다
     const moved = !crowdAt.q || crowdAt.skip !== skip || q.some((v, i) => v !== crowdAt.q[i]);
     Object.assign(crowdAt, { q, skip, dirty: crowdAt.dirty || (moved && !low) });
@@ -2440,11 +2443,14 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
     const [home, away] = (signage?.title ?? '').split(' vs ').map(clubOf), hair = color('#17130f');
     U.uHome.value.copy(home).multiplyScalar(0.85); U.uAway.value.copy(away).multiplyScalar(0.85); // 먼 스탠드 옷 색 점도 같은 팀 색
     const d2 = (i) => (sb[i * 4] - q[0]) ** 2 + (sb[i * 4 + 1] - q[1]) ** 2 + (sb[i * 4 + 2] - q[2]) ** 2;
-    // 좌석 시야의 비우기: 좌석 번호로 정한 값(난수 흐름과 따로)이 CLEAR 띠 안의 거리 비율보다 크면 비운다. 구역 보기는 다 앉혀 두고 셰이더가 SPARSE 만 남긴다(다 보이면 의자가 가려 관중석이 무슨 색인지 읽히지 않는다)
-    const clear = (i) => { if (crowdAt.skip < 0) return false; const d = Math.sqrt(d2(i)), h = Math.abs((Math.sin(i * 12.9898) * 43758.5453) % 1); return d < CLEAR[0] || (d < CLEAR[1] && h > (d - CLEAR[0]) / (CLEAR[1] - CLEAR[0])); };
+    const who = (i) => Math.abs((Math.sin(i * 12.9898) * 43758.5453) % 1); // 좌석마다 정해 둔 0~1(난수 흐름과 따로)
     let idx = [];
-    for (let i = 0; i < seatCount; i++) if (seatAttr.array[i * 4 + 1] === 1 && i !== crowdAt.skip && d2(i) < CROWD_R * CROWD_R && !clear(i)) idx.push(i);
+    for (let i = 0; i < seatCount; i++) if (seatAttr.array[i * 4 + 1] === 1 && d2(i) < CROWD_R * CROWD_R) idx.push(i);
     if (idx.length > CROWD) idx = idx.sort((a, b) => d2(a) - d2(b)).slice(0, CROWD);
+    // 좌석 시야에서 비울 자리(셰이더의 fold 와 같은 식)는 뒤로 모은다
+    const clear = (i) => crowdAt.skip >= 0 && who(i) > (Math.sqrt(d2(i)) - CLEAR[0]) / (CLEAR[1] - CLEAR[0]), kept = idx.filter((i) => !clear(i));
+    crowdAt.seated = kept.length;
+    idx = [...kept, ...idx.filter(clear)];
     idx.forEach((i, k) => {
       const rc = random(i * 7919); // 좌석마다 정해 둔다 — 비행 도중에 다시 앉혀도 같은 사람이다
       e.set(0.02 + 0.1 * rc(), sb[i * 4 + 3] + (rc() - 0.5) * 0.3, 0, 'YXZ');
@@ -2452,7 +2458,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       m4.compose(at.set(sb[i * 4], sb[i * 4 + 1], sb[i * 4 + 2]), qt.setFromEuler(e), sc.set(1, h, 1));
       crowd[0].setMatrixAt(k, m4);
       crowd[1].setMatrixAt(k, m4);
-      crowdLit.array.set(litAttr.array.subarray(i * 2, i * 2 + 2), k * 2);
+      crowdLit.array.set([litAttr.array[i * 2], litAttr.array[i * 2 + 1], who(i)], k * 3);
       const r = rc(), team = r < 0.15 ? home : r < 0.24 ? away : null;
       // 팀 색도 한 덩어리로 뭉치지 않게 사람마다 색조 ±0.02 · 밝기 ±20%(진홍·적갈·분홍빛 빨강이 섞인다)
       crowd[0].setColorAt(k, c.copy(team ?? CLOTHES.find(([p], j) => j === 3 || r < 0.24 + 0.76 * p)[1]).offsetHSL((rc() - 0.5) * 0.04, 0, 0).multiplyScalar(0.8 + 0.4 * rc()));
@@ -2462,6 +2468,8 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
     crowdAt.dirty = false;
   };
   const showCrowd = () => {
+    Object.assign(crowdAt, { shown: crowdAt.next, cast: crowdAt.seated });
+    if (crowdAt.skip >= 0) U.uMe.value.set(...crowdAt.q);
     for (const m of crowd) {
       m.count = crowdAt.next;
       m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
@@ -2687,6 +2695,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
         if (!q) return null;
         surf?.load();
         if (!low) kitAt.next = [q, seatIndexOf(p)]; // 둘레의 의자는 update 가 옮긴다 — 가까이 보던 자리에서 떠날 때는 날아가는 도중에
+        if (!cur.seat) U.uMe.value.set(...q); // 앉으러 가는 비행은 처음부터 새 자리 둘레를 접는다. 앉아 있던 자리에서 떠날 때는 관중을 갈아 끼우는 장(showCrowd)에 바꾼다
         seatCrowd(q, seatIndexOf(p));
         cur.viewP = q;
         cur.viewF = model.seatFacing(s.id, p.row, p.seat);
