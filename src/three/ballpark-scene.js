@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAP, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, kitDugout, railFits, towerY } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
-import { jamsilAround, jamsilBlocks, jamsilOpen } from './jamsil-around.js';
+import { jamsilAround, jamsilBlocks, jamsilOpen, jamsilRoad } from './jamsil-around.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
 import { drawGround, drawBoard, drawScoreboard, CLOCK, drawRibbon, drawWord, paint, padTexture, adAtlas, towerAds, AD_COUNT, roomTexture, lampTexture, blockPlates, NUM, NAVY, TRACK_SEAT, PEN } from './ballpark-paint.js';
 
@@ -387,7 +387,7 @@ function crowdGeometry() {
 // 가까운 블록(900m 안)은 낮은 건물 상자 위에 불빛이 얹힌다(상자는 조명을 받아 어렴풋이 보이고 불빛에 높낮이를 준다).
 // 동네마다 밀도가 달라 빈 어둠이 끼고, 멀어질수록 어둠에 묻힌다. clear(x, z) 가 참인 자리(광장·경기장)는 비운다
 // towers: 조명탑 방위(경기장 가운데에서, 라디안) — 그 뒤 건물은 낮게 둬 탑 실루엣을 묻지 않는다. 높은 건물은 탑 사이 빈 하늘 두 곳(외야 너머 쪽을 먼저)에 무리 짓는다
-async function cityLights(cx, cz, clear, low, px, glowTex, towers, step, blocks = []) { // blocks: 제자리에 세울 건물 [x, z, 폭, 높이, 깊이, 도는 각]
+async function cityLights(cx, cz, clear, low, px, glowTex, towers, step, blocks = [], road = null) { // blocks: 제자리에 세울 건물 [x, z, 폭, 높이, 깊이, 도는 각]. road(x, z): 길 위 — 걸치는 건물과 불빛만 빼고 난수 줄은 그대로라 나머지 자리는 밀리지 않는다
   const rb = random(77); // 건물 키는 따로 뽑는다 — 점(창 불빛) 배치는 전과 같은 난수 줄을 그대로 쓴다(전체 보기 야경을 바꾸지 않게)
   const ang = (a) => Math.atan2(Math.sin(a), Math.cos(a));
   const tw = [...towers].sort((a, b) => a - b), gaps = tw.map((a, i) => [(i + 1 < tw.length ? tw[i + 1] : tw[0] + 6.283) - a, a]);
@@ -400,11 +400,13 @@ async function cityLights(cx, cz, clear, low, px, glowTex, towers, step, blocks 
   const put = (x, y, z, b, size, warm) => {
     const [wx, wz] = world(x, z);
     if (clear(wx, wz)) return;
+    const beat = size ? 0 : rnd() * 6.283;
+    if (road?.(wx, wz)) return;
     const t = warm ? [1.0, 0.8, 0.55] : size ? [0.85, 0.95, 1.1] : [0.42, 0.68, 1.25]; // 블록 창 불빛은 청회색 — 번짐 문턱(1.3) 아래
     if (size) { lone.push(wx, y, wz); loneCol.push(t[0] * b, t[1] * b, t[2] * b); return; }
     pos.push(wx, y, wz);
     col.push(t[0] * b, t[1] * b, t[2] * b);
-    aux.push(rnd() * 6.283);
+    aux.push(beat);
   };
   // 동네 밀도(0~1): 240m 격자 난수를 부드럽게 이은 값
   const hash = (i, j) => { const v = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return v - Math.floor(v); };
@@ -436,7 +438,9 @@ async function cityLights(cx, cz, clear, low, px, glowTex, towers, step, blocks 
       }
       if (h) {
         const [wx, wz] = world(x + ox - sp / 2, z + oz - sp * 0.625);
-        if (!clear(wx, wz)) {
+        const third = [-0.5, -1 / 6, 1 / 6, 0.5]; // 바닥을 3등분한 격자 — 칸이 가장 좁은 길보다 작다
+        if (road && third.some((u) => third.some((v) => road(...world(x + ox - sp / 2 + u * nx * sp, z + oz - sp * 0.625 + v * nz * sp * 1.25))))) h = 0; // 불빛은 땅에 남는다
+        else if (!clear(wx, wz)) {
           boxes.push([wx, wz, nx * sp, h, nz * sp * 1.25, -0.31]);
           if (h > 40) red.push(wx, h + 1.2, wz); // 높은 건물 옥상의 항공 장애등
         }
@@ -512,6 +516,7 @@ if (vWin.z > 0.5) {
         .replace('#include <fog_fragment>', '#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 0.75 * smoothstep(250.0, 1000.0, vFogDepth));\n#endif');
     };
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), boxMat, boxes.length);
+    mesh.name = 'city_blocks';
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3();
     boxes.forEach(([x, z, w, h, d, yaw], i) => mesh.setMatrixAt(i, m4.compose(v.set(x, 0, z), q.setFromAxisAngle(up, yaw), s.set(w, h, d))));
     points.add(mesh);
@@ -878,7 +883,7 @@ export async function buildScene(model, { quality, signage, step }) {
   const BK = jamsil && mesher(); // 잠실의 전광판 틀 · 백스크린 · 더그아웃 · 베이스와 분필 선: 콘크리트 색으로 옮기지 않고 반사도 없는 칠(matte)
   const up = [0, 1, 0], down = [0, -1, 0];
 
-  const city = await cityLights(center[0], center[2], (x, z) => (jamsil ? jamsilOpen(x, z) : beyond(x, z) < PLAZA + ROAD + 3), low, px, glowTex, lamps.map((l) => Math.atan2(l.x - center[0], l.z - center[2])), step, jamsil ? jamsilBlocks : []);
+  const city = await cityLights(center[0], center[2], (x, z) => (jamsil ? jamsilOpen(x, z) : beyond(x, z) < PLAZA + ROAD + 3), low, px, glowTex, lamps.map((l) => Math.atan2(l.x - center[0], l.z - center[2])), step, ...(jamsil ? [jamsilBlocks, jamsilRoad] : []));
   if (!city) return bail();
   group.add(city.points);
   if (!(await step(0.1))) return bail();

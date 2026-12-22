@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import * as THREE from 'three';
 import { PEN } from '../src/three/ballpark-paint.js';
 import { buildVenueModel } from '../src/model/index.js';
@@ -577,4 +578,26 @@ test('잠실 둘레: 나무 · 가로등은 묶음 두셋이고 구장과 올림
       if (p.x > -137 && p.x < -19) assert.ok(Math.abs(across) > 8, `${o.name} ${i} 차로 위 ${p.x} ${p.z}`);
     }
   }
+});
+
+test('도시 건물: 잠실은 바닥이 길에 걸치지 않고, 다른 구장의 건물과 창 불빛은 한 자리도 옮겨지지 않는다', async () => {
+  const { jamsilRoad, jamsilBlocks } = await import('../src/three/jamsil-around.js');
+  const city = async (id, quality) => {
+    const sc = await buildScene(buildVenueModel(BALLPARKS.find((p) => p.id === id)), { quality, signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+    let blocks, dots; sc.group.traverse((o) => { if (o.name === 'city_blocks') blocks = o; else if (o.isPoints && o.geometry.attributes.aux?.count > (dots?.count ?? 0)) dots = o.geometry.attributes.position; });
+    return { blocks, dots };
+  };
+  const m = new THREE.Matrix4(), p = new THREE.Vector3();
+  for (const quality of ['high', 'low']) {
+    const { blocks, dots } = await city('jamsil', quality), n = blocks.count - jamsilBlocks.length; // 끝의 이웃 건물은 단지 안 제자리에 선다
+    assert.ok(n > (quality === 'high' ? 3400 : 35), `${quality} 도시 건물 ${n}`);
+    for (let i = 0; i < n; i++) {
+      blocks.getMatrixAt(i, m);
+      for (const u of [-0.5, 0.5]) for (const v of [-0.5, 0.5]) { p.set(u, 0, v).applyMatrix4(m); assert.ok(!jamsilRoad(p.x, p.z), `${quality} ${i} 가 길에 걸친다 ${p.x} ${p.z}`); }
+    }
+    for (let i = 0; i < dots.count; i += 7) assert.ok(!jamsilRoad(dots.getX(i), dots.getZ(i)), `${quality} 길 위의 창 불빛 ${i}`);
+  }
+  const hash = createHash('md5'), cm = (a) => Buffer.from(Int32Array.from(a, (v) => Math.round(v * 100)).buffer);
+  for (const { id } of BALLPARKS) if (id !== 'jamsil') for (const quality of ['high', 'low']) { const { blocks, dots } = await city(id, quality); hash.update(cm(blocks.instanceMatrix.array)).update(cm(dots.array)); }
+  assert.equal(hash.digest('hex'), '349870dce5b4d79e3df4061f1f12398e'); // 여덟 구장 배치 전부(1cm 까지) — 잠실 둘레를 고치기 전(153e215)과 같다. 배치를 일부러 바꿀 때만 고친다
 });

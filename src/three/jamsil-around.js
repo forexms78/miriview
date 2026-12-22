@@ -46,6 +46,9 @@ const off = (line, x, z) => { let m = Infinity; for (let i = 1; i < line.length;
 const RIVER = [...BANK, ...EXPRESS.toReversed()], SHORE = [...TANCHEON, ...BANK.toReversed()]; // 하천 · 둔치(탄천동로와 물가 사이)
 // 도시 건물과 창 불빛을 두지 않는 자리: 단지 · 공원 · 학교 · 하천 · 큰길
 export const jamsilOpen = (x, z) => [CAMPUS, SCHOOL, WOODS.at(-1), RIVER, SHORE].some((p) => inside(p, x, z)) || off(OLYMPIC, x, z) < 34 || off(EXPRESS, x, z) < 20 || off(TANCHEON, x, z) < 30;
+// 길과 길가 3m(가로등이 서는 폭)
+const PIECES = ROADS.flatMap(([p, w]) => p.slice(1).map((b, i) => { const a = p[i], r = w / 2 + 3; return { p: [a, b], r, x0: Math.min(a[0], b[0]) - r, x1: Math.max(a[0], b[0]) + r, z0: Math.min(a[1], b[1]) - r, z1: Math.max(a[1], b[1]) + r }; }));
+export const jamsilRoad = (x, z) => Math.abs(x) < 920 && Math.abs(z) < 980 && PIECES.some((q) => x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1 && off(q.p, x, z) < q.r); // 불빛 34만 점이 물으니 네모로 먼저 거른다
 
 // 이웃 건물을 도시 건물 상자 [x, z, 폭, 높이, 깊이, 도는 각] 로 — 가장 긴 변에 맞춰 감싼다. 15m 넘는 건물은 옥상에 계단실 둘이 솟는다
 export const jamsilBlocks = BLOCKS.flatMap(([p, h]) => {
