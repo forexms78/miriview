@@ -2743,52 +2743,56 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
     m.onAfterShadow = () => { m.count = crowdAt.shown; };
     return m;
   });
+  crowd[1].instanceMatrix = crowd[0].instanceMatrix; // 머리는 몸과 같은 자리 — 한 벌만 올린다
   const crowdOn = !low;
   if (crowdOn) group.add(...crowd);
-  const crowdAt = { q: null, skip: -1, dirty: false, next: -1, seated: 0, shown: 0, cast: 0 }; // next · seated: 셈해 두고 아직 화면에 올리지 않은 사람 수(-1 이면 없다)와 그 가운데 좌석 시야에서 접지 않는 수. shown · cast: 화면에 올린 것의 그 둘
+  const crowdAt = { q: null, skip: -1, dirty: false, list: null, at: 0, next: -1, seated: 0, shown: 0, cast: 0 }; // list · at: 앉히는 중인 좌석 목록과 거기까지 앉힌 수. next · seated: 셈해 두고 아직 화면에 올리지 않은 사람 수(-1 이면 없다)와 그 가운데 좌석 시야에서 접지 않는 수. shown · cast: 화면에 올린 것의 그 둘
   const seatCrowd = (q, skip) => { // 같은 자리를 다시 보면 다시 앉히지 않는다
     const moved = !crowdAt.q || crowdAt.skip !== skip || q.some((v, i) => v !== crowdAt.q[i]);
     Object.assign(crowdAt, { q, skip, dirty: crowdAt.dirty || (moved && !low) });
   };
   const CLOTHES = [[0.17, color('#aeaca6')], [0.5, color('#7f7d7a')], [0.62, color('#94886f')], [1, color('#2c2d33')]]; // 팀 색 아닌 옷(누적 몫): 흰 · 회 · 베이지 · 검정
+  const who = (i) => Math.abs((Math.sin(i * 12.9898) * 43758.5453) % 1); // 좌석마다 정해 둔 0~1(난수 흐름과 따로)
+  // 누구를 앉힐지 고른다
   const fillCrowd = () => {
-    const q = crowdAt.q, m4 = new THREE.Matrix4(), c = new THREE.Color(), e = new THREE.Euler(), qt = new THREE.Quaternion(), sc = new THREE.Vector3(), at = new THREE.Vector3();
-    const [home, away] = (signage?.title ?? '').split(' vs ').map(clubOf), hair = color('#17130f');
-    U.uHome.value.copy(home).multiplyScalar(0.85); U.uAway.value.copy(away).multiplyScalar(0.85); // 먼 스탠드 옷 색 점도 같은 팀 색
+    const q = crowdAt.q;
     const d2 = (i) => (sb[i * 4] - q[0]) ** 2 + (sb[i * 4 + 1] - q[1]) ** 2 + (sb[i * 4 + 2] - q[2]) ** 2;
-    const who = (i) => Math.abs((Math.sin(i * 12.9898) * 43758.5453) % 1); // 좌석마다 정해 둔 0~1(난수 흐름과 따로)
     let idx = [];
     for (let i = 0; i < seatCount; i++) if (seatAttr.array[i * 4 + 1] === 1 && d2(i) < CROWD_R * CROWD_R) idx.push(i);
     if (idx.length > CROWD) idx = idx.sort((a, b) => d2(a) - d2(b)).slice(0, CROWD);
     // 좌석 시야에서 비울 자리(셰이더의 fold 와 같은 식)는 뒤로 모은다
     const clear = (i) => crowdAt.skip >= 0 && who(i) > (Math.sqrt(d2(i)) - CLEAR[0]) / (CLEAR[1] - CLEAR[0]), kept = idx.filter((i) => !clear(i));
     crowdAt.seated = kept.length;
-    idx = [...kept, ...idx.filter(clear)];
-    idx.forEach((i, k) => {
-      const rc = random(i * 7919); // 좌석마다 정해 둔다 — 비행 도중에 다시 앉혀도 같은 사람이다
+    Object.assign(crowdAt, { list: [...kept, ...idx.filter(clear)], at: 0, next: -1, dirty: false });
+  };
+  // 고른 사람을 part(0~1)만큼 이어서 앉힌다 — 만 명을 한 프레임에 앉히면 그 프레임이 14ms 다. 다 앉힐 때까지는 아무것도 올리지 않는다
+  const sitCrowd = (part) => {
+    const m4 = new THREE.Matrix4(), c = new THREE.Color(), e = new THREE.Euler(), qt = new THREE.Quaternion(), sc = new THREE.Vector3(), at = new THREE.Vector3(), { list } = crowdAt, end = Math.min(list.length, crowdAt.at + Math.ceil(list.length * part));
+    const [home, away] = (signage?.title ?? '').split(' vs ').map(clubOf), hair = color('#17130f');
+    U.uHome.value.copy(home).multiplyScalar(0.85); U.uAway.value.copy(away).multiplyScalar(0.85); // 먼 스탠드 옷 색 점도 같은 팀 색
+    for (let k = crowdAt.at; k < end; k++) {
+      const i = list[k], rc = random(i * 7919); // 좌석마다 정해 둔다 — 비행 도중에 다시 앉혀도 같은 사람이다
       e.set(0.02 + 0.1 * rc(), sb[i * 4 + 3] + (rc() - 0.5) * 0.3, 0, 'YXZ');
       const h = 0.92 + 0.14 * rc();
       m4.compose(at.set(sb[i * 4], sb[i * 4 + 1], sb[i * 4 + 2]), qt.setFromEuler(e), sc.set(1, h, 1));
       crowd[0].setMatrixAt(k, m4);
-      crowd[1].setMatrixAt(k, m4);
       crowdLit.array.set([litAttr.array[i * 2], litAttr.array[i * 2 + 1], who(i)], k * 3);
       const r = rc(), team = r < 0.15 ? home : r < 0.24 ? away : null;
       // 팀 색도 한 덩어리로 뭉치지 않게 사람마다 색조 ±0.02 · 밝기 ±20%(진홍·적갈·분홍빛 빨강이 섞인다)
       crowd[0].setColorAt(k, c.copy(team ?? CLOTHES.find(([p], j) => j === 3 || r < 0.24 + 0.76 * p)[1]).offsetHSL((rc() - 0.5) * 0.04, 0, 0).multiplyScalar(0.8 + 0.4 * rc()));
       crowd[1].setColorAt(k, rc() < 0.3 && team ? team : c.copy(hair).multiplyScalar(0.8 + 0.6 * rc()));
-    });
-    crowdAt.next = idx.length;
-    crowdAt.dirty = false;
+    }
+    crowdAt.at = end;
+    if (end === list.length) Object.assign(crowdAt, { list: null, next: end });
   };
   const showCrowd = () => {
     Object.assign(crowdAt, { shown: crowdAt.next, cast: crowdAt.seated });
     if (crowdAt.skip >= 0) U.uMe.value.set(...crowdAt.q);
     for (const m of crowd) {
       m.count = crowdAt.next;
-      m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
       m.computeBoundingSphere();
     }
-    crowdLit.needsUpdate = true;
+    for (const a of [crowd[0].instanceMatrix, crowdLit, ...crowd.map((m) => m.instanceColor)]) { a.addUpdateRange(0, crowdAt.next * a.itemSize); a.needsUpdate = true; } // 앉힌 사람 몫만 올린다
     if (crowdAt.skip >= 0 && cur.swapIn <= 0) handle.shadowDirty = true; // 날아가는 중이면 곧 aim 이 굽는다
     crowdAt.next = -1;
   };
@@ -3125,6 +3129,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       if (nearIdx.length && mode !== 'seat' && chairsNow) clearNear(); // 구역 보기의 의자는 모두 같은 모양이다. 곧 굽는 그림자에도 모형이 남지 않는다
       if (crowdOn && cur.away === 0) {
         if (crowdAt.dirty && by(0.15)) fillCrowd();
+        if (crowdAt.list) sitCrowd(cur.swapIn > 0 ? Math.max(dt, 0.008) / 0.04 : 1); // 날아가는 동안에는 0.04초에 나눠 앉힌다. 서 있을 때는 좌석 상태와 같은 프레임에
         if (crowdAt.next >= 0 && by(0)) showCrowd();
       }
       if (kitAt.dirty) {
@@ -3132,7 +3137,8 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
         if (kitAt.open && cur.swapIn <= 0) handle.shadowDirty = true; // 날아가는 중이면 곧 aim 이 굽는다
         kitAt.open = false;
       }
-      for (const m of crowd) [m.visible, m.castShadow] = [cur.away <= FLY + 0.2, mode === 'seat']; // 사람의 그늘은 좌석 시야에서만. 전체 보기에 도착하면 숨긴다(나가는 비행 동안은 그대로)
+      const late = crowdAt.dirty || crowdAt.list || crowdAt.next >= 0; // 새 사람이 아직 다 앉지 않았다 — 숨어 있던 관중은 옛 자리 그대로 나타나지 않게 기다린다
+      for (const m of crowd) [m.visible, m.castShadow] = [cur.away <= FLY + 0.2 && (m.visible || !late), mode === 'seat']; // 사람의 그늘은 좌석 시야에서만. 전체 보기에 도착하면 숨긴다(나가는 비행 동안은 그대로)
       U.uGate.value += ((cur.away > FLY + 0.2 ? 0 : 1) - U.uGate.value) * k;
       const rest = hl.rest && hl.hover >= 0 && mode === 'overview' ? 1 : 0;
       U.uRest.value += (rest - U.uRest.value) * k;
