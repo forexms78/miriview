@@ -417,7 +417,7 @@ body:not(:has(#info .fs)) { --foot: 0px; }
 
 /* 담은 것 한 줄 — 큰 번호 · 열·번과 등급 · 값 */
 .lines { display: grid; }
-.line { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.line { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .line-num { font-size: 30px; font-weight: 700; line-height: 1; color: var(--hi); }
 .line-num:empty { display: none; }
 .line:has(.line-num:empty) { grid-template-columns: minmax(0, 1fr) auto; }

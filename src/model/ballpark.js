@@ -237,7 +237,15 @@ function spansOf(span, gaps) {
   return out;
 }
 
-const pad2 = (k) => String(k).padStart(2, '0');
+// 밴드 하나의 구역 번호. ts 는 구역 가운데의 곡선 t(커지는 순서), level 꼴은 data/ballparks.js 의 levels
+function sectionIds(level, infield, ts) {
+  const out = [];
+  for (const { id, desc, first = 1, to = 1 } of Array.isArray(level) ? level : [{ id: `${level}##`, desc: infield }]) {
+    const n = ts.filter((t) => t <= to).length - out.length;
+    for (let k = 0; k < n; k++) out.push(id.replace(/#+/, (m) => String(first + (desc ? n - 1 - k : k)).padStart(m.length, '0')));
+  }
+  return out;
+}
 
 function areaName(curve, t) {
   if (curve === 'infield') return t < 0.37 ? '3루 내야' : t > 0.63 ? '1루 내야' : '중앙 내야';
@@ -295,7 +303,7 @@ function layout(data, curves, rowsList) {
         return Array.from({ length: m }, (_, i) => (i === m - 1 ? u : uAtLen(L, A + ((B - A) * (i + 1)) / m)));
       }));
       band.aisles = bandCuts.flatMap((us) => us.slice(1, -1).map((u) => tAtU(c, u)));
-      let k = 0;
+      const made = [];
       for (const us of bandCuts) {
         for (let j = 0; j + 1 < us.length; j++) {
           const u0 = us[j], u1 = us[j + 1];
@@ -316,8 +324,6 @@ function layout(data, curves, rowsList) {
           }
           const count = seats.length / 4 - first;
           if (!count) continue;
-          k++;
-          const id = `${tier.levels[b]}${pad2(k)}`;
           const t0 = tAtU(c, u0), t1 = tAtU(c, u1);
           // 윤곽: 앞 가장자리(통로 쪽 0.6m 안) → 뒤 가장자리 거꾸로
           const edge = (L, d) => {
@@ -327,9 +333,7 @@ function layout(data, curves, rowsList) {
             pts.push(v1);
             return pts.map((u) => { const p = at(c, u, d); return [p.x, p.z]; });
           };
-          sections.push({
-            id,
-            label: id,
+          made.push([{
             kind: 'seats',
             zoneId: zoneFor(data, tier, b, (t0 + t1) / 2),
             area: areaName(tier.curve, (t0 + t1) / 2),
@@ -339,10 +343,15 @@ function layout(data, curves, rowsList) {
             firstSeatIndex: first,
             center: [sx / count, sy / count, sz / count],
             outline: [...edge(lf, band.d[0]), ...edge(lb, band.d[1]).reverse()],
-          });
-          shapes[id] = { tier: tier.id, band: b, curve: tier.curve, t: [t0, t1], d: band.d, y: band.y };
+          }, { tier: tier.id, band: b, curve: tier.curve, t: [t0, t1], d: band.d, y: band.y }]);
         }
       }
+      const ids = sectionIds(tier.levels[b], tier.curve === 'infield', made.map(([, { t }]) => (t[0] + t[1]) / 2));
+      made.forEach(([sec, shape], i) => {
+        const id = ids[i];
+        sections.push({ id, label: id, ...sec });
+        shapes[id] = shape;
+      });
     });
 
     const last = bands[bands.length - 1];

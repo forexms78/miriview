@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parse } from '../src/router.js';
 import { venueById, won } from '../src/ui/common.js';
-import { state, set, cleanOrders, eventFor } from '../src/store.js';
+import { state, set, cleanOrders, loadOrders, eventFor } from '../src/store.js';
 import { dayGroups } from '../src/ui/hud.js';
 
 test('주소 해석 — 깨진 % 는 던지지 않고, 객체 기본 이름은 경기장이 아니다', () => {
@@ -33,6 +33,21 @@ test('저장값 거르기 — 온전한 주문만 남고, 숫자가 아닌 금�
   assert.deepEqual(cleanOrders([...bad, ok]), [ok]);
   assert.deepEqual(cleanOrders({}), []);
   assert.equal(won('<b>'), '0원');
+});
+
+test('저장 판 — 구역 번호가 바뀌기 전 예매는 페스티벌 표만 옮기고, 새 판이 있으면 새 판만 읽는다', (t) => {
+  const seat = { type: 'seat', venueId: 'jamsil', eventId: 'g1', sectionId: '120', row: 4, seat: 11, zoneId: 'red', price: 1000 };
+  const pass = { type: 'pass', venueId: 'pentaport', ticketId: 't', dayIds: ['d1'], qty: 2, unitPrice: 500 };
+  const park = { id: 'MR-1', createdAt: 1, total: 1000, items: [seat] }, fest = { id: 'MR-2', createdAt: 2, total: 1000, items: [pass] };
+  const box = { 'miriview.orders': JSON.stringify([park, fest]) };
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k) => box[k] ?? null } });
+  t.after(() => (before ? Object.defineProperty(globalThis, 'localStorage', before) : delete globalThis.localStorage));
+  assert.deepEqual(loadOrders(), [fest]);
+  box['miriview.orders.v2'] = JSON.stringify([park]);
+  assert.deepEqual(loadOrders(), [park]);
+  box['miriview.orders.v2'] = '[]'; // 새 판에서 다 취소했으면 옛 예매가 되살아나지 않는다
+  assert.deepEqual(loadOrders(), []);
 });
 
 test('구장별 경기 기억 — 다른 곳에 갔다 와도 마지막에 고른 경기로', () => {

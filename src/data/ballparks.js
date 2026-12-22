@@ -19,7 +19,10 @@
 //   tiers      층. curve 'infield'(3루 끝 t=0 → 홈 뒤 → 1루 끝 t=1) | 'outfield'(좌측 폴 t=0 → 우측 폴 t=1)
 //              span 좌석이 놓이는 구간, gaps 좌석 없는 구간, offset 기준 곡선에서 첫 열까지 거리, baseY 첫 열 높이,
 //              rows 열 수(수용 인원에 맞춰 자동 조정됨), rowDepth 열 간격, rake 경사(도), rowBands 가로 통로가 생기는 열 번호,
-//              levels 밴드마다 구역 번호 첫 자리, sectionWidth 구역 폭(m, 첫 열 기준), defaultZone,
+//              levels 밴드마다 구역 번호. 숫자 n 이면 n01 부터(내야는 1루 끝부터, 외야는 좌측 폴부터) — 다른 꼴은 묶음 목록
+//              [{id, desc?, first?, to?}]: id 의 # 자리에 번호(#이 둘이면 두 자리), desc t 가 큰 쪽(1루·우측 폴)부터, first 시작 번호(1),
+//              to 이 묶음이 끝나는 곡선 t(없으면 끝까지). 끝 번호와 꼴은 구단 배치도, 근거: docs/seatmap-check.md
+//              sectionWidth 구역 폭(m, 첫 열 기준), defaultZone,
 //              canopy {depth, span?} 뒤쪽 지붕(깊이 m, 덮는 구간 — 없으면 층 전체)
 //              같은 곡선의 층은 위에서 볼 때 겹치지 않게 offset 을 앞 층 뒷벽보다 뒤에 둔다
 //   lawns      잔디석(좌석 없음) [{curve, span, offset, depth, baseY, rake}]
@@ -69,13 +72,12 @@ export const BALLPARKS = [
       {
         id: 'OF', tierLabel: '외야', curve: 'outfield', span: [0.04, 0.96], gaps: [[0.455, 0.545]],
         offset: 1.6, baseY: 3.2, rows: 19, rowDepth: 0.85, rake: 24,
-        rowBands: [], levels: [4], sectionWidth: 10, defaultZone: 'green',
+        rowBands: [], levels: [[{ id: '4##', desc: true }]], sectionWidth: 10, defaultZone: 'green',
       },
     ],
     zones: [
       { id: 'premium', name: '프리미엄석', color: '#c9a24a', price: { weekday: 100000, weekend: 100000 } },
       { id: 'table', name: '테이블석', color: '#8b7cf6', price: { weekday: 56000, weekend: 62000 } },
-      { id: 'excite', name: '익사이팅존', color: '#19b5c9', price: { weekday: 30000, weekend: 35000 } },
       { id: 'blue', name: '블루석', color: '#2f6fed', price: { weekday: 24000, weekend: 26000 } },
       { id: 'orange', name: '오렌지석', color: '#f08a24', price: { weekday: 22000, weekend: 24000 } },
       { id: 'red', name: '레드석', color: '#d83a3a', price: { weekday: 19000, weekend: 21000 } },
@@ -84,19 +86,19 @@ export const BALLPARKS = [
       { id: 'green', name: '그린석', color: '#2e9e5b', price: { weekday: 10000, weekend: 11000 } },
     ],
     zoneRules: [
-      { zoneId: 'premium', tier: 'L', band: 0, from: 0.44, to: 0.56 },
-      { zoneId: 'table', tier: 'L', band: 0, from: 0.33, to: 0.67 },
-      { zoneId: 'excite', tier: 'L', band: 0, from: 0.2, to: 0.3 },
-      { zoneId: 'excite', tier: 'L', band: 0, from: 0.7, to: 0.8 },
-      { zoneId: 'blue', tier: 'L', band: 1, from: 0.3, to: 0.7 },
-      { zoneId: 'orange', tier: 'L', from: 0.12, to: 0.88 },
-      { zoneId: 'red', tier: 'U', from: 0.25, to: 0.75 },
+      // 실제 블록 수를 비례로 옮긴 것(아래 의자 색과 같은 경계). 익사이팅존은 1층 앞 그라운드 쪽 별도 띠라 우리 구역에 없다
+      { zoneId: 'premium', tier: 'L', band: 0, from: 0.46, to: 0.54 },
+      { zoneId: 'table', tier: 'L', band: 0, from: 0.42, to: 0.58 },
+      { zoneId: 'blue', tier: 'L', band: 0, from: 0.28, to: 0.72 },
+      { zoneId: 'table', tier: 'L', band: 1, from: 0.45, to: 0.55 },
+      { zoneId: 'blue', tier: 'L', band: 1, from: 0.325, to: 0.675 },
+      { zoneId: 'orange', tier: 'L', band: 1, from: 0.145, to: 0.855 },
       { zoneId: 'cheer', tier: 'OF', from: 0.57, to: 0.78 },
     ],
     // 의자 색: 등급 이름이 의자 색이다(2014 옐로우 의자 → 네이비 교체, 2019 레드석 일부를 오렌지 의자로 — 나무위키 잠실야구장 연혁). 블록 배치는 LG 좌석 배치도(2026)·티켓 안내(오렌지 205~208·219~222)
     // 실제 블록 수를 우리 구역 수에 비례로 옮겨 경계를 이웃 구역 가운데 t 사이에 둔다. 1xx(L band 0): 레드 6 · 블루 3 · 테이블 4 · 블루 3 · 레드 6 블록 → 우리 20구역 5·3·4·3·5
     // 2xx(L band 1): 레드 4 · 오렌지 4 · 블루 3 · 테이블 4 · 블루 3 · 오렌지 4 · 레드 4 → 우리 24구역 3·4·3·4·3·4·3. 3xx 네이비, 외야 그린
-    // 테이블석·프리미엄석·익사이팅존 의자 색은 미확인 — 이웃 블루·레드를 쓴다. 색조 값은 대표값(사진 대조 근사)
+    // 테이블석·프리미엄석 의자 색은 미확인 — 이웃 블루·레드를 쓴다. 색조 값은 대표값(사진 대조 근사)
     seatColors: [
       { tier: 'L', band: 0, from: 0.28, to: 0.72, color: '#1f5fbf' },
       { tier: 'L', band: 0, color: '#c4262e' },
@@ -155,7 +157,7 @@ export const BALLPARKS = [
       {
         id: 'OF', tierLabel: '외야', curve: 'outfield', span: [0.06, 0.94], gaps: [[0.44, 0.56]],
         offset: 2, baseY: 4.8, rows: 10, rowDepth: 0.85, rake: 26,
-        rowBands: [], levels: [5], sectionWidth: 11, defaultZone: 'of',
+        rowBands: [], levels: [[{ id: '1##', first: 21 }]], sectionWidth: 11, defaultZone: 'of',
       },
     ],
     zones: [
@@ -207,18 +209,18 @@ export const BALLPARKS = [
       {
         id: 'L', tierLabel: '1층', curve: 'infield', span: [0.03, 0.97], gaps: [],
         offset: 1.0, baseY: 1.4, rows: 25, rowDepth: 0.85, rake: 21,
-        rowBands: [10], levels: [1, 2], sectionWidth: 11.5, defaultZone: 'field',
+        rowBands: [10], levels: [[{ id: '#B', desc: true }], [{ id: '2##B', desc: true }]], sectionWidth: 11.5, defaultZone: 'field',
       },
       {
         id: 'U', tierLabel: '2층', curve: 'infield', span: [0.1, 0.9], gaps: [],
         offset: 28, baseY: 13.5, rows: 21, rowDepth: 0.85, rake: 32,
-        rowBands: [], levels: [3], sectionWidth: 9, defaultZone: 'sky',
+        rowBands: [], levels: [[{ id: '4##B', desc: true }]], sectionWidth: 9, defaultZone: 'sky',
         canopy: { depth: 10 },
       },
       {
         id: 'OF', tierLabel: '외야', curve: 'outfield', span: [0.04, 0.96], gaps: [[0.28, 0.455], [0.455, 0.545]],
         offset: 1.6, baseY: 3.4, rows: 10, rowDepth: 0.85, rake: 22,
-        rowBands: [], levels: [4], sectionWidth: 10, defaultZone: 'of',
+        rowBands: [], levels: [[{ id: '1##B', desc: true, first: 4 }]], sectionWidth: 10, defaultZone: 'of',
       },
     ],
     lawns: [{ curve: 'outfield', span: [0.28, 0.455], offset: 1.6, depth: 14, baseY: 3.2, rake: 14 }],
@@ -285,13 +287,14 @@ export const BALLPARKS = [
       {
         id: 'U', tierLabel: '2층', curve: 'infield', span: [0.07, 0.93], gaps: [],
         offset: 23.5, baseY: 13.5, rows: 18, rowDepth: 0.85, rake: 33,
-        rowBands: [], levels: [3], sectionWidth: 9.5, defaultZone: 'sky',
+        rowBands: [], levels: [4], sectionWidth: 9.5, defaultZone: 'sky',
         canopy: { depth: 7 },
       },
+      // 실제 번호는 우익에만 있다(501 가운데 쪽 → 505 폴 쪽). 좌익은 번호 없는 잔디 자유석이라 대구와 같은 꼴 LF-1(폴 쪽)부터로 둔다
       {
         id: 'OF', tierLabel: '외야', curve: 'outfield', span: [0.05, 0.95], gaps: [[0.43, 0.57]],
         offset: 2, baseY: 5, rows: 9, rowDepth: 0.85, rake: 22,
-        rowBands: [], levels: [4], sectionWidth: 11, defaultZone: 'of',
+        rowBands: [], levels: [[{ id: 'LF-#', to: 0.5 }, { id: '5##' }]], sectionWidth: 11, defaultZone: 'of',
       },
     ],
     zones: [
@@ -306,6 +309,7 @@ export const BALLPARKS = [
       { zoneId: 'center', tier: 'L', band: 0, from: 0.42, to: 0.58 },
       { zoneId: 'table', tier: 'L', from: 0.36, to: 0.64 },
       { zoneId: 'cheer', tier: 'L', from: 0.2, to: 0.36 },
+      { zoneId: 'cheer', tier: 'L', from: 0.64, to: 0.8 },
     ],
     // 의자 색: 빨강으로 도배(나무위키 수원KT위즈파크 여담·항공 사진). 응원지정석은 2026 시즌 검정으로 교체(같은 문서 2026)
     seatColors: [
@@ -348,18 +352,18 @@ export const BALLPARKS = [
       {
         id: 'U', tierLabel: '2층', curve: 'infield', span: [0.08, 0.92], gaps: [],
         offset: 22, baseY: 12.5, rows: 16, rowDepth: 0.9, rake: 32,
-        rowBands: [], levels: [3], sectionWidth: 9.5, defaultZone: 'upper',
+        rowBands: [], levels: [4], sectionWidth: 9.5, defaultZone: 'upper',
         canopy: { depth: 11 },
       },
       {
         id: 'OF', tierLabel: '좌측 외야', curve: 'outfield', span: [0.04, 0.28], gaps: [],
         offset: 1.6, baseY: 3.6, rows: 18, rowDepth: 0.9, rake: 24,
-        rowBands: [], levels: [4], sectionWidth: 9, defaultZone: 'of',
+        rowBands: [], levels: [5], sectionWidth: 9, defaultZone: 'of',
       },
       {
         id: 'OR', tierLabel: '우측 외야', curve: 'outfield', span: [0.58, 0.93], gaps: [],
         offset: 2, baseY: 9.5, rows: 12, rowDepth: 0.9, rake: 26,
-        rowBands: [], levels: [5], sectionWidth: 11, defaultZone: 'of',
+        rowBands: [], levels: [[{ id: '5##', first: 6 }]], sectionWidth: 11, defaultZone: 'of',
       },
     ],
     lawns: [{ curve: 'outfield', span: [0.29, 0.44], offset: 1.6, depth: 15, baseY: 3.2, rake: 15 }],
@@ -376,7 +380,8 @@ export const BALLPARKS = [
     zoneRules: [
       { zoneId: 'back', tier: 'L', band: 0, from: 0.44, to: 0.56 },
       { zoneId: 'ctable', tier: 'L', band: 0, from: 0.33, to: 0.67 },
-      { zoneId: 'cheer', tier: 'L', from: 0.75, to: 0.97 },
+      { zoneId: 'cheer', tier: 'L', band: 0, from: 0.72, to: 0.87 },
+      { zoneId: 'cheer', tier: 'L', band: 0, from: 0.18, to: 0.28 },
       { zoneId: 'table', tier: 'L', band: 0, from: 0.25, to: 0.75 },
       { zoneId: 'table4', tier: 'U', from: 0.35, to: 0.65 },
     ],
@@ -415,18 +420,21 @@ export const BALLPARKS = [
       {
         id: 'L', tierLabel: '1층', curve: 'infield', span: [0.03, 0.97], gaps: [],
         offset: 1.0, baseY: 1.4, rows: 26, rowDepth: 0.85, rake: 22,
-        rowBands: [10], levels: [1, 2], sectionWidth: 11.5, defaultZone: 'in1',
+        rowBands: [10], levels: [
+          [{ id: '3-#', desc: true, to: 0.35 }, { id: 'T3-#', desc: true, to: 0.44 }, { id: 'V#', desc: true, to: 0.56 }, { id: 'T1-#', to: 0.65 }, { id: '1-#' }],
+          [{ id: '3-#', desc: true, first: 8, to: 0.5 }, { id: '1-#', first: 8 }], // 실제는 한 덩어리라 뒤 밴드에 번호가 없다 — 앞 밴드에 이어 센다(배치도의 1H·3H 는 휠체어석이라 쓰지 않는다)
+        ], sectionWidth: 11.5, defaultZone: 'in1',
       },
       {
         id: 'U', tierLabel: 'SKY', curve: 'infield', span: [0.05, 0.95], gaps: [],
         offset: 25, baseY: 15, rows: 21, rowDepth: 0.85, rake: 34,
-        rowBands: [], levels: [3], sectionWidth: 9, defaultZone: 'sky',
+        rowBands: [], levels: [[{ id: 'U#', desc: true }]], sectionWidth: 9, defaultZone: 'sky',
         canopy: { depth: 10, span: [0.03, 0.62] },
       },
       {
         id: 'OF', tierLabel: '외야', curve: 'outfield', span: [0.04, 0.96], gaps: [[0.44, 0.56], [0.7, 0.86]],
         offset: 1.6, baseY: 4.2, rows: 11, rowDepth: 0.85, rake: 22,
-        rowBands: [], levels: [4], sectionWidth: 10, defaultZone: 'of',
+        rowBands: [], levels: [[{ id: 'LF-#', to: 0.5 }, { id: 'RF-#', desc: true }]], sectionWidth: 10, defaultZone: 'of',
       },
     ],
     lawns: [{ curve: 'outfield', span: [0.7, 0.86], offset: 1.6, depth: 10, baseY: 3.8, rake: 12 }],
@@ -484,7 +492,7 @@ export const BALLPARKS = [
       {
         id: 'U', tierLabel: '2층', curve: 'infield', span: [0.08, 0.92], gaps: [],
         offset: 26, baseY: 14, rows: 18, rowDepth: 0.85, rake: 32,
-        rowBands: [], levels: [3], sectionWidth: 9.5, defaultZone: 'ev',
+        rowBands: [], levels: [5], sectionWidth: 9.5, defaultZone: 'ev',
         canopy: { depth: 12 },
       },
       {
@@ -556,7 +564,7 @@ export const BALLPARKS = [
       {
         id: 'OF', tierLabel: '외야', curve: 'outfield', span: [0.04, 0.96], gaps: [[0.44, 0.56]],
         offset: 1.6, baseY: 3.6, rows: 10, rowDepth: 0.9, rake: 22,
-        rowBands: [], levels: [4], sectionWidth: 11, defaultZone: 'of',
+        rowBands: [], levels: [[{ id: '1##', first: 25 }]], sectionWidth: 11, defaultZone: 'of',
       },
     ],
     zones: [
@@ -606,18 +614,23 @@ export const BALLPARKS = [
       {
         id: 'L', tierLabel: '내야필드', curve: 'infield', span: [0.03, 0.97], gaps: [],
         offset: 1.0, baseY: 1.5, rows: 24, rowDepth: 0.85, rake: 22,
-        rowBands: [10], levels: [1, 2], sectionWidth: 11.5, defaultZone: 'field',
+        rowBands: [10], levels: [
+          [{ id: '31#', desc: true, to: 0.42 }, { id: '02#', desc: true, to: 0.58 }, { id: '11#' }],
+          [{ id: '32#', desc: true, to: 0.42 }, { id: '03#', desc: true, to: 0.58 }, { id: '12#' }],
+        ], sectionWidth: 11.5, defaultZone: 'field',
       },
       {
         id: 'U', tierLabel: '내야상단', curve: 'infield', span: [0.07, 0.93], gaps: [],
         offset: 25, baseY: 13.5, rows: 18, rowDepth: 0.85, rake: 33,
-        rowBands: [], levels: [3], sectionWidth: 9.5, defaultZone: 'upper',
+        rowBands: [], levels: [
+          [{ id: '33#', desc: true, first: 2, to: 0.33 }, { id: '34#', desc: true, to: 0.44 }, { id: '05#', desc: true, to: 0.56 }, { id: '14#', to: 0.67 }, { id: '13#', first: 2 }],
+        ], sectionWidth: 9.5, defaultZone: 'upper',
         canopy: { depth: 9, span: [0.42, 0.58] },
       },
       {
         id: 'OF', tierLabel: '외야', curve: 'outfield', span: [0.05, 0.95], gaps: [[0.45, 0.55]],
         offset: 1.6, baseY: 5.5, rows: 22, rowDepth: 0.85, rake: 26,
-        rowBands: [], levels: [4], sectionWidth: 9.5, defaultZone: 'of',
+        rowBands: [], levels: [[{ id: '72#', to: 0.5 }, { id: '92#', desc: true }]], sectionWidth: 9.5, defaultZone: 'of',
       },
     ],
     zones: [

@@ -202,6 +202,7 @@ function sectionList(s) {
   const groups = s.model.zones
     .map((z) => ({ z, secs: s.model.sections.filter((x) => x.zoneId === z.id && listed(x)) }))
     .filter((g) => g.secs.length);
+  if (!isFest(s)) for (const g of groups) g.secs.sort((a, b) => a.label.localeCompare(b.label, 'ko', { numeric: true })); // 모델은 3루→1루 순이라 번호 순으로
   return `${panelHead('구역 목록')}
   <div class="panel-body" data-scroll="sections">${groups
     .map(({ z, secs }) => {

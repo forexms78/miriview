@@ -114,6 +114,48 @@ for (const park of BALLPARKS) {
   });
 }
 
+// 구역 번호와 등급(구단 배치도 기준, docs/seatmap-check.md 1절·3절). 층·밴드마다 [1루 끝, 홈 뒤, 3루 끝], 외야는 [우측 폴, 좌측 폴] 의 '번호 등급'
+const NUMBERS = {
+  jamsil: { L0: ['101 red', '110 premium', '120 red'], L1: ['201 red', '212 table', '224 red'], U0: ['301 navy', '315 navy', '330 navy'], OF0: ['401 green', '416 green'] },
+  gocheok: { L0: ['101 burg', '110 club', '119 burg'], L1: ['201 burg', '211 naver', '222 burg'], U0: ['301 f3', '312 f3', '324 f3'], T0: ['401 f4', '413 f4', '425 f4'], OF0: ['132 of', '121 of'] },
+  munhak: { L0: ['1B cheer', '9B live', '18B away'], L1: ['201B field', '210B nobrand', '220B field'], U0: ['401B sky', '413B sky', '425B sky'], OF0: ['104B of', '116B of'] },
+  suwon: { L0: ['101 infield', '109 center', '118 infield'], L1: ['201 infield', '210 table', '220 infield'], U0: ['401 sky', '413 sky', '425 sky'], OF0: ['507 of', 'LF-1 of'] },
+  daejeon: { L0: ['101 infield', '110 back', '119 infield'], L1: ['201 infield', '211 infield', '222 infield'], U0: ['401 upper', '412 table4', '424 upper'], OF0: ['505 of', '501 of'], OR0: ['511 of', '506 of'] },
+  daegu: { L0: ['1-7 in1', 'V1 vip', '3-7 in3'], L1: ['1-19 in1', '1-8 blue', '3-19 in3'], U0: ['U1 sky', 'U16 sky', 'U32 sky'], OF0: ['RF-1 of', 'LF-1 of'] },
+  gwangju: { L0: ['101 k5', '110 champ', '119 k5'], L1: ['201 k5', '211 table', '222 k5'], U0: ['501 ev', '513 ev', '525 ev'], OF0: ['412 of', '401 of'] },
+  changwon: { L0: ['101 picnic', '110 premium', '119 picnic'], L1: ['201 infield', '211 table', '222 infield'], U0: ['301 upper', '312 upper', '323 upper'], OF0: ['138 of', '125 of'] },
+  sajik: { L0: ['118 field', '022 centerTable', '318 field'], L1: ['129 field', '033 field', '329 field'], U0: ['138 upper', '054 centerUpper', '338 upper'], OF0: ['921 of', '721 of'] },
+};
+// 등급이 이어지는 묶음(1루 끝 → 3루 끝) — 배치도와 어긋났던 세 구장
+const ZONE_RUNS = {
+  jamsil: {
+    L0: 'red 101-105, blue 106-108, table 109, premium 110-111, table 112, blue 113-115, red 116-120',
+    L1: 'red 201-203, orange 204-207, blue 208-210, table 211-214, blue 215-217, orange 218-221, red 222-224',
+    U0: 'navy 301-330',
+  },
+  suwon: { L0: 'infield 101-103, cheer 104-106, table 107, center 108-111, table 112, cheer 113-115, infield 116-118' },
+  daejeon: { L0: 'infield 101-102, cheer 103-105, table 106, ctable 107-108, back 109-111, ctable 112-113, table 114, cheer 115-116, infield 117-119' },
+};
+
+test('구역 번호와 등급이 구단 배치도의 방향·꼴과 같다', () => {
+  for (const park of BALLPARKS) {
+    const m = buildVenueModel(park), bands = {};
+    for (const s of m.sections) (bands[m.geo.sections[s.id].tier + m.geo.sections[s.id].band] ??= []).unshift(s); // 1루·우측 폴부터
+    const got = {}, tag = (s) => `${s.id} ${s.zoneId}`;
+    for (const [k, a] of Object.entries(bands)) {
+      const infield = m.geo.sections[a[0].id].curve === 'infield';
+      assert.ok(a[0].center[0] > a.at(-1).center[0], `${park.id} ${k} 첫 구역이 1루 쪽`);
+      got[k] = infield ? [a[0], a[Math.ceil(a.length / 2) - 1], a.at(-1)].map(tag) : [a[0], a.at(-1)].map(tag);
+    }
+    assert.deepEqual(got, NUMBERS[park.id], park.id);
+    for (const [k, want] of Object.entries(ZONE_RUNS[park.id] ?? {})) {
+      const runs = [];
+      for (const s of bands[k]) if (runs.at(-1)?.z === s.zoneId) runs.at(-1).b = s.id; else runs.push({ z: s.zoneId, a: s.id });
+      assert.equal(runs.map((r) => `${r.z} ${r.a}${r.b ? `-${r.b}` : ''}`).join(', '), want, `${park.id} ${k}`);
+    }
+  }
+});
+
 // 구역이 바라봐야 하는 무대(안내도 기준)
 const FACES = {
   pentaport: { A: 'main', B: 'second', C: 'third', P1: 'main', P2: 'second', W1: 'main', W2: 'second' },
