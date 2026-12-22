@@ -786,6 +786,8 @@ export async function buildScene(model, { quality, signage, step }) {
   const mow = { value: 0 }, netK = { value: 1 }, skyK = { value: SKY.overview }, domeK = { value: g.dome ? 0.6 : 0 }, domeOpen = { value: 1 }, domeBounce = { value: 1 }, skyFog = new THREE.Color(); // 하늘은 좌석 시야에서만 제 밝기. domeK: 돔 천장과 안쪽 벽이 등 빛을 받는 만큼(update 가 모드에 맞춰 섞는다). domeOpen: 전체 보기에서 돔을 잘라 여는 만큼
   let domeWash = null, roofTop = null;
   const capped = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', leak('1.0')); }; // 가까운 탑의 빛을 60m 값에서 멈추기만 한다(leak)
+  // 짙은 칠: 반사를 거의 끈다 — 스치는 각에서는 반사가 칠의 색보다 열 배 밝아 검은 백스크린과 남색 지붕이 회색 판으로 뜬다
+  const matte = (sh) => { capped(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= 0.05;\nmaterial.specularColorBlended *= 0.05;\nmaterial.specularF90 *= 0.05;'); };
   // 모형 재질: 실물 색(낮 사진에서 콘크리트 REAL.conc 를 기준으로 잰 비율). roof 는 의자 받침이 받는 지붕 그늘
   const kitMat = (rgb, o, roof) => {
     const mat = standard({ vertexColors: true, color: new THREE.Color(...rgb), ...o });
@@ -1988,7 +1990,7 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
         M.steel.beam(W(x, top, -0.6), W(x, top + h, -0.6), 0.1, color('#aeb6c4'));
         BK.flat(W(x, top + h - 0.1, -0.6), W(x - 1.5, top + h - 0.75, -0.3), W(x - 1.5, top + h - 1.8, -0.3), W(x, top + h - 1.2, -0.6), [sn, 0, cs], color('#9aa1ab'));
       }
-      Object.assign(solid(BK.geometry(), Object.assign(standard({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }), { onBeforeCompile: capped })), { name: 'board_frame', frustumCulled: false });
+      Object.assign(solid(BK.geometry(), Object.assign(standard({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }), { onBeforeCompile: matte })), { name: 'board_frame', frustumCulled: false });
       // 화면과 시계는 한 그림: 시계 줄은 캔버스 맨 아래 CLOCK
       const clock = new THREE.PlaneGeometry(3.2, 3.2 / 3).translate(-0.4, top + 0.9 - s.y - s.height / 2, 0), a = screen.attributes.uv, b = clock.attributes.uv;
       for (let i = 0; i < 4; i++) { a.setY(i, k + a.getY(i) * (1 - k)); b.setXY(i, (b.getX(i) * 3 * CLOCK) / board.W, b.getY(i) * k); }

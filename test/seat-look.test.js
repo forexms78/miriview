@@ -457,13 +457,15 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
   }
   // 관람석 쪽 재질은 모두 탑의 가까움을 60m 에서 멈춘다 — 하나라도 빠지면 코앞의 탑에 그것만 하얗게 탄다. 빠져도 되는 것은 그라운드 · 외벽 · 광고판 · 폴 · 전광판 · 그물뿐이다
   {
-    const lib = THREE.ShaderLib.physical, bare = [];
+    const lib = THREE.ShaderLib.physical, bare = [], shine = [];
     real.sc.group.traverse((o) => { for (const mat of [o.material ?? []].flat()) if (mat.isMeshStandardMaterial) {
       const sh = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
       mat.onBeforeCompile(sh);
+      if (/material\.specularF90 \*= 0\.05;/.test(sh.fragmentShader)) shine.push(o.name);
       if (!/directLight\.color \*= pow\( min\( 1\.0, length\( spotLight\.position - geometryPosition \) \/ 60\.0 \), spotLight\.decay \);[^}]*RE_Direct\(/.test(sh.fragmentShader)) bare.push(o.name === 'block_plate' ? o.name : mat.map ? 'map' : mat.color.getHexString());
     } });
     assert.deepEqual([...new Set(bare)].sort(), ['87711e', 'd3d3d3', 'map']);
+    assert.ok(shine.includes('board_frame'), '짙은 칠의 반사를 끈다 — 켜 두면 백스크린과 더그아웃 지붕이 회색으로 뜬다');
   }
   // 지붕보는 지붕 밑 뼈대처럼 가까이 볼 때만
   const girder = real.all(/^roof_girder\.steel$/)[0], seen = () => { let o = girder; while (o) { if (!o.visible) return false; o = o.parent; } return true; };
