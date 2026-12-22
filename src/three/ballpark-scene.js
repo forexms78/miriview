@@ -2198,7 +2198,8 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
     for (const s of model.sections) if (s.kind === 'seats') { let i = s.firstSeatIndex; for (const n of s.rows) for (let k = 1; k <= n; k++) seatNo[i++] = k; }
     plate.material.onBeforeCompile = (sh) => { plateVert(sh); sh.uniforms.uRoof = kitRoof; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uRoof;').replace('#include <lights_fragment_begin>', leak(roofK('uRoof'))); };
     plate.count = 0;
-    plate.frustumCulled = false;
+    plate.visible = false;
+    plate.frustumCulled = false; // 늘 나를 둘러싸고 있다
     plate.receiveShadow = true;
     group.add(plate);
   }
@@ -2218,11 +2219,9 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
     }
     plate.instanceMatrix.needsUpdate = plate.geometry.attributes.aNo.needsUpdate = true;
   };
-  // 셰이더를 지어 두어도 GPU 는 재질을 처음 그릴 때 한 번 더 준비한다(처음 온 사람은 0.1초 넘게 멈춘다). 크기 0 인 것 하나로 첫 프레임부터 그려, 처음 앉으러 날아가는 도중에 멈추지 않게 한다. 결 그림도 도착하는 대로 한 장씩 올라간다
-  if (ks) for (const o of [near, nearEdge, plate, ...ks.group.children]) {
-    o.setMatrixAt(0, new THREE.Matrix4().makeScale(0, 0, 0));
-    o.count = 1;
-  }
+  // 색 없는 부품의 그림자를 첫 그림자 굽기에서 한 번 그려 둔다(크기 0 하나) — 이런 그림자가 달리 없는 구장(수원 · 사직 등 여섯)에서는 첫 좌석 비행 도중에 처음 그려진다
+  const bare = ks?.group.children.find((o) => !o.instanceColor);
+  if (bare) { bare.setMatrixAt(0, new THREE.Matrix4().makeScale(0, 0, 0)); bare.count = 1; }
   // 관중(구역 보기·좌석 시야, high): 팔린 좌석 중 카메라 120m 안(가까운 순 CROWD 명까지)에 앉힌다. 옷은 홈팀 색 45% · 원정 20% · 나머지는 짙은 회·검·남색(그 가운데 옅은 회·하늘색 8% · 베이지 10%, 흰 옷은 밤에 튀어 뺀다). 좌석 시야는 CLOTHES 비율로,
   // 머리 위·뒤는 검은 머리 70% · 팀 색 모자 30%, 앞 아래쪽은 살색 얼굴. 키(×0.92~1.06)와 앞으로 기운 정도를 사람마다 흔든다.
   // 좌석 시야는 '내 자리에서 그라운드가 어떻게 보이나'를 보는 화면이라 카메라 곁(CLEAR[0] 안)은 비우고 CLEAR[1] 까지 듬성듬성 늘린다 — 사람이 다각형 덩어리로 읽히는 거리다.
@@ -2592,10 +2591,10 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       const first = cur.mode === null;
       cur.mode = mode;
       if (first || instant) { cur.swapIn = 0; cur.lit = false; cur.away = Infinity; U.uGate.value = +(mode === 'section' || mode === 'seat'); if (U.uGate.value) U.uDim.value = +(mode === 'seat'); domeOpen.value = +(mode === 'overview' || mode === 'preview'); aim(); cur.snap = true; cur.seatT = +(mode === 'seat'); cur.shade = 1; for (const l of towers) l.userData.p.key = +l.castShadow; } else { // 날지 않고 바로 옮겨질 때는 거리 문턱(uGate · uDim)도 바로 그 모드 값으로
-        cur.swapIn = mode === 'section' || mode === 'seat' ? 0.3 : 0.55;
+        cur.swapIn = mode === 'section' || mode === 'seat' ? 0.4 : 0.55; // 카메라가 가장 빠를 무렵(FLY 의 가운데쯤)
         const two = (r) => (cur.narrow ? r.slice(0, 2) : r.slice(0, 2).sort()).join(); // 앉아 있을 때는 순서도 본다 — 좁힌 그림자 지도는 첫째 등에만 있다
         cur.dip = two(rankNow()) !== two(cur.rank.split(',').map(Number)) || (mode === 'seat') !== cur.narrow || (cur.narrow && seatAim.position.distanceTo(new THREE.Vector3(...cur.viewP)) > 10); // 옆자리로 옮길 때는 그림자가 그대로라 풀지 않는다
-        if (cur.lit && (mode === 'section' || mode === 'seat')) { cur.slide = 0; aim(true); } // 가까이 보는 자리끼리: 구역 빛은 지금부터 옮기고 탑 바꿔 꽂기만 0.3초 뒤에
+        if (cur.lit && (mode === 'section' || mode === 'seat')) { cur.slide = 0; aim(true); } // 가까이 보는 자리끼리: 구역 빛은 지금부터 옮기고 탑 바꿔 꽂기만 0.4초 뒤에
       }
       const look = LOOKS[mode] ?? LOOKS.overview;
       skyFog.set(look.fog[0]);
@@ -2641,7 +2640,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       if (surf) {
         surf.step(dt, cur.seat);
         nearEdge.visible = surf.u.uSurf.value < 0.5; // 디딤판 앞의 밝은 띠는 사진에 없다 — 바닥 그림의 닳은 모서리가 대신한다
-        if (plate) { plate.visible = surf.k > 0 || kitAt.me < 0; plate.material.map = surf.u.tPlate.value; }
+        if (plate) { plate.visible = surf.k > 0; plate.material.map = surf.u.tPlate.value; }
       }
       // 탑을 바꿔 꽂거나 그림자 범위를 바꾸는 프레임(swapIn 0)에는 그림자가 풀려 있게 — 앞 0.2초에 풀고 뒤 0.25초에 다시 건다. 스탠드 그늘이 한 프레임에 생기거나 사라지지 않는다
       cur.shade = cur.swapIn > 0 && cur.dip ? Math.min(cur.shade, cur.swapIn / 0.2) : Math.min(1, cur.shade + dt / 0.25);

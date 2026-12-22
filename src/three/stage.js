@@ -388,8 +388,9 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     const from = { pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov };
     const dist = from.pos.distanceTo(restPose().pos);
     // 구역·좌석 사이는 서로 보이는 자리라 곧게 간다(솟아올랐다 내려오면 지붕을 뚫고 지나가 한 프레임이 하얗게 튄다)
-    // 옆 좌석으로 옮기는 것만 짧게(0.6초), 나머지는 거리에 따라 0.8~1초 — 장면이 빛을 옮기는 시간(ballpark-scene 의 FLY)도 여기에 맞춰져 있다
-    anim = { from, t0: performance.now(), dur: (wasLook && look && dist < 30 ? 600 : 800) + 200 * clamp(dist / 300, 0, 1), flat: wasNear && !!view, hook: wasLook !== !!look && !(wasNear && !!view) && (sc.hook ?? 90) };
+    // 옆 좌석으로 옮기는 것만 짧게(0.6초), 나머지는 거리에 따라 0.8~1초 — 장면이 빛을 옮기는 시간(ballpark-scene 의 FLY)도 여기에 맞춰져 있다.
+    // 12m 는 자리 둘레에 관중을 비워 둔 거리(ballpark-scene 의 CLEAR)다. 더 멀리 짧게 날면 관중을 새 자리에 맞춰 바꾸기(0.4초) 전에 사람들 속을 뚫고 간다
+    anim = { from, t0: performance.now(), dur: (wasLook && look && dist < 12 ? 600 : 800) + 200 * clamp(dist / 300, 0, 1), flat: wasNear && !!view, hook: wasLook !== !!look && !(wasNear && !!view) && (sc.hook ?? 90) };
     emit('modechange', { mode, settled: false });
   }
 
@@ -739,13 +740,14 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       } while (performance.now() < until && renderer.info.programs.some((p) => !p.isReady()));
       for (const p of renderer.info.programs) p.getUniforms();
       // 셰이더가 다 지어져도 처음 그릴 때 그래픽 쪽 준비가 재질마다 또 든다(몰리면 0.2초). 아주 작은 대상에 조금씩 미리 그리고, 다 그려졌는지 보고 다음으로 간다(기다리지 않고 넣으면 밀려서 똑같이 몰린다)
-      const all = [], some = sc ? 4 : 24; // 첫 구장은 기다리는 화면이 덮고 있으니 크게 나눠 빨리 끝낸다
-      warm.traverse((o) => { if (!o.isLight) all.push([o, o.visible, o.frustumCulled, o.count]); });
+      const all = [], lit = [], some = sc ? 4 : 24; // 첫 구장은 기다리는 화면이 덮고 있으니 크게 나눠 빨리 끝낸다
+      warm.traverse((o) => { if (o.isLight) lit.push([o, o.intensity]); else all.push([o, o.visible, o.frustumCulled, o.count]); });
       const drawn = all.map(([o]) => o).filter((o) => o.isMesh || o.isPoints || o.isLine || o.isSprite);
       const put = (on) => { for (const [o, visible, culled, count] of all) Object.assign(o, on ? { visible: !drawn.includes(o), frustumCulled: false } : { visible, frustumCulled: culled }, o.isInstancedMesh && { count: on ? count || 1 : count }); };
       const tiny = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: low ? 2 : 4 });
       warm.fog = scene.fog;
       put(true);
+      const limit = performance.now() + 3000; // 다 그렸다는 신호가 안 오는 기기에서는 여기까지만 기다린다(묶음마다 두면 구장 바꾸기가 9초로 는다)
       for (let i = 0; i < drawn.length && id === buildId; i += some) {
         const now = drawn.slice(i, i + some);
         for (const o of now) o.visible = true;
@@ -753,12 +755,13 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
         renderer.render(warm, camera);
         renderer.setRenderTarget(null);
         for (const o of now) o.visible = false;
-        const gl = renderer.getContext(), done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), limit = performance.now() + 500;
+        const gl = renderer.getContext(), done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
         gl.flush();
         do await new Promise((res) => setTimeout(res, 8)); while (done && performance.now() < limit && gl.getSyncParameter(done, gl.SYNC_STATUS) !== gl.SIGNALED);
         gl.deleteSync(done);
       }
       put(false);
+      for (const [l, v] of lit) l.intensity = v; // 페스티벌은 바닥을 그릴 때 카메라 높이로 달빛과 스포트를 정한다 — 두면 첫 장이 조명 없이 나온다
       tiny.dispose();
       await new Promise((res) => setTimeout(res, 0)); // 여기까지와 장면 바꾸기(첫 프레임에 버퍼를 올린다)를 다른 프레임으로 나눈다
       if (id !== buildId) { built.dispose(); return; }

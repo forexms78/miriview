@@ -128,8 +128,10 @@ test('표면 결은 그림이 다 온 뒤 좌석 시야에서만 드러나고, �
   S.step(0.1, 1);
   assert.equal(left(), n - 1, '한 프레임에 한 장씩 올린다');
   assert.equal(S.u.uSurf.value, 0, '다 오기 전에 드러났다');
+  assert.equal(S.busy, true, '올리는 중인데 쉬는 줄 안다 — 그리기가 꺼져 결이 안 나타난다');
   for (let i = 0; i < 60; i++) S.step(0.1, 1);
   assert.equal(left(), 0); assert.equal(S.u.uSurf.value, 1);
+  assert.equal(S.busy, false, '다 드러났는데 아직 바쁘다 — 그리기가 꺼지지 않는다');
   S.step(0.1, 0); assert.equal(S.u.uSurf.value, 0, '전체 보기 · 구역 보기에 결이 남았다');
   S.dispose();
 
@@ -267,7 +269,7 @@ test('둘레의 의자 모형은 날아가는 도중에 놓고 치운다', async
     if (crowdToo) assert.deepEqual(o.crowd, o.bake, `${name}: 관중 ${o.crowd}`);
   };
   sc.look('overview', true); sc.update(1 / 60, 0);
-  for (const o of all(/^(seat_.*|near)$/)) assert.ok(o.count === 1 && o.visible, `${o.name}: 처음 앉을 때 멈추지 않게 첫 프레임부터 한 번 그려 둔다`);
+  assert.ok(all(/^seat_/).some((o) => !o.instanceColor && o.count === 1 && o.visible && o.castShadow), '색 없는 부품의 그림자가 첫 좌석 비행 도중에 처음 그려진다');
   fly('section', { sectionId: A.sectionId });
   assert.equal(count(), 0);
   midway(fly('seat', A), '구역→좌석');

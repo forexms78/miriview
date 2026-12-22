@@ -1,0 +1,131 @@
+// 새 구장을 미리 짓고 그려 두는 동안(stage.js setVenue 의 데우기) 끼어드는 일들 — 가짜 WebGL 위에서 진짜 무대와 장면을 돌린다. 그림이 맞는지는 여기서 가리지 못한다.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
+import { buildVenueModel } from '../src/model/index.js';
+import { BALLPARKS } from '../src/data/ballparks.js';
+import { FESTIVALS } from '../src/data/festivals.js';
+
+const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : any), apply: () => any, construct: () => any, set: () => true });
+const gl2 = WebGLFake();
+function WebGLFake() {
+  // 상수는 이름마다 다른 번호. 만든 것 · 지운 것을 센다
+  const codes = new Map(), code = (k) => codes.get(k) ?? codes.set(k, 1000 + codes.size).get(k);
+  return (opt) => {
+    const live = {}, st = { live, lost: false, draws: 0, fences: 0, linked: 0 };
+    const made = (kind) => () => { if (st.lost && opt.nullWhenLost) return null; const o = { kind }; (live[kind] ??= new Set()).add(o); return o; };
+    const gone = (kind) => (o) => { live[kind]?.delete(o); };
+    const fn = {
+      getContextAttributes: () => ({ alpha: false, antialias: false }), isContextLost: () => st.lost,
+      getExtension: (n) => (n === 'WEBGL_lose_context' ? { loseContext() { st.lost = true; } } : n === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: code('LINK_STATUS') } : null),
+      getShaderPrecisionFormat: () => ({ precision: 23, rangeMin: 127, rangeMax: 127 }),
+      getParameter: (p) => (p === code('VERSION') ? 'WebGL 2.0' : p === code('SCISSOR_BOX') || p === code('VIEWPORT') ? new Int32Array(4) : 16384),
+      getProgramParameter: (_, p) => (p === code('ACTIVE_UNIFORMS') || p === code('ACTIVE_ATTRIBUTES') ? 0 : true), getShaderParameter: () => true,
+      getProgramInfoLog: () => '', getShaderInfoLog: () => '', getInternalformatParameter: () => new Int32Array([4]), checkFramebufferStatus: () => code('FRAMEBUFFER_COMPLETE'), getError: () => 0,
+      attachShader: (p, s) => { if (!p || !s) throw new TypeError('attachShader null'); }, linkProgram: () => { st.linked++; },
+      fenceSync: () => { st.fences++; return opt.fence === 'none' || st.lost ? null : { kind: 'sync' }; },
+      getSyncParameter: (s) => { if (!s) throw new TypeError('getSyncParameter null'); return opt.fence === 'never' ? 0 : code('SIGNALED'); },
+    };
+    for (const k of ['Program', 'Shader', 'Buffer', 'Texture', 'Framebuffer', 'Renderbuffer', 'VertexArray']) { fn['create' + k] = made(k); fn['delete' + k] = gone(k); }
+    for (const k of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) fn[k] = () => { st.draws++; opt.onDraw?.(st); };
+    return [new Proxy(fn, { get: (o, k) => (k in o ? o[k] : typeof k === 'string' && /^[A-Z]/.test(k) ? code(k) : () => {}), set: () => true }), st];
+  };
+}
+const listeners = () => { const h = {}; return { addEventListener: (t, f) => (h[t] ??= new Set()).add(f), removeEventListener: (t, f) => h[t]?.delete(f), fire: (t, e = { preventDefault() {} }) => { for (const f of [...(h[t] ?? [])]) f(e); } }; };
+const element = () => {
+  const c = { width: 1, height: 1, style: {}, ...listeners() }, x = new Proxy({}, { get: (_, k) => (k === 'canvas' ? c : k === 'getImageData' ? (a, b, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : k === 'createImageData' ? (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : any), set: () => true });
+  c.getContext = () => x;
+  return c;
+};
+const win = listeners();
+Object.assign(globalThis, { DOMMatrix: any, window: { devicePixelRatio: 1 }, addEventListener: win.addEventListener, removeEventListener: win.removeEventListener, ResizeObserver: class { observe() {} disconnect() {} }, matchMedia: () => listeners(),
+  document: { ...listeners(), hidden: false, createElement: element, createElementNS: element }, requestAnimationFrame: (f) => setTimeout(() => f(performance.now()), 4).unref(), cancelAnimationFrame: clearTimeout });
+const kitFile = readFileSync(new URL('../src/three/kit.bin', import.meta.url));
+globalThis.fetch = async () => new Response(kitFile);
+const { createStage } = await import('../src/three/stage.js');
+
+const model = (id) => buildVenueModel(BALLPARKS.find((p) => p.id === id));
+const jamsil = model('jamsil'), gocheok = model('gocheok');
+function open(opt = {}) {
+  const [gl, st] = gl2(opt), canvas = Object.assign(element(), { getContext: () => gl, clientWidth: 1440, clientHeight: 900, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1440, height: 900 }) });
+  return { stage: createStage(canvas, { quality: opt.quality ?? 'high' }), st, canvas };
+}
+const size = (st) => Object.fromEntries(Object.entries(st.live).map(([k, s]) => [k, s.size]));
+
+// 데우기에 걸린 장면을 붙잡아, 걸기 전 값(보이기 · 거르기 · 개수 · 재질)을 적어 둔다
+const taken = [], add = THREE.Scene.prototype.add;
+const values = (g) => { const a = []; g.traverse((o) => a.push([o.visible, o.frustumCulled, o.count, o.material])); return a; };
+THREE.Scene.prototype.add = function (...a) { for (const g of a) if (g.isGroup && !taken.some((t) => t.g === g)) taken.push({ g, was: values(g) }); return add.apply(this, a); };
+
+test('미리 그리는 도중에 구장을 또 바꾸면 앞의 것은 제값으로 되돌아가고 GPU 자원이 쌓이지 않는다', async () => {
+  let arm = 0, next = null, cut = 0;
+  const { stage, st } = open({ onDraw: (s) => { if (arm && s.fences >= arm) { arm = 0; cut++; setTimeout(() => { next = stage.setVenue(jamsil, {}); }, 0); } } });
+  await stage.setVenue(jamsil, {});
+  const sizes = [];
+  for (let k = 0; k < 3; k++) {
+    taken.length = 0;
+    arm = st.fences + 2 + k * 3; // 둘째 · 다섯째 · 여덟째 묶음을 그리는 때
+    await stage.setVenue(gocheok, {});
+    await next;
+    assert.deepEqual(values(taken[0].g), taken[0].was);
+    assert.equal(stage.state.venue, 'jamsil');
+    sizes.push(size(st));
+  }
+  assert.equal(cut, 3);
+  assert.deepEqual(sizes[2], sizes[1]);
+  stage.dispose();
+});
+
+test('낮은 품질(그늘 패스 없음)에서도 짓고 바꾼다', async () => {
+  const { stage } = open({ quality: 'low' });
+  await stage.setVenue(jamsil, {});
+  await stage.setVenue(gocheok, {});
+  assert.equal(stage.state.venue, 'gocheok');
+  stage.dispose();
+});
+
+test('다 그렸다는 신호가 없거나 끝내 안 와도 멈춰 서지 않는다', async () => {
+  for (const fence of ['none', 'never']) {
+    const { stage } = open({ fence });
+    await stage.setVenue(jamsil, {});
+    const t0 = performance.now();
+    await stage.setVenue(gocheok, {});
+    assert.ok(performance.now() - t0 < 7000, fence); // 상한 3초 + 장면 짓기
+    stage.dispose();
+  }
+});
+
+test('미리 그리는 도중에 그래픽 연결이 끊기면 조용히 끝난다', async () => {
+  let ready = 0, told = 0;
+  const o = open({ nullWhenLost: true, onDraw: (s) => { if (s.fences === 1 && !s.lost) setTimeout(() => { s.lost = true; o.canvas.fire('webglcontextlost'); }, 0); } });
+  o.stage.on('ready', () => ready++);
+  o.stage.on('contextlost', () => { told++; o.stage.dispose(); }); // 앱도 이렇게 무대를 버리고 평면 그림으로 바꾼다
+  await o.stage.setVenue(jamsil, {});
+  assert.deepEqual([told, ready], [1, 0]);
+});
+
+test('처음 여는 곳이 페스티벌이어도 첫 장부터 조명이 켜져 있다', async () => {
+  for (const quality of ['high', 'low']) {
+    const { stage } = open({ quality }), lights = (g) => { const a = []; g.traverse((o) => { if (o.isLight) a.push(o.intensity); }); return a; };
+    taken.length = 0;
+    let was, now;
+    THREE.Scene.prototype.add = ((prev) => function (...a) { was ??= a[0]?.isGroup ? lights(a[0]) : undefined; return prev.apply(this, a); })(THREE.Scene.prototype.add);
+    stage.on('ready', () => { now = lights(taken[0].g); });
+    await stage.setVenue(buildVenueModel(FESTIVALS.find((f) => f.id === 'seouljazz')), {});
+    assert.ok(was.some((v) => v > 100), quality);
+    assert.deepEqual(now, was, quality);
+    stage.dispose();
+  }
+});
+
+test('같은 구역이라도 12m 넘게 옮기는 비행은 짧게 하지 않는다 — 관중을 새 자리에 맞추기 전에 사람들 속을 뚫고 간다', async () => {
+  const { stage } = open();
+  const ends = (s) => { const last = s.rows.length - 1, k = s.rows[last] - 1, a = jamsil.seatPosition(s.id, 0, 0), b = jamsil.seatPosition(s.id, last, k); return [{ sectionId: s.id, row: 0, seat: 0 }, { sectionId: s.id, row: last, seat: k }, Math.hypot(...a.map((v, i) => v - b[i]))]; };
+  const [A, B] = jamsil.sections.filter((s) => s.kind === 'seats').map(ends).find(([, , d]) => d > 14 && d < 28);
+  await stage.setVenue(jamsil, { signage: { title: 'LG 트윈스 vs 두산 베어스' } });
+  const go = (p) => new Promise((res) => { const t0 = performance.now(), off = stage.on('modechange', (e) => { if (e.settled) { off(); res(performance.now() - t0); } }); stage.setMode('seat', p); });
+  await go(A);
+  assert.ok(await go(B) > 750);
+  stage.dispose();
+});

@@ -52,7 +52,9 @@
     info.autoReset = false;
     info.reset();
     let calls = 0, tris = 0;
+    stage.wake(); // 멈춘 야구장은 그리기를 끈다 — 재는 동안에는 깨워 둔다
     const off = stage.on('frame', () => {
+      stage.wake();
       t.push(performance.now());
       calls = info.render.calls; tris = info.render.triangles;
       info.reset();

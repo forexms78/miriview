@@ -76,7 +76,7 @@ export function kitSeats(kit, model, chairs, mats) {
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     }
     mesh.count = 0;
-    mesh.frustumCulled = false; // 늘 나를 둘러싸고 있다. 걸러지면 첫 프레임에 미리 그려 두지 못해 셰이더와 그림자가 첫 비행 도중에 준비된다
+    mesh.frustumCulled = false; // 늘 나를 둘러싸고 있다. 비어 있는 동안 걸러지면 그림자 셰이더가 첫 비행 도중에 지어진다
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
     return mesh;
