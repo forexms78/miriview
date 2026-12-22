@@ -504,16 +504,53 @@ test('건너편 내야를 낮추고 외야를 올리는 몫은 잠실 좌석 시
       if (!o.material?.onBeforeCompile || o.material.isShaderMaterial) return;
       const sh = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
       o.material.onBeforeCompile(sh);
-      const on = sh.fragmentShader.includes('keyK = clamp(');
+      const on = sh.fragmentShader.includes('uKey[ i ]');
       boosted += on;
       if (/outgoingLight \/= [^;]*uEaveOn[^;]*;\n#include <opaque_fragment>/.test(sh.fragmentShader)) { dulled++; assert.equal(sh.uniforms.uEaveOn.value, 0, '구역 · 전체 보기의 반사는 그대로다'); }
-      if (on) assert.match(sh.fragmentShader, /keySpec = reflectedLight[\s\S]*uEaveOn \*[\s\S]*RE_Direct\([^;]*;\s*reflectedLight\.directSpecular = keySpec/, '주광은 좌석 시야에만 올리고 반사광은 그대로다');
+      if (on) assert.match(sh.fragmentShader, /if \( directLight\.visible && dot\( geometryNormal[\s\S]*keyK = [^;]*uKey\[ i \] \*[^;]*;\s*keySpec = reflectedLight[\s\S]*RE_Direct\([^;]*;[^;]*if \( keyK > 1\.0 \) reflectedLight\.directSpecular = keySpec/, '주광은 좌석 시야에만 올리고 반사광은 그대로다');
       if (sh.uniforms.uShadeOn) assert.ok(!on, '그라운드의 빛은 올리지 않는다');
     });
     assert.ok(boosted >= 3 && dulled >= 2, `주광 ${boosted} · 반사 ${dulled}`);
     if (id === 'jamsil') for (const s of m.sections.filter((x) => x.kind === 'seats')) assert.equal(m.seatPosition(s.id, 0, 0)[2] > -70, m.geo.sections[s.id].curve === 'infield', `${s.id}: z -70 이 내야와 외야를 가른다`);
     sc.dispose();
   }
+});
+
+test('잠실에서 먼 좌석으로 나는 동안 탑마다 주광 몫이 이어진다 — 그림자를 풀었다 거는 0.45초에 앞 의자와 벽이 번쩍이지 않는다', async () => {
+  const m = buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil')), sc = await buildScene(m, { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+  const lib = THREE.ShaderLib.physical, lamps = [], keys = new Set();
+  let steel = 0;
+  sc.group.traverse((o) => {
+    if (o.isSpotLight && o.userData.p) lamps.push(o);
+    if (!o.material?.onBeforeCompile || o.material.isShaderMaterial) return;
+    const sh = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
+    o.material.onBeforeCompile(sh);
+    if (!sh.uniforms.uKey) return;
+    keys.add(sh.uniforms.uKey);
+    if (o.material.customProgramCacheKey() === 'steel') { steel++; assert.ok(!sh.fragmentShader.includes('mix(1.0, 0.25,') && sh.fragmentShader.includes('outgoingLight /='), '난간 강철은 제 빛을 다 받고 번짐 문턱 아래로 묶인다'); }
+    assert.doesNotMatch(sh.fragmentShader.match(/keyK = [^;]*uKey[^;]*;/)[0], /shadowIntensity/, '그림자 세기를 따르면 번쩍인다');
+  });
+  assert.ok(keys.size === 1 && steel);
+  const [key] = keys, seat = (id) => ({ sectionId: id, row: 4, seat: 9 }), of = () => new Map(lamps.map((l, i) => [l.userData.p, key.value[i]]));
+  let swaps = 0;
+  for (const [from, to] of [['101', '120'], ['120', '411'], ['411', '104'], ['118', '101']]) {
+    sc.view('seat', seat(from), 1.6); sc.look('seat', true); sc.update(1 / 60, 0);
+    assert.deepEqual(key.value.map((v) => +v.toFixed(3)), lamps.map((l) => +l.castShadow), '자리에서는 그림자 탑 둘만 1');
+    sc.view('seat', seat(to), 1.6); sc.look('seat');
+    let was = of(), low = 1;
+    const first = lamps.filter((l) => l.castShadow).map((l) => l.userData.p);
+    for (let i = 0; i < 150; i++) {
+      sc.update(1 / 60, 0);
+      const now = of();
+      for (const [p, v] of now) assert.ok(Math.abs(v - was.get(p)) < 0.06, `${from} → ${to} ${i}번째 장: ${was.get(p)} → ${v}`);
+      was = now; low = Math.min(low, lamps[0].shadow.intensity);
+    }
+    assert.ok(low < 0.2, '그림자를 풀었다 거는 비행이다');
+    swaps += lamps.some((l) => l.castShadow && !first.includes(l.userData.p));
+    assert.deepEqual(key.value.map((v) => +v.toFixed(3)), lamps.map((l) => +l.castShadow));
+  }
+  assert.ok(swaps >= 2, `탑이 바뀐 비행 ${swaps}`);
+  sc.dispose();
 });
 
 test('가로 화면 구역 보기: 내야 구역은 맨 앞줄이 화면 68% 에 온다 — 위층이 들어오고 아래 구역 이름과 겹치지 않는다', async () => {

@@ -832,12 +832,12 @@ export async function buildScene(model, { quality, signage, step }) {
   // 잠실 지붕 위 탑의 빛은 제 지붕 앞 끝을 넘어서만 내려온다(좌석 시야) — 그림자 지도가 없는 탑은 지붕을 뚫고 들어와, 101 구역에서는 자리에 오는 빛의 68% 가 등 뒤 탑이었고 의자 그늘을 메웠다.
   // p[i] = (그라운드 쪽 방향 x · z, 탑에서 지붕 앞 끝까지, 등에서 지붕까지의 높이). 외야 탑은 지붕이 없어 늘 지나간다. 다른 구장도 식은 같고(셰이더를 나눠 쓴다) on 이 0 이다
   // EAVE 만큼은 남긴다: 지붕 밑과 둘레 관중석에서 되튀는 빛 몫 — 다 막으면 의자 등판과 앞 난간벽이 검게 죽는다. 탑에서 75~105m 너머는 멀리서 볼 때(40~80m)만 풀린다(건너편에서 본 홈 뒤 관중석이 검은 쐐기로 떨어지지 않게) — 그 자리에 앉으면(110 · 212) 똑같이 막는다
-  const EAVE = 0.2, eave = { p: { value: posts.map(() => new THREE.Vector4()) }, on: { value: 0 } };
+  const EAVE = 0.2, eave = { p: { value: posts.map(() => new THREE.Vector4()) }, on: { value: 0 }, key: { value: posts.map(() => 0) } }; // key[i]: 주광 몫(leak 의 keyK)을 거는 만큼 — 탑의 p.key × 좌석 시야
   const leaky = (sh, light) => {
-    Object.assign(sh.uniforms, { uEave: eave.p, uEaveOn: eave.on });
+    Object.assign(sh.uniforms, { uEave: eave.p, uEaveOn: eave.on, uKey: eave.key });
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 uniform vec4 uEave[${posts.length}];
-uniform float uEaveOn;
+uniform float uEaveOn, uKey[${posts.length}];
 float keyK;
 vec3 keySpec;
 float underEave(vec3 w, float D, float eye, vec4 e) {
@@ -2367,30 +2367,36 @@ gl_PointSize = max(gl_PointSize * (2.0 - vNear), 40.0 * uPx);`);
   // 탑에서 60m 안쪽은 60m 에 있는 만큼만 받는다 — 잠실은 탑이 3층 끝에서 23m 라 그 앞 콘크리트와 의자가 하얗게 타서 번진다. 그 밖은 그대로고, 감쇠가 없는 돔(decay 0)은 늘 1 이다
   // 잠실 좌석 시야에서 카메라 20~45m 안: 그림자 탑의 빛이 6 에 못 미치는 자리는 거기까지(많아야 5.5배) 올린다 — 폴 옆(101 · 120)은 주광이 150m 밖에서 와 1.7 뿐이라 앞쪽이 고르게 어둡고 그늘이 읽히지 않았다. 104 는 4.4 · 411 은 11.
   // 그늘을 셈하기 전의 양으로 정하니 그늘은 그늘로 남고, 이미 밝은 자리는 그대로다. 반사광(directSpecular)은 올리지 않는다 — 팔걸이가 하얗게 번진다. own 은 재질마다 더 올려 받는 몫, take 는 그 뒤에 덜어 내는 몫(밝은 콘크리트는 그냥 두면 흰 벽 · 흰 계단이 된다 — 104 · 118)
+  // 거는 만큼(uKey)은 그림자 세기가 아니라 탑의 p.key 를 따른다 — 다른 자리로 날며 그림자를 풀었다 거는 동안 앞 의자와 벽이 번쩍이지 않는다. 그림자 자리에서 밀려난 탑도 0.35초에 걸쳐 내려놓으므로 여섯 탑 모두에 건다
+  // 빛이 닿지 않는 등(세기 0 · 원뿔 밖 · 등진 면)은 통째로 건너뛴다 — RE_Direct_Physical 은 확산과 반사 모두에 dotNL × 빛색을 곱하므로 결과가 같다(clearcoat 를 쓰면 제 법선이 따로라 같지 않다)
   const leak = (k, own = '1.0', take = '1.0') => THREE.ShaderChunk.lights_fragment_begin.replace(/(getSpotLightInfo[^;]*;)([\s\S]*?)(RE_Direct\([^;]*;)/, `$1
-keyK = clamp( 6.0 / max( directLight.color.g, 0.01 ), 1.0, 5.5 );
+if ( directLight.visible && dot( geometryNormal, directLight.direction ) > 0.0 ) {
+#if ( UNROLLED_LOOP_INDEX < ${towers.length} )
+keyK = 1.0;
+if ( uKey[ i ] > 0.0 ) keyK = mix( 1.0, mix( 1.0, clamp( 6.0 / max( directLight.color.g, 0.01 ), 1.0, 5.5 ), ${own} ) * ${take}, uKey[ i ] * (1.0 - smoothstep( 20.0, 45.0, length( geometryPosition ) )) );
 keySpec = reflectedLight.directSpecular;
+#endif
 $2#if ( UNROLLED_LOOP_INDEX < ${towers.length} )
 directLight.color *= pow( min( 1.0, length( spotLight.position - geometryPosition ) / 60.0 ), spotLight.decay );
-directLight.color *= underEave( inverseTransformDirection( directLight.direction, viewMatrix ), length( spotLight.position - geometryPosition ), length( geometryPosition ), uEave[ i ] );
-#endif
+directLight.color *= keyK;
+if ( uEaveOn > 0.0 ) directLight.color *= underEave( inverseTransformDirection( directLight.direction, viewMatrix ), length( spotLight.position - geometryPosition ), length( geometryPosition ), uEave[ i ] );
 #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS )
-keyK = mix( 1.0, mix( 1.0, keyK, ${own} ) * ${take}, uEaveOn * spotLightShadows[ i ].shadowIntensity * (1.0 - smoothstep( 20.0, 45.0, length( geometryPosition ) )) );
-directLight.color *= keyK * mix(${k}, 1.0, spotLightShadows[ i ].shadowIntensity);
-#elif ( UNROLLED_LOOP_INDEX < ${towers.length} )
-directLight.color *= ${k};
-keyK = 1.0;
+directLight.color *= mix(${k}, 1.0, spotLightShadows[ i ].shadowIntensity);
 #else
-keyK = 1.0;
+directLight.color *= ${k};
+#endif
 #endif
 $3
-reflectedLight.directSpecular = keySpec + (reflectedLight.directSpecular - keySpec) / max( keyK, 1.0 );`);
+#if ( UNROLLED_LOOP_INDEX < ${towers.length} )
+if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.directSpecular - keySpec) / keyK;
+#endif
+}`);
   // 지붕 그늘(처마에서 들어간 깊이)은 머리 위에서 오는 빛에만 — 맞은편 탑의 낮은 빛(높이각 17° 아래)은 처마 밑으로 그대로 들어오고 30° 를 넘으면 다 가린다
   const roofK = (v) => `mix(1.0, ${v}, smoothstep(0.3, 0.5, inverseTransformDirection(directLight.direction, viewMatrix).y))`;
   // 좌석 줄 사이 바닥(위를 보는 짙은 디딤판)은 앞뒤 의자에 가려 낮은 각의 탑 빛을 거의 못 받는다(여섯 등이 다 그림자를 드리울 때의 밝기에 맞춘 값)
   const TREAD = KIND.tread[1].r * 0.2126 + KIND.tread[1].g * 0.7152 + KIND.tread[1].b * 0.0722; // 디딤판 색의 밝기 — 이보다 어두운 바닥만 고른다
-  const SHUT = `float openK = 1.0 - ${low ? '0.4' : '0.62'} * (1.0 - smoothstep(${(TREAD * 1.03).toFixed(5)}, ${(TREAD * 1.08).toFixed(5)}, cl)) * step(0.7, inverseTransformDirection(normal, viewMatrix).y);\n` + leak('openK', '1.0', `mix(1.0, 0.25, smoothstep(${(TREAD * 1.03).toFixed(5)}, ${(TREAD * 1.08).toFixed(5)}, cl))`);
-  const seatPaint = (mat, key, body, light = SHUT) => {
+  const shut = (take) => `float openK = 1.0 - ${low ? '0.4' : '0.62'} * (1.0 - smoothstep(${(TREAD * 1.03).toFixed(5)}, ${(TREAD * 1.08).toFixed(5)}, cl)) * step(0.7, inverseTransformDirection(normal, viewMatrix).y);\n` + leak('openK', '1.0', take);
+  const seatPaint = (mat, key, body, light) => {
     mat.onBeforeCompile = (sh) => {
       sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\nvec3 c0 = max(diffuseColor.rgb, vec3(0.0));\nfloat cl = dot(c0, vec3(0.2126, 0.7152, 0.0722));\ndiffuseColor.rgb = mix(c0, ${body}, 1.0 - smoothstep(0.2, 0.4, cl));`);
       leaky(sh, light);
@@ -2398,7 +2404,7 @@ reflectedLight.directSpecular = keySpec + (reflectedLight.directSpecular - keySp
     mat.customProgramCacheKey = () => key;
     return mat;
   };
-  const conc = seatPaint(standard({ vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }), 'conc', `c0.g > 1.5 * max(c0.r, c0.b) ? ${glsl3(REAL.grass)} * cl / 0.154 : ${glsl3(REAL.conc)} * min(1.0, sqrt(cl / 0.07))`);
+  const conc = seatPaint(standard({ vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }), 'conc', `c0.g > 1.5 * max(c0.r, c0.b) ? ${glsl3(REAL.grass)} * cl / 0.154 : ${glsl3(REAL.conc)} * min(1.0, sqrt(cl / 0.07))`, shut(`mix(1.0, 0.25, smoothstep(${(TREAD * 1.03).toFixed(5)}, ${(TREAD * 1.08).toFixed(5)}, cl))`)); // 밝은 콘크리트만 주광을 덜 받는다 — 난간 강철은 그대로
   if (surf) {
     const paint = conc.onBeforeCompile;
     conc.onBeforeCompile = (sh) => {
@@ -2434,7 +2440,7 @@ reflectedLight.directSpecular = keySpec + (reflectedLight.directSpecular - keySp
     [...'야구장'].forEach((c, i) => x.fillText(c, (i * 2 + 1) * 170.7, 68));
     x.font = '700 24px Arial, sans-serif'; x.fillText('BASEBALL  STADIUM', 512, 152);
   }) })));
-  const iron = (key, light) => seatPaint(standard({ vertexColors: true, roughness: 0.5, shadowSide: THREE.DoubleSide }), key, 'vec3(max(cl, 0.16))', light), steel = iron('steel');
+  const iron = (key, light = shut()) => { const mat = seatPaint(standard({ vertexColors: true, roughness: 0.5, shadowSide: THREE.DoubleSide }), key, 'vec3(max(cl, 0.16))', light), paint = mat.onBeforeCompile; mat.onBeforeCompile = (sh) => { paint(sh); dull(sh); }; return mat; }, steel = iron('steel');
   // 잠실 지붕 밑면(골판)은 번들거리지 않는다 — 매끈한 한 장으로 두면 건너편 탑이 스치듯 비춘 정반사가 휴대폰 301 의 왼쪽 위를 하얗게 태운다(모형이 없는 화면에서만 보인다)
   const steelPaint = steel.onBeforeCompile;
   steel.onBeforeCompile = (sh) => {
@@ -3231,9 +3237,10 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       // 탑을 바꿔 꽂거나 그림자 범위를 바꾸는 프레임(swapIn 0)에는 그림자가 풀려 있게 — 앞 0.2초에 풀고 뒤 0.25초에 다시 건다. 스탠드 그늘이 한 프레임에 생기거나 사라지지 않는다
       cur.shade = cur.swapIn > 0 && cur.dip ? Math.min(cur.shade, cur.swapIn / 0.2) : Math.min(1, cur.shade + dt / 0.25);
       const boost = model.data.lights.at ? 1 + (low ? 0.3 : 0.8) * cur.seat : 1; // 탑을 실제 자리에 둔 구장의 좌석 시야: 화면 밝기를 야간 경기 사진(평균 0.31~0.49) 가까이로. 구역 보기는 그대로다. 폰은 원래 더 밝아 조금만 올린다(더 올리면 홈플레이트가 하얗게 번진다)
-      for (const l of towers) {
+      for (const [i, l] of towers.entries()) {
         const p = l.userData.p;
         p.key = THREE.MathUtils.clamp(p.key + (l.castShadow ? dt : -dt) / 0.35, 0, 1);
+        if (real) eave.key.value[i] = cur.seat * p.key;
         if (l.castShadow) l.shadow.intensity = cur.shade;
         l.intensity = TOWER.power * THREE.MathUtils.lerp(l.userData.w, l.userData.wSeat, cur.tone) * boost * cur.dim * TOWER.ref ** l.decay * (1 + (low ? -0.3 : 0.9 * p.key - 0.4) * cur.tone); // 가까이 볼 때는 그림자를 드리우는 두 등이 앞서야 의자 사이 그늘이 읽힌다. 전체 보기는 탑마다 고르다 — 그라운드가 한쪽으로 치우치지 않는다
       }
