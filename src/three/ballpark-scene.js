@@ -783,7 +783,7 @@ export async function buildScene(model, { quality, signage, step }) {
   const environment = environmentMap(posts.map((p) => ({ dir: new THREE.Vector3(p.x - center[0], p.y, p.z - center[2]).normalize(), intensity: p.w * TOWER.power * 0.15 })));
   owned.push(environment);
 
-  const mow = { value: 0 }, netK = { value: 1 }, skyK = { value: SKY.overview }, domeK = { value: g.dome ? 0.6 : 0 }, domeOpen = { value: 1 }, domeBounce = { value: 1 }, skyFog = new THREE.Color(); // 하늘은 좌석 시야에서만 제 밝기. domeK: 돔 천장과 안쪽 벽이 등 빛을 받는 만큼(update 가 모드에 맞춰 섞는다). domeOpen: 전체 보기에서 돔을 잘라 여는 만큼
+  const mow = { value: 0 }, skyK = { value: SKY.overview }, domeK = { value: g.dome ? 0.6 : 0 }, domeOpen = { value: 1 }, domeBounce = { value: 1 }, skyFog = new THREE.Color(); // 하늘은 좌석 시야에서만 제 밝기. domeK: 돔 천장과 안쪽 벽이 등 빛을 받는 만큼(update 가 모드에 맞춰 섞는다). domeOpen: 전체 보기에서 돔을 잘라 여는 만큼
   let domeWash = null, roofTop = null;
   const capped = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', leak('1.0')); }; // 가까운 탑의 빛을 60m 값에서 멈추기만 한다(leak)
   // 짙은 칠: 반사를 거의 끈다 — 스치는 각에서는 반사가 칠의 색보다 열 배 밝아 검은 백스크린과 남색 지붕이 회색 판으로 뜬다
@@ -2292,11 +2292,13 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
       x.lineWidth = 1;
       for (let i = 0; i < 256; i += 16) { x.beginPath(); x.moveTo(i + 0.5, 0); x.lineTo(i + 0.5, 256); x.moveTo(0, i + 0.5); x.lineTo(256, i + 0.5); x.stroke(); }
     }), transparent: true, opacity: 0.65, depthWrite: false, side: THREE.DoubleSide });
-    // 불펜 울타리(색 0.5 로 표시)는 세 배 짙게 — 옅으면 난간만 남아 잔디 위에 뜬 틀로 보인다. 홈 뒤 그물에만 netK 를 곱한다
+    // 불펜 울타리(색 0.5 로 표시)는 세 배 짙게 — 옅으면 난간만 남아 잔디 위에 뜬 틀로 보인다. 잠실 홈 뒤 그물(uEven 1)은 어느 자리에서나 같은 짙은 회색이다:
+    // 실은 둥근데 면의 법선으로 빛을 받으면 탑을 마주 보는 109 · 112 구역 앞만 하얀 창살이 된다(110 구역의 서너 배에서 스무 배) — 탑 빛 대신 110 구역에서 받는 만큼을 고르게 준다
     netMat.onBeforeCompile = (sh) => {
-      sh.uniforms.uNet = netK;
+      sh.uniforms.uEven = { value: +jamsil };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 color;\nvarying float vThick;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvThick = 1.0 + 2.0 * step(color.r, 0.75);');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNet;\nvarying float vThick;').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vThick > 2.0 ? 1.0 : uNet;\ndiffuseColor.a = min(1.0, diffuseColor.a * vThick);');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uEven;\nvarying float vThick;').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.a = min(1.0, diffuseColor.a * vThick);')
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nif (vThick < 2.0 && uEven > 0.5) { reflectedLight.directDiffuse = diffuseColor.rgb * 0.16; reflectedLight.directSpecular = vec3(0.0); }');
     };
     group.add(new THREE.Mesh(M.net.geometry(), netMat));
   }
@@ -2915,7 +2917,6 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       // 탑을 바꿔 꽂거나 그림자 범위를 바꾸는 프레임(swapIn 0)에는 그림자가 풀려 있게 — 앞 0.2초에 풀고 뒤 0.25초에 다시 건다. 스탠드 그늘이 한 프레임에 생기거나 사라지지 않는다
       cur.shade = cur.swapIn > 0 && cur.dip ? Math.min(cur.shade, cur.swapIn / 0.2) : Math.min(1, cur.shade + dt / 0.25);
       const boost = model.data.lights.at ? 1 + (low ? 0.3 : 0.8) * cur.seat : 1; // 탑을 실제 자리에 둔 구장의 좌석 시야: 화면 밝기를 야간 경기 사진(평균 0.31~0.49) 가까이로. 구역 보기는 그대로다. 폰은 원래 더 밝아 조금만 올린다(더 올리면 홈플레이트가 하얗게 번진다)
-      netK.value = 1 / boost; // 홈 뒤 그물은 올린 빛을 받지 않은 밝기로 — 하늘 앞에서 하얗게 떠 그라운드를 가린다
       for (const l of towers) {
         const p = l.userData.p;
         p.key = THREE.MathUtils.clamp(p.key + (l.castShadow ? dt : -dt) / 0.35, 0, 1);

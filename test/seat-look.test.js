@@ -37,7 +37,7 @@ for (const id of ['jamsil', 'gocheok']) {
         const sh = mat.isShaderMaterial ? mat : { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
         if (sh !== mat) mat.onBeforeCompile(sh);
         frags.push([o, sh.fragmentShader]);
-        net ??= sh.uniforms.uNet;
+        net ??= sh.uniforms.uEven;
       }
     });
     // 가림(그림자 없는 탑)은 three 셰이더의 글자를 찾아 끼운다 — three 판이 바뀌어 그 글자가 없어지면 소리 없이 빠지므로, 끼워졌는지 본다
@@ -62,9 +62,10 @@ for (const id of ['jamsil', 'gocheok']) {
     assert.equal(lights.length, 7);
     settle('overview'); const all = look();
     settle('seat', { sectionId: s.id, row: 0, seat: 0 }); assert.deepEqual(look(), all);
-    assert.ok(Math.abs(net.value - (m.data.lights.at ? 1 / 1.8 : 1)) < 1e-6, '홈 뒤 그물은 좌석 시야에서 올린 탑 세기만큼 낮춘다');
+    assert.equal(net.value, +(id === 'jamsil'), '잠실 홈 뒤 그물은 탑 빛의 방향을 타지 않는다');
+    assert.ok(frags.some(([, s]) => /uEven > 0\.5\) \{ reflectedLight\.directDiffuse = /.test(s)));
     settle('section', { sectionId: s.id }); assert.deepEqual(look(), all);
-    settle('overview'); assert.equal(net.value, 1);
+    settle('overview');
     for (const l of lights.filter((x) => x.isSpotLight)) assert.ok(Math.abs(l.intensity - 5 * 0.75 * l.userData.w * 100 ** l.decay) < 1e-3, '전체 보기의 등 세기');
   });
 }
