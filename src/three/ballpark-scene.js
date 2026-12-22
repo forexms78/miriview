@@ -2650,11 +2650,13 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
   const rankNow = () => {
     const P = cur.mode === 'section' || cur.mode === 'seat' ? cur.viewP : null;
     // 가까이 보는 두 보기: 내 자리 · 고른 구역에 가장 센 두 탑 — update 가 켜는 빛 그대로 셈한다(세기 wSeat × 원뿔 × 감쇠 × 한계 거리). ref 안쪽의 가까움에는 점수를 더 주지 않는다 — 코앞의 탑은 그늘 탑의 1.5배까지 받으면 좌석을 하얗게 태운다. 지붕에 가린 탑은 맨 뒤로 — 내 쪽 지붕 위의 탑이 뽑히면 앞좌석이 통째로 그늘이다
+    // 탑을 실제 자리에 둔 구장의 좌석 시야(빛이 1.8배)에서는 60m 안의 탑도 뒤로 미룬다 — 외야 407~415 는 39~53m 뒤의 탑이 뽑혀, 앞 의자와 담장 밖 잔디가 뿌옇게 바랬다
+    const skipNear = cur.mode === 'seat' && model.data.lights.at;
     const reach = (p) => {
       const from = new THREE.Vector3(p.x, p.y, p.z), dir = new THREE.Vector3(...P).sub(from), D = dir.length(), cone = dir.normalize().dot(new THREE.Vector3(...p.aim).sub(from).normalize());
       const hidden = roofTop && new THREE.Raycaster(from, dir, 0, D).intersectObject(roofTop).length;
       const wide = TOWER.angle * D2R;
-      return p.wSeat * THREE.MathUtils.smoothstep(cone, Math.cos(wide), Math.cos(wide * 0.4)) * Math.max(D, TOWER.ref) ** -(g.dome ? 0 : TOWER.decay) * Math.max(0, 1 - (D / towers[0].distance) ** 4) ** 2 * (hidden ? 0.01 : 1);
+      return p.wSeat * THREE.MathUtils.smoothstep(cone, Math.cos(wide), Math.cos(wide * 0.4)) * Math.max(D, TOWER.ref) ** -(g.dome ? 0 : TOWER.decay) * Math.max(0, 1 - (D / towers[0].distance) ** 4) ** 2 * (hidden ? 0.01 : 1) * (skipNear && D < 60 ? 0.1 : 1);
     };
     return posts.map((p, i) => [P ? reach(p) : g.dome ? p.w : -p.z, i]).sort((a, b) => b[0] - a[0]).map((r) => r[1]);
   };

@@ -325,8 +325,10 @@ test('구역 보기에서 고른 구역의 좌석은 그림자 지도 안에 든
       assert.deepEqual(at(), before, `${venue} ${sectionId}: 좌석으로 들어가면 탑이 바뀐다`);
     }
     if (venue === 'jamsil') { // 지붕 위 탑이 코앞인 자리: 그 탑이 그늘 탑(1.5배)이 되면 의자가 하얗게 탄다
-      enter('seat', { sectionId: '328', row: 4, seat: 5 });
-      for (const l of keys) assert.ok(l.position.distanceTo(new THREE.Vector3(...m.sectionById['328'].center)) > 60, '코앞의 탑이 그늘 탑이다');
+      for (const id of ['328', '407', '409', '411', '414', '415']) { // 외야는 뒤의 탑이 앞 잔디까지 바랜다
+        enter('seat', { sectionId: id, row: 4, seat: 5 });
+        for (const l of keys) assert.ok(l.position.distanceTo(new THREE.Vector3(...m.seatPosition(id, 4, 5))) > 60, `${id}: 코앞의 탑이 그늘 탑이다`);
+      }
     }
     enter('overview');
     for (const l of keys) assert.ok(Math.abs(l.shadow.camera.fov - 54) < 0.01, '전체 보기의 지도는 좁은 원뿔 그대로다');
