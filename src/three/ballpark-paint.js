@@ -7,9 +7,9 @@ export const NUM = '"Barlow Condensed", "Arial Narrow", ' + FONT;
 
 // ---- 그라운드 그림 ----
 
-// 잠실의 붉은 우레탄 길: 색 지도 색과 좌석 시야의 반사율(사진에서 잔디 · 흙과 견줘 잰 값), 길이 끝나는 내야 곡선 t.
+// 잠실의 붉은 우레탄 길: 색 지도 색과 좌석 시야의 반사율(사진에서 잔디 · 흙과 견줘 잰 값에서 채도만 낮췄다 — 넓은 단색 판으로 떠 보였다), 길이 끝나는 내야 곡선 t.
 const RED = '#7d2a19', RED_T = 0.41;
-export const TRACK_SEAT = [0.2, 0.06, 0.026];
+export const TRACK_SEAT = [0.16, 0.066, 0.036];
 // 잠실 불펜: 더그아웃 끝에서 외야 쪽으로 앞벽에 붙은 흙 칸(파울선에서 잰 자리, m). a 홈에서 파울선을 따라 가까운 끝 · 먼 끝, off 울타리, gate 더그아웃 앞 모서리(여기서 울타리까지가 사진기자석 앞), wall 두 끝의 앞벽, rubber · plate 투수판과 홈플레이트 두 벌의 [along, off]
 // 자리와 길이는 실제와 같다(항공 사진 23~47m). 실제는 폭 6.5m 로 스탠드를 파고든 한 단 낮은 칸이다(2022 전경 · 2015 불펜 사진). 좌석을 비우지 않으려고 앞벽 앞에, 그라운드 판을 뚫지 않으려고 같은 높이에 둔다
 export const PEN = { a: [23, 47], off: 9.3, gate: [16.8, 13.1], wall: [14.52, 11.64], rubber: [[25.8, 12.5], [25.8, 10.9]], plate: [[44.24, 11.1], [44.24, 10.1]] };
@@ -466,8 +466,14 @@ export const padTexture = (plain = false, navy = false) => paint(plain ? 1024 : 
   for (let i = 0; i < 20; i++) {
     x.fillStyle = 'rgba(0,0,0,0.5)';
     x.fillRect(i * 51.2, 0, 2, 64);
-    x.fillStyle = 'rgba(150,200,210,0.08)';
+    x.fillStyle = `rgba(150,200,210,${navy ? 0.2 : 0.08})`;
     x.fillRect(i * 51.2 + 2, 0, 1.5, 64);
+  }
+  if (navy) { // 완충재의 두께: 윗변은 둥글어 빛을 받고 아래로 갈수록 가라앉는다
+    const v = x.createLinearGradient(0, 0, 0, 64);
+    [[0, 'rgba(170,190,230,0.22)'], [0.1, 'rgba(170,190,230,0)'], [0.85, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.4)']].forEach((c) => v.addColorStop(...c));
+    x.fillStyle = v;
+    x.fillRect(0, 0, 1024, 64);
   }
   if (plain) return;
   const m = 1024 / 48, ads = adCanvas(navy);

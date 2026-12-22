@@ -1,5 +1,5 @@
-// 좌석 시야의 표면 결(콘크리트 · 의자 플라스틱 · 그라운드 얼룩 · 등받이 번호). 색과 밝기는 장면의 값이 정본이고, 그림은 제 평균으로 나눠 결만 얹는다.
-// 그림은 좌석 시야에 처음 들어갈 때 받는다. 오기 전 · 못 받았을 때는 uSurf 가 0 이라 결이 없는 지금 모습 그대로다
+// 좌석 시야와 구역 보기의 표면 결(콘크리트 · 의자 플라스틱 · 그라운드 얼룩 · 등받이 번호). 색과 밝기는 장면의 값이 정본이고, 그림은 제 평균으로 나눠 결만 얹는다.
+// 그림은 구역 보기나 좌석 시야에 처음 들어갈 때 받는다. 오기 전 · 못 받았을 때는 uSurf 가 0 이라 결이 없는 지금 모습 그대로다
 import * as THREE from 'three';
 
 const FILES = { tSeat: 'seat', tGrain: 'grain', tFloor: 'floor', tMacro: 'macro', tPlate: 'plate', tConc: 'conc' };
@@ -28,7 +28,7 @@ export function surfaces() {
       state = 'none'; // 다음에 앉을 때 다시 받아 본다
     }
   }
-  // 프레임마다: 온 그림을 한 장씩 올리고(한꺼번에 올리면 멈칫한다), 다 올리면 0.5초에 걸쳐 결을 드러낸다. seat = 좌석 시야의 몫(0~1)
+  // 프레임마다: 온 그림을 한 장씩 올리고(한꺼번에 올리면 멈칫한다), 다 올리면 0.5초에 걸쳐 결을 드러낸다. seat = 결을 얹는 몫(좌석 시야 1 · 구역 보기 0.5 · 전체 보기 0)
   function step(dt, seat) {
     if (state === 'ready' && !dead) {
       const [key, img] = queue.shift() ?? [];
@@ -60,7 +60,7 @@ vec3 bumpM(vec3 P, vec3 N, vec2 d, float face) {
   return dot(m, m) > 0.0 ? normalize(m) : N; // 0 을 정규화하면 NaN 이 되고 번짐이 화면 전체로 키운다
 }
 `;
-// 전체 보기 · 구역 보기(uSurf 0)에서는 그림을 읽지 않고 건너뛴다
+// 전체 보기(uSurf 0)에서는 그림을 읽지 않고 건너뛴다
 const patch = (sh, u, { vars, vert, uses, color, rough = '', bump }) => {
   Object.assign(sh.uniforms, u);
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + vars).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + vert);
