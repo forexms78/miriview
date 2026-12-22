@@ -613,8 +613,8 @@ const calm = (c) => `mix(${c}, mix(vec3(dot(${c}, vec3(0.2126, 0.7152, 0.0722)))
 const POOLED = 'mix(1.0, clamp(1.45 * pow(uPool.w / max(distance(wp, uPool.xyz), 1.0), 1.6), 0.5, 1.7), uFocus)';
 // 고른 구역에서 멀수록(구역 보기) · 카메라에서 멀수록(70~130m) 0 → 1: 팀 색 옷의 몫과 채도를 줄여 흰 · 회 · 남색이 대부분이 된다
 // 잠실 좌석 시야의 먼 내야 스탠드(uDeep, 40~90m)는 높은 줄일수록, 지붕 밑으로 깊이 들어갈수록 어둡다. k 는 지붕 그늘(처마 1 → 6m 안쪽 0.3), w 는 자리.
-// 밤 사진의 건너편(잔디 1): 1층 앞 0.51~0.58 · 뒤 0.38~0.51, 2층 앞 0.18~0.34 · 뒤 0.15~0.23. 외야(z -70m 너머)는 사진에서 0.29~0.34 로 이보다 밝아 뺀다
-const deep = (k, w, dist) => `mix(1.0, (1.0 - 0.3 * smoothstep(2.0, 9.0, ${w}.y)) * (0.42 + 0.58 * ${k}), uDeep * step(-70.0, ${w}.z) * smoothstep(40.0, 90.0, ${dist}))`;
+// 밤 사진의 건너편(잔디 1): 1층 앞 0.51~0.58 · 뒤 0.38~0.51, 2층 앞 0.18~0.34 · 뒤 0.15~0.23. 외야(z -70m 너머)는 사진에서 뒤 0.29 · 앞 0.34 라 거꾸로 그만큼 올린다
+const deep = (k, w, dist) => `mix(1.0, mix(1.8, (1.0 - 0.3 * smoothstep(2.0, 9.0, ${w}.y)) * (0.42 + 0.58 * ${k}), step(-70.0, ${w}.z)), uDeep * smoothstep(40.0, 90.0, ${dist}))`;
 const AWAY = 'max(uFocus * smoothstep(1.0, 1.7, distance(wp, uPool.xyz) / uPool.w), smoothstep(70.0, 130.0, distance(wp, cameraPosition)))';
 const SEAT_VERT = `
 {
