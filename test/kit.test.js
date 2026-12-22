@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { buildVenueModel } from '../src/model/index.js';
 import { BALLPARKS } from '../src/data/ballparks.js';
-import { readKit, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitGirders, kitFront, kitNet, kitBullpen, railFits } from '../src/three/kit.js';
+import { readKit, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, railFits } from '../src/three/kit.js';
 import { disposeTree } from '../src/three/util.js';
 
 const file = readFileSync(new URL('../src/three/kit.bin', import.meta.url));
@@ -120,10 +120,31 @@ test('손잡이 · 조명탑 · 지붕보', () => {
   const tall = new THREE.Box3().setFromObject(towers);
   assert.ok(Math.abs(tall.min.y) < 0.01, `기둥 밑 ${tall.min.y}`);
 
-  const roofY = up.canopy.y + 2.5, ts = [0.3, 0.5, 0.7], beams = kitGirders(kit, g, up, ts, roofY, mats).children[0];
-  const b = new THREE.Box3().setFromObject(beams);
-  assert.equal(beams.count, 3);
-  assert.ok(b.max.y <= roofY + 0.01 && b.min.y > up.back.y + 1.1 - 0.06, `보 ${b.min.y}~${b.max.y}, 뒷벽 위 ${up.back.y + 1.1}`);
+  // 지붕 밑면: 앞 끝 26.2m 에서 뒷벽 위 3.3m 까지 낮아진다
+  const roofY = up.canopy.y + 2.5, d0 = up.canopy.d[0], under = (d) => roofY - (3.2 * (d - d0)) / (up.back.d - d0), ts = Array.from({ length: 142 }, (_, k) => 0.08 + k * 0.006);
+  const roof = kitSoffit(kit, g, up, ts, under, mats), [beams, purlins, decks] = roof.children;
+  assert.deepEqual(roof.children.map((o) => o.name), ['roof_girder.steel', 'roof_purlin.steel', 'roof_deck.steel']);
+  assert.equal(beams.count, 36);
+  assert.equal(purlins.count, 36 * 7);
+  for (const o of roof.children) for (let k = 0; k < o.count; k++) { o.getMatrixAt(k, m4); assert.ok(m4.determinant() > 0, `${o.name} ${k} 의 앞뒷면이 뒤집혔다`); }
+  // 골판: 밑면 바로 아래(6cm 안)에 깔리고, 이웃한 두 장 사이가 앞뒤 모두 벌어지지 않는다
+  const edge = (k, x, z) => { decks.getMatrixAt(k, m4); return new THREE.Vector3(x, 0, z).applyMatrix4(m4); };
+  for (let k = 0; k + 1 < decks.count; k++) for (const [z, d] of [[0, d0], [-11, up.back.d + 0.9]]) {
+    const [a, b] = [-0.5, 0.5].map((x) => edge(k, x, z)), [c, e] = [-0.5, 0.5].map((x) => edge(k + 1, x, z)), gap = (a.clone().add(b).distanceTo(c.clone().add(e)) - a.distanceTo(b) - c.distanceTo(e)) / 2;
+    assert.ok(a.y < under(d) && a.y > under(d) - 0.06, `골판 ${k} 높이 ${a.y - under(d)}`);
+    assert.ok(gap < 0.03, `골판 ${k} 와 ${k + 1} 사이가 ${gap}m 벌어졌다`);
+  }
+  // 보의 다리는 뒷벽 뒤 기둥 속으로 들어가고, 앉은 자리 위로는 끝 열에서도 2m 넘게 뜬다
+  const v = new THREE.Vector3(), pos3 = kit.roof_girder.steel.attributes.position, wall = Array.from({ length: 6001 }, (_, k) => g.pointAt('infield', k / 6000, up.back.d));
+  let low9 = Infinity;
+  beams.getMatrixAt(18, m4);
+  for (let i = 0; i < pos3.count; i++) {
+    v.fromBufferAttribute(pos3, i).applyMatrix4(m4);
+    const q = wall.reduce((a, b) => ((b.x - v.x) ** 2 + (b.z - v.z) ** 2 < (a.x - v.x) ** 2 + (a.z - v.z) ** 2 ? b : a));
+    if ((v.x - q.x) * q.nx + (v.z - q.z) * q.nz < 0) low9 = Math.min(low9, v.y);
+    else assert.ok(v.y > up.back.y - 0.05, `다리가 바닥 밑으로 ${up.back.y - v.y}m`);
+  }
+  assert.ok(low9 > up.back.y + 2, `끝 열 위 ${low9 - up.back.y}m`);
 });
 
 test('앞 난간 · 그물 기둥 · 불펜 울타리', () => {

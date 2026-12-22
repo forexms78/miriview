@@ -68,8 +68,8 @@ for (const id of ['jamsil', 'gocheok']) {
         }
       }
     });
-    // 모형 재질: 재질 색에 곱한 값이 지금 철골 색(탑 · 난간) 가운데 하나여야 한다
-    const iron = ['#4a5670', '#4a546c'].map((c) => new THREE.Color(c).toArray());
+    // 모형 재질: 재질 색에 곱한 값이 지금 철골 색(탑 · 난간 · 지붕 밑면) 가운데 하나여야 한다
+    const iron = ['#4a5670', '#4a546c', '#2a3448'].map((c) => new THREE.Color(c).toArray());
     for (const [o, src] of frags) {
       const [s] = src.match(/mix\(vec3\([^)]*\), vec3\(1\.0\), uSeatV\)/) ?? [];
       if (!s) continue;
@@ -382,8 +382,8 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
   t.mock.method(TextDecoder.prototype, 'decode', () => { throw new Error('깨진 파일'); }); // 모형을 못 읽은 장면 = 옛 모양
   const old = await jamsil();
   t.mock.restoreAll();
-  const names = ['rail_aisle.steel_dark', 'rail_front_low.steel_dark', 'bullpen_fence.steel_dark', 'net_mast.steel_dark', 'roof_girder.steel', 'tower_head.steel', 'tower_head_outfield.steel', 'floodlight_far.lamp'];
-  const g = real.m.geo, L = g.tiers.find((x) => x.id === 'L'), U = g.tiers.find((x) => x.canopy), fw = L.bands[0].d[0] - 0.3, top = L.bands[0].y[0] + 0.75, roofY = U.canopy.y + 2.5, [b] = L.bands, q = g.pointAt(L.curve, b.aisles[1], b.d[0] + 1.5 * L.rowDepth), l = g.lights.at(-1);
+  const names = ['rail_aisle.steel_dark', 'rail_front_low.steel_dark', 'bullpen_fence.steel_dark', 'net_mast.steel_dark', 'roof_girder.steel', 'roof_purlin.steel', 'roof_deck.steel', 'tower_head.steel', 'tower_head_outfield.steel', 'floodlight_far.lamp'];
+  const g = real.m.geo, L = g.tiers.find((x) => x.id === 'L'), fw = L.bands[0].d[0] - 0.3, top = L.bands[0].y[0] + 0.75, [b] = L.bands, q = g.pointAt(L.curve, b.aisles[1], b.d[0] + 1.5 * L.rowDepth), l = g.lights.at(-1);
   const ring = (d) => { const P = Array.from({ length: 6001 }, (_, k) => g.pointAt('infield', k / 6000, d)); return (x, z) => P.some((p) => Math.hypot(p.x - x, p.z - z) < 0.08); };
   // 옛 모양의 꼭짓점이 놓이던 자리 [메시, 높이, 자리]
   const before = {
@@ -392,7 +392,6 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
     '그물 기둥': ['steel', top + 5.6, ring(fw - 0.1)],
     '불펜 난간': ['steel', 1.6, (x, z) => Math.hypot(Math.abs(x) - 57.4 * Math.SQRT1_2, z + 54.6 * Math.SQRT1_2) < 0.1],
     '조명탑 다리': ['steel', 0, (x, z) => Math.hypot(x - l.x, z - l.z) < 2],
-    '지붕 뼈대': ['truss', roofY - 0.2, ring(U.back.d - 0.2)],
   };
   const has = (sc, [name, y, near]) => { const p = sc.all(new RegExp(`^${name}$`))[0].geometry.attributes.position; for (let i = 0; i < p.count; i++) if (Math.abs(p.getY(i) - y) < 0.1 && near(p.getX(i), p.getZ(i))) return true; return false; };
   for (const [name, spot] of Object.entries(before)) {
@@ -424,6 +423,31 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
   for (const h of halos) {
     const ys = lamps.filter((p) => Math.hypot(p.x - h.x, p.z - h.z) < 12).map((p) => p.y), mid = (Math.min(...ys) + Math.max(...ys)) / 2;
     assert.ok(Math.abs(h.y - mid) < 0.6, `램프 ${mid} · 빛무리 ${h.y}`);
+  }
+  // 1층 윗단(201~224) · 2층(301~330) 끝 두 줄에서 홈 · 마운드 · 담장 · 전광판까지 보 · 도리 · 골판 · 기구 · 기둥이 하나도 걸리지 않는다
+  const U = g.tiers.find((x) => x.canopy), wood = [...real.all(/^roof_/), ...real.all(/^(truss|conc|steel)$/)], ray = new THREE.Raycaster();
+  assert.equal(wood.length, 6);
+  real.sc.group.updateMatrixWorld(true);
+  const upper = real.m.sections.filter((s) => /^[23]\d\d$/.test(s.id));
+  assert.equal(upper.length, 54);
+  // 끝 열 뒤 1.6m 높이(3루 쪽 곧은 98m): 8m 마다 기둥이 서고 그 사이는 0.9m 들어간 어두운 틈이다
+  const depth = Array.from({ length: 300 }, (_, k) => {
+    const [a, b] = [-2, 2].map((d) => { const p = g.pointAt('infield', 0.07 + k * 0.00125, U.back.d + d); return new THREE.Vector3(p.x, U.back.y + 1.6, p.z); });
+    ray.set(a, b.sub(a).normalize()); ray.far = 4;
+    return ray.intersectObjects(wood, false)[0]?.distance - 2;
+  });
+  const post = depth.map((d) => Math.abs(d + 0.04) < 0.02), n = post.filter((x, k) => x && !post[k - 1]).length;
+  assert.ok(n >= 11 && n <= 13, `기둥 ${n}`);
+  assert.ok(depth.filter((d) => Math.abs(d - 0.9) < 0.05).length > 240, '기둥 사이가 틈이 아니다');
+  for (const s of upper) for (const row of [s.rows.length - 2, s.rows.length - 1]) for (const seat of [0, s.rows[row] - 1]) {
+    const eye = new THREE.Vector3(...real.m.seatPosition(s.id, row, seat));
+    eye.y += 1.15;
+    for (const to of [[0, 1, 0], [0, 1.5, -18.4], [-70, 2, -70], [0, 4, -120], [70, 2, -70], [0, 20, -130]]) {
+      const v = new THREE.Vector3(...to).sub(eye);
+      ray.set(eye, v.clone().normalize()); ray.far = Math.min(v.length(), 30); // 지붕 앞 끝까지는 11m. 2층 바닥보다 낮은 것은 지붕이 아니다(폴 옆 끝자리는 외야 벽이 가린다)
+      const hit = ray.intersectObjects(wood, false)[0];
+      assert.ok(!hit || hit.point.y < U.back.y, `${s.id} ${row + 1}열에서 ${to} 가 ${hit?.object.name} 에 가린다(${hit?.distance.toFixed(1)}m)`);
+    }
   }
   // 지붕보는 지붕 밑 뼈대처럼 가까이 볼 때만
   const girder = real.all(/^roof_girder\.steel$/)[0], seen = () => { let o = girder; while (o) { if (!o.visible) return false; o = o.parent; } return true; };

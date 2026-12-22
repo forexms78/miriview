@@ -18,7 +18,7 @@
 //          가까운 좌석 어둠과 발광 끔(카메라에서 25~90m — 거리로 정해, 좌석에서 날아오르는 첫 프레임에 앞 좌석이 하얗게 타지 않는다. 가까이 보는 동안과 나가는 비행에만 걸고 전체 보기에 도착하면 푼다, uGate), 돔 천장 등 고리와 안쪽 벽의 빛(uLit), 담장 패드 무늬, 방 안벽 밝기, 도시 창 불빛 대시
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CAP, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitGirders, kitFront, kitNet, kitBullpen, railFits, towerY } from './kit.js';
+import { CAP, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, railFits, towerY } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
 import { drawGround, drawBoard, drawRibbon, drawWord, paint, padTexture, adAtlas, towerAds, AD_COUNT, roomTexture, lampTexture, NUM, NAVY, TRACK_SEAT } from './ballpark-paint.js';
@@ -43,8 +43,9 @@ const KIND = {
 };
 const WALK_LIT = new THREE.Color(0.06, 0.06, 0.065), WALK_LAMP = new THREE.Color(0.55, 0.38, 0.2), LINE = KIND.strip[1].clone().multiplyScalar(3), HALO = KIND.strip[1].clone().multiplyScalar(0.17), RIM_LINE = KIND.strip[1].clone().multiplyScalar(0.35), AISLE = color('#8f9ab2'), AISLE_RISER = color('#3a4560'), LENS = new THREE.Color(2.6, 2.8, 3.2), DOOR = new THREE.Color(0.85, 0.92, 1.1), DOOR_LOW = new THREE.Color(0.13, 0.16, 0.23);
 const CREAM = color('#696969'); // 잠실 출입구의 칠: 회색에 가까운 크림색(항공 · 야간 사진) — 좌석 시야에서는 콘크리트 색(REAL.conc)이 되어 따뜻한 기가 돈다
-// 잠실 외벽(높이는 사진에서 갈비 간격 8m 로 잰 값): 벽 꼭대기에서 위 띠 0~2.0 · 틈 ~2.9 · 아래 띠 ~4.45, 그 밑은 안쪽으로 들어간다. deck 은 복도 바닥 높이
-const JAM = { white: color('#93938d'), roof: new THREE.Color(0.22, 0.3, 0.38), upper: 2, gap: 2.9, lower: 4.45, slope: 0.75, deep: 6.5, deck: 8 };
+// 잠실 외벽(높이는 사진에서 갈비 간격 8m 로 잰 값): 벽 꼭대기에서 위 띠 0~2.0 · 틈 ~2.9 · 아래 띠 ~4.45, 그 밑은 안쪽으로 들어간다. deck 은 복도 바닥 높이.
+// eave 는 지붕 밑면이 뒷벽 자리에서 끝 열 바닥보다 높은 만큼(기둥 폭 · 앉은 사람과 견줘 잰 값) — 앞 끝에서 거기까지 16도로 낮아진다
+const JAM = { white: color('#93938d'), roof: new THREE.Color(0.22, 0.3, 0.38), upper: 2, gap: 2.9, lower: 4.45, slope: 0.75, deep: 6.5, deck: 8, eave: 3.3 };
 // 좌석 색(알베도) — 파랑 한 계열. 강조 색은 셰이더 상수
 const SEAT = {
   word: color('#e6f0ff'), openFree: color('#00b4f5'), hover: color('#3fd8ff'),
@@ -268,7 +269,7 @@ function tierProfile(tier, innerTop, innerBack, ribbon, pad, ledge, outer, shade
     }
   });
   const top = cur[1] + WALL, back = cur[0], out = back + (outer ? RIM : 0.5);
-  to(back, top, 'wall');
+  to(back, top, under ? 'cream' : 'wall');
   if (under) {
     to(out - (under.y - top) / under.slope, top, 'rimtop');
     to(out - under.deep, under.y - under.deep * under.slope, 'wall');
@@ -805,7 +806,7 @@ export async function buildScene(model, { quality, signage, step }) {
   };
   const kitSteel = (roof) => kitMat([0.37, 0.38, 0.385], KIND.mast[1], { roughness: 0.5 }, roof);
   const kitMats = kit && {
-    steel: kitSteel(), steel_dark: kitMat([0.016, 0.021, 0.034], KIND.rail[1], { roughness: 0.75 }),
+    steel: kitSteel(), roof: kitMat([0.085, 0.1, 0.13], KIND.roofUnder[1], { roughness: 0.6 }), steel_dark: kitMat([0.016, 0.021, 0.034], KIND.rail[1], { roughness: 0.75 }),
     concrete: kitMat([0.36, 0.36, 0.35], KIND.mast[1]), rubber: kitMat([0.035, 0.038, 0.045], KIND.rail[1], { roughness: 0.85 }), plate: kitMat([0.52, 0.5, 0.42], KIND.mast[1]), lamp: basic({ vertexColors: true }),
   };
   if (kitMats) owned.push(...Object.values(kitMats)); // 구장에 따라 쓰지 않는 재질도 있다
@@ -1205,26 +1206,29 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
     //      + 지붕 밑 뼈대(도리 · 서까래 트러스 · 기둥 · 등 기구 — truss 메시) + 지붕 양 끝을 막는 벽 ----
     if (!cn) continue;
     const d0 = cn.d[0], d1 = outer ? back.d + RIM : cn.d[1], depth = back.d - d0, wallY = back.y + WALL;
+    const under = (d) => (jamsil ? roofY - ((roofY - back.y - JAM.eave) * (d - d0)) / depth : roofY), pierY = under(back.d) - 1; // 밑면 높이 · 잠실 기둥 머리(보의 굵기 1m 아래)
     const ts = tSamples(g, tier.curve, cn.t[0], cn.t[1], d1, 2);
     sweep(M, g, tier.curve, ts, [
-      { a: [d1, roofY], b: [d0, roofY], kind: 'roofUnder' },
+      jamsil ? { a: [back.d + 0.9, under(back.d + 0.9)], b: [d0, roofY], kind: 'roofUnder' } : { a: [d1, roofY], b: [d0, roofY], kind: 'roofUnder' },
       { a: [d0, roofY + 0.3], b: [d1, roofY + 0.3], kind: 'roofTop' },
       { a: [d1, roofY + 0.3], b: [d1, roofY - 0.3], kind: 'beam' },
       ...rect(d0 - 0.12, roofY + 0.05, 0.3, 0.6, 'beam'),
-      ...[0.04, 0.36, 0.68].flatMap((f) => rect(d0 + depth * f + 0.3, roofY - 0.14, 0.16, 0.26, 'purlin')),
-      // 뒷벽 위쪽(지붕 밑까지): 기구의 빛 웅덩이가 떨어지는 밝은 판
-      { a: [back.d, wallY], b: [back.d, roofY], kind: 'panel' },
+      ...(real ? [] : [0.04, 0.36, 0.68].flatMap((f) => rect(d0 + depth * f + 0.3, under(d0 + depth * f + 0.3) - 0.14, 0.16, 0.26, 'purlin'))),
+      // 뒷벽 위쪽(지붕 밑까지): 기구의 빛 웅덩이가 떨어지는 밝은 판. 잠실은 낮은 벽 위가 트인 틈이라 0.9m 안쪽이 어둡고, 기둥 머리를 크림색 보가 잇는다
+      ...(jamsil ? [{ a: [back.d + 0.9, wallY], b: [back.d + 0.9, under(back.d + 0.9)], kind: 'screen' }, ...rect(back.d + 0.35, pierY - 0.15, 0.4, 0.3, 'cream')] : [{ a: [back.d, wallY], b: [back.d, roofY], kind: 'panel' }]),
     ]);
     for (const t of cn.t) {
       const q = g.pointAt(tier.curve, t, 0);
       M.conc.flat(F(tier.curve, t, back.d, wallY), F(tier.curve, t, d1, wallY), F(tier.curve, t, d1, roofY), F(tier.curve, t, back.d, roofY), [q.nz, 0, -q.nx], KIND.facade[1]);
+      if (jamsil) M.conc.tri(F(tier.curve, t, d0, roofY), F(tier.curve, t, back.d, roofY), F(tier.curve, t, back.d, under(back.d)), [q.nz, 0, -q.nx], KIND.roofUnder[1]); // 기운 밑면과 지붕 사이의 옆 틈
     }
-    if (real) girders.push(kitGirders(kit, g, tier, ts.filter((_, k) => k % 4 === 0), roofY, kitMats));
+    if (real) girders.push(kitSoffit(kit, g, tier, ts, under, { steel: kitMats.roof }));
     for (let k = 0; k < ts.length; k += 4) {
       const t = ts[k], P = (d, y) => F(tier.curve, t, d, y), col = KIND.beam[1], q = g.pointAt(tier.curve, t, 0), yaw = Math.atan2(q.nx, q.nz);
       const T = (f) => P(d0 + 0.5 + (back.d - 0.2 - d0 - 0.5) * f, roofY - 0.28), B = (f) => P(d0 + 0.5 + (back.d - 0.2 - d0 - 0.5) * f, roofY - 0.5 - 1.9 * f);
       if (!jamsil) M.steel.beam(P(d0, roofY + 0.33), P(d1, roofY + 0.33), 0.14, KIND.mast[1]); // 유리 판 이음(위에서 보이는 가는 살)
-      if (!real) {
+      if (jamsil) M.conc.prism((d, y, side) => [q.x + q.nx * d + q.nz * side, y, q.z + q.nz * d - q.nx * side], [[back.d - 0.04, back.y], [back.d - 0.04, pierY], [back.d + 0.74, pierY], [back.d + 0.74, back.y]], -0.4, 0.4, KIND.cream[1]); // 보를 받는 콘크리트 기둥
+      else {
         M.truss.beam(T(0), P(d1 - 0.2, roofY - 0.28), 0.16, col);
         M.truss.beam(B(0), B(1), 0.16, col);
         for (let i = 0; i < 6; i++) {
@@ -1234,19 +1238,19 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
         M.truss.beam(P(back.d - 0.2, back.y), P(back.d - 0.2, roofY - 0.2), 0.3, col);
       }
       // 뒷벽에 떨어진 기구 빛(기구마다 하나 — 실제 스포트는 가까운 하나뿐이라 나머지는 벽에 얹은 빛 얼룩으로 그린다)
-      if (k >= 3 && k + 3 < ts.length) for (let j = -3; j < 3; j++) {
+      if (!jamsil && k >= 3 && k + 3 < ts.length) for (let j = -3; j < 3; j++) {
         // 기구마다 크기(70~100%)와 밝기(±30%)가 다르다 — 같은 타원을 줄지어 붙인 무늬로 읽히지 않게
         const A = (i, y) => F(tier.curve, ts[k + i], back.d - 0.06, y), h = (n) => (Math.sin(k * n) * 43758.5453) % 1, sz = 0.85 + 0.15 * h(12.9898), u = (i) => 0.5 + ((j + i) / 6) / sz, v = (y) => 0.275 + (y - 0.275) / sz;
         M.pool.flat(A(j, wallY - 1), A(j + 1, wallY - 1), A(j + 1, roofY), A(j, roofY), [-q.nx, 0, -q.nz], gray(1.6 * (1 + 0.3 * h(78.233))), [[u(0), v(-0.25)], [u(1), v(-0.25)], [u(1), v(0.8)], [u(0), v(0.8)]]);
       }
       // 뒷벽 판 이음 띠(4m 마다) — 빛 웅덩이가 떨어지는 면에 결을 준다
-      if (k + 2 < ts.length) M.conc.beam(F(tier.curve, ts[k + 2], back.d - 0.04, wallY), F(tier.curve, ts[k + 2], back.d - 0.04, roofY - 0.1), 0.12, KIND.slab[1]);
+      if (!jamsil && k + 2 < ts.length) M.conc.beam(F(tier.curve, ts[k + 2], back.d - 0.04, wallY), F(tier.curve, ts[k + 2], back.d - 0.04, roofY - 0.1), 0.12, KIND.slab[1]);
       // 등 기구 둘: 앞쪽은 줄 위를, 뒤쪽은 뒷벽과 윗줄을 비춘다. 몸통 상자와 아래로 빛나는 렌즈
       for (const f of [0.3, 0.72]) {
-        const c = P(d0 + depth * f, roofY - 0.72);
-        M.truss.beam(P(d0 + depth * f, roofY - 0.3), c, 0.05, col);
-        M.truss.box(c[0], c[1], c[2], 0.3, 0.09, 0.2, yaw, KIND.roofUnder[1]);
-        const L = (sx, sz) => [c[0] + q.nz * sx + q.nx * sz, c[1] - 0.1, c[2] - q.nx * sx + q.nz * sz];
+        const c = P(d0 + depth * f, roofY - 0.72), y = jamsil ? under(d0 + depth * f) - 0.36 - 0.9 * f : c[1]; // 잠실의 기구는 보 밑에 붙는다. 빛 셈(c)은 두고 보이는 몸통만 내린다
+        M.truss.beam(P(d0 + depth * f, under(d0 + depth * f) - 0.3), P(d0 + depth * f, y), 0.05, col);
+        M.truss.box(c[0], y, c[2], 0.3, 0.09, 0.2, yaw, KIND.roofUnder[1]);
+        const L = (sx, sz) => [c[0] + q.nz * sx + q.nx * sz, y - 0.1, c[2] - q.nx * sx + q.nz * sz];
         M.glow.flat(L(-0.17, -0.1), L(0.17, -0.1), L(0.17, 0.1), L(-0.17, 0.1), down, LENS);
         const aim = f > 0.5 ? P(back.d - 1.5, back.y + 1.2) : [c[0], 0, c[2]], len = Math.hypot(aim[0] - c[0], aim[1] - c[1], aim[2] - c[2]);
         drops.push([c, aim.map((v, i) => (v - c[i]) / len)]);
@@ -2078,7 +2082,7 @@ $2`);
     const paint = conc.onBeforeCompile;
     conc.onBeforeCompile = (sh) => { paint(sh); wearConc(sh, surf.u, 'sweep'); };
   }
-  solid(M.conc.geometry(), conc);
+  solid(M.conc.geometry(), conc).name = 'conc';
   // 외벽 콘크리트: 광장 가로등 빛(aPlaza — 벽 아래쪽이 등 자리마다 밝고 위로 가라앉는다)과 1.5m 마다 거푸집 줄눈(세로 면만)
   const faceGeo = M.face.geometry();
   plazaLit(faceGeo, jamsil && ((x, y, z, nx, ny) => (y > 13 && Math.abs(ny) < 0.8 ? 0.0022 : 0))); // 잠실 위 띠 · 갈비 · 글자판은 복도와 관람석에서 새는 빛을 받는다(가로등에서 멀다)

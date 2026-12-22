@@ -169,10 +169,25 @@ export function kitTowers(kit, lamps, mats) {
   return group;
 }
 
-// 지붕 상자보(mats = { steel }): 지붕 앞 가장자리에서 뒷벽 위까지. ts = 보를 놓을 자리(약 8m 마다), roofY = 지붕 밑면 높이
-export function kitGirders(kit, g, tier, ts, roofY, mats) {
-  const d0 = tier.canopy.d[0], deep = new THREE.Matrix4().makeScale(1, 1, (tier.back.d - d0) / 11.1); // 모형의 깊이 11.1
-  return new THREE.Group().add(...fixed(kit.roof_girder, mats, ts.map((t) => { const p = g.pointAt(tier.curve, t, d0); return at(p.x, roofY, p.z, Math.atan2(-p.nx, -p.nz)).multiply(deep); })));
+// 지붕 밑면(mats = { steel }): 상자보 · 도리 · 골판. ts = 지붕을 따라 2m 마다의 자리(보는 넷에 하나), under(d) = 그 깊이의 밑면 높이 — 뒤로 가며 낮아진다.
+// 보는 뒷벽 위 콘크리트 기둥(뒷벽에서 0.35 뒤)에 꽂힌다. 모형의 높이를 0.55 배로 눌러 사진의 굵기(뒤에서 1m)에 맞춘다
+export function kitSoffit(kit, g, tier, ts, under, mats) {
+  const d0 = tier.canopy.d[0], d1 = tier.back.d, P = (t, d, drop = 0) => { const p = g.pointAt(tier.curve, t, d); return new THREE.Vector3(p.x, under(d) - drop, p.z); };
+  const put = (o, x, y, z) => new THREE.Matrix4().makeBasis(x, new THREE.Vector3(0, y, 0), z).setPosition(o), level = (v) => v.setY(0).normalize();
+  const posts = ts.filter((_, k) => k % 4 === 0), beams = posts.map((t) => { const o = P(t, d0), z = o.clone().sub(P(t, d1 + 0.35)).divideScalar(10.8), n = level(z.clone()); return put(o, new THREE.Vector3(n.z, 0, -n.x), 0.55, z); });
+  const mid = (a, b) => a.clone().add(b).multiplyScalar(0.5), purlins = [], decks = [];
+  [...posts.slice(1), ts.at(-1)].forEach((t, k) => { // 끝 보에서 지붕 끝까지는 도리만
+    for (let d = d0 + 0.5; d < d1 + 0.4; d += 1.6) { const a = P(t, d, 0.08), b = P(posts[k], d, 0.08), x = a.clone().sub(b), n = level(x.clone()); purlins.push(put(mid(a, b), x, 1, new THREE.Vector3(-n.z, 0, n.x))); }
+  });
+  // 골판은 폭 1m 안팎: 앞뒤 가운데 넓은 쪽에 맞추고, 좁은 쪽에서는 한 장 걸러 1cm 낮춰 겹친다
+  ts.slice(1).forEach((t, k) => [[ts[k], (ts[k] + t) / 2], [(ts[k] + t) / 2, t]].forEach((pair, i) => {
+    const [f0, f1, b0, b1] = [d0, d1 + 0.9].flatMap((d) => pair.map((u) => P(u, d, 0.02 + 0.01 * i)));
+    const o = mid(f0, f1), z = o.clone().sub(mid(b0, b1)).divideScalar(11), [f, b] = [f1.sub(f0), b1.sub(b0)], x = f.length() > b.length() ? f : b;
+    decks.push(put(o, x.multiplyScalar(Math.sign(x.x * z.z - x.z * z.x)), 1, z)); // 뒤집힌 짜임이면 앞뒷면이 바뀐다
+  }));
+  const thin = [...fixed(kit.roof_purlin, mats, purlins), ...fixed(kit.roof_deck, mats, decks)];
+  for (const m of thin) m.castShadow = false; // 그늘은 바로 위의 막힌 밑면이 드리운다
+  return new THREE.Group().add(...fixed(kit.roof_girder, mats, beams), ...thin);
 }
 
 // 층 앞 난간(mats = { steel_dark }): 난간 벽 윗면 가운데에 곡선을 따라 이어 놓는다. 높이 0.11 — 실물의 0.50 은 1열에서 전광판을 가린다
