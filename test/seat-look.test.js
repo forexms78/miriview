@@ -561,3 +561,18 @@ test('잠실 불펜은 더그아웃과 앞벽 사이에 꼭 맞고, 1층 어느 
   } }
   assert.ok(low > 1.62, `울타리 자리에서 시선 높이 ${low}`);
 });
+
+test('잠실 전광판은 외야 조명탑 광고판과 겹쳐 보이지 않고, 어느 외야 좌석의 머리에도 닿지 않는다', async () => {
+  const { m, sc } = await jamsil();
+  sc.group.updateMatrixWorld(true);
+  const pts = (o) => { const p = o.geometry.attributes.position; return Array.from({ length: p.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld)); };
+  const s = m.geo.scoreboard, frame = pts(sc.group.getObjectByName('board_frame')).filter((p) => p.z < s.z + 1 && p.y > s.y - 2), ads = pts(sc.group.getObjectByName('tower_board'));
+  // 홈 뒤 · 두 폴 쪽 자리에서 본 방위각: 광고판 넷이 모두 전광판의 왼쪽이거나 오른쪽
+  for (const id of ['110', '111', '101', '120', '201', '224', '315']) {
+    const [x, , z] = m.seatPosition(id, 4, 11), mid = Math.atan2(s.x - x, z - s.z), az = (p) => Math.atan2(Math.sin(Math.atan2(p.x - x, z - p.z) - mid), Math.cos(Math.atan2(p.x - x, z - p.z) - mid));
+    const f = frame.map(az), lo = Math.min(...f), hi = Math.max(...f);
+    for (let i = 0; i < ads.length; i += 4) { const a = ads.slice(i, i + 4).map(az); assert.ok(Math.max(...a) < lo - 0.03 || Math.min(...a) > hi + 0.03, `${id}: 광고판 ${i / 4} 이 전광판에 겹친다`); }
+  }
+  const box = new THREE.Box3().setFromPoints(frame).expandByScalar(0.3);
+  for (const o of m.sections) if (m.geo.sections[o.id].curve === 'outfield') o.rows.forEach((n, r) => { for (let q = 0; q < n; q++) { const [x, y, z] = m.seatPosition(o.id, r, q); assert.ok(!box.containsPoint(new THREE.Vector3(x, y + 1.7, z)), `${o.id} ${r + 1}열`); } });
+});

@@ -475,7 +475,7 @@ export function buildBallpark(data) {
   const sb = data.scoreboard;
   const sbBack = outerBack('outfield', sb.at);
   const sbP = pointAt('outfield', sb.at, sbBack.d + 4);
-  const scoreboard = { x: sbP.x, z: sbP.z, y: Math.max(sbBack.y + 2, 6), width: sb.width, height: sb.height, yaw: yawOf(-sbP.nx, -sbP.nz) };
+  const scoreboard = { x: sbP.x, z: sbP.z, y: sb.y ?? Math.max(sbBack.y + 2, 6), width: sb.width, height: sb.height, yaw: yawOf(-sbP.nx, -sbP.nz) };
 
   // 조명탑: 데이터가 자리(at)를 적었으면 그 자리, 아니면 내야 뒤 둘(3루·1루), 나머지는 외야 뒤에 고르게. 전광판 폭 안에 들면 전광판 뒤로 민다
   const lightSpots = data.lights.at ?? (data.lights.count

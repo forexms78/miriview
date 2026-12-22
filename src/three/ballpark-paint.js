@@ -339,6 +339,69 @@ export function drawBoard(ctx, W, H, signage) {
   for (let y = 0; y < H; y += 4) ctx.fillRect(0, y, W, 1);
 }
 
+// 잠실 전광판(2018 사진의 짜임): 위에 이닝 점수판과 볼 카운트, 양옆에 타순 자리, 가운데에 두 팀. 경기 전이라 이닝은 비고 이름 자리는 빈 칸이다(선수 이름 · 상표를 쓰지 않는다).
+// 캔버스 아래 CLOCK 줄은 틀 위 시계의 그림이다. club(팀 이름) 은 구단 색
+export const CLOCK = 64;
+export function drawScoreboard(ctx, W, H, signage, club) {
+  const S = H - CLOCK, [home, away] = (signage.title || '').split(/\s+vs\s+/i), lines = signage.lines ?? [], time = lines.join(' ').match(/\d{1,2}:\d{2}/)?.[0] ?? '';
+  const box = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(x * W, y * S, w * W, h * S); };
+  const text = (t, x, y, size, c, max = 1, font = FONT) => { ctx.fillStyle = c; ctx.font = `700 ${size * S}px ${font}`; ctx.fillText(t, x * W, y * S, max * W); };
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#04060b';
+  ctx.fillRect(0, 0, W, H);
+  if (away) {
+    const col = (i) => 0.105 + 0.0445 * (i + 0.5);
+    box(0, 0, 0.815, 0.105, '#17328c');
+    text('TEAM', 0.052, 0.056, 0.07, '#e8eefc', 0.09, NUM);
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', 'R', 'H', 'E', 'B'].forEach((t, i) => text(t, col(i), 0.056, 0.08, '#e8eefc', 0.04, NUM));
+    [away, home].forEach((t, k) => {
+      const y = 0.155 + 0.085 * k;
+      text(t.split(/\s+/)[0], 0.052, y, 0.08, '#f2f6ff', 0.095);
+      for (let i = 12; i < 16; i++) text('0', col(i), y, 0.085, i === 12 ? '#ff4a3d' : '#ffd23c', 0.04, NUM);
+    });
+    for (let i = 0; i <= 16; i++) box(0.105 + 0.0445 * i - 0.0006, 0, 0.0012, 0.285, '#5f74a8');
+    // 볼 · 스트라이크 · 아웃(모두 꺼짐)
+    [['B', 3], ['S', 2], ['O', 2]].forEach(([t, n], k) => {
+      const y = 0.052 + 0.09 * k;
+      text(t, 0.835, y, 0.08, '#e8eefc', 0.03, NUM);
+      for (let i = 0; i < n; i++) { ctx.fillStyle = '#39414f'; ctx.beginPath(); ctx.arc((0.862 + 0.027 * i) * W, y * S, 0.033 * S, 0, Math.PI * 2); ctx.fill(); }
+      text(['H', 'E', 'FC'][k], 0.965, y, 0.08, '#8794ad', 0.04, NUM);
+    });
+    // 타순 자리: 번호 · 빈 이름 칸 · 수비 자리
+    const pos = [['CF', 'SS', 'LF', 'DH', 'RF', '3B', 'C', '2B', '1B', ''], ['3B', 'DH', 'RF', 'LF', 'C', '1B', '2B', 'SS', 'CF', '']];
+    [0, 0.855].forEach((x, k) => pos[k].forEach((p, i) => {
+      const y = 0.335 + 0.07 * i;
+      text(i < 9 ? `${i + 1}` : 'P', x + 0.013, y, 0.064, '#e8eefc', 0.02, NUM);
+      box(x + 0.027, y - 0.026, 0.084, 0.052, i === 9 ? '#2347b8' : '#152449');
+      text(p, x + 0.128, y, 0.06, '#c9d6f2', 0.03, NUM);
+    }));
+    // 가운데: 두 팀(구단 색 바탕), 그 사이 시각, 밑줄에 날짜와 구장
+    [[away, 0.155, '원정'], [home, 0.555, '홈']].forEach(([t, x, side]) => {
+      const [name, ...rest] = t.split(/\s+/);
+      box(x, 0.3, 0.29, 0.56, club(t));
+      text(side, x + 0.145, 0.365, 0.06, '#e8eefc');
+      text(name, x + 0.145, 0.55, 0.27, '#ffffff', 0.27);
+      text(rest.join(' '), x + 0.145, 0.765, 0.09, '#ffffff', 0.27);
+    });
+    box(0.45, 0.3, 0.1, 0.56, '#0c1c52');
+    text('경기 시작', 0.5, 0.42, 0.05, '#9fd8e8', 0.09);
+    text(time, 0.5, 0.58, 0.15, '#ffffff', 0.09, NUM);
+    box(0.155, 0.875, 0.69, 0.125, '#0f1f4d');
+    text(lines.join('  ·  '), 0.5, 0.94, 0.075, '#f2f6ff', 0.66);
+  } else {
+    text(signage.title || '', 0.5, 0.44, 0.3, '#f2f6ff', 0.9);
+    text(lines.join('  ·  '), 0.5, 0.75, 0.1, '#c9d6f2', 0.9);
+  }
+  // LED 알갱이(가까이서만 보이게 옅게)
+  ctx.fillStyle = 'rgba(0,0,0,0.2)';
+  for (let x = 0; x < W; x += 4) ctx.fillRect(x, 0, 1, H);
+  for (let y = 0; y < H; y += 4) ctx.fillRect(0, y, W, 1);
+  ctx.fillStyle = '#ffd9d2';
+  ctx.font = `700 ${CLOCK * 0.95}px ${NUM}`;
+  ctx.fillText(time, CLOCK * 1.5, S + CLOCK * 0.54);
+}
+
 // 띠 전광판: 검은 바탕에 흰 굵은 폭 좁은 글자가 가운뎃점으로 나뉘어 이어진다
 export function drawRibbon(ctx, W, H, signage) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);

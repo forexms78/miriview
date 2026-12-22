@@ -21,7 +21,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAP, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, railFits, towerY } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
-import { drawGround, drawBoard, drawRibbon, drawWord, paint, padTexture, adAtlas, towerAds, AD_COUNT, roomTexture, lampTexture, blockPlates, NUM, NAVY, TRACK_SEAT, PEN } from './ballpark-paint.js';
+import { drawGround, drawBoard, drawScoreboard, CLOCK, drawRibbon, drawWord, paint, padTexture, adAtlas, towerAds, AD_COUNT, roomTexture, lampTexture, blockPlates, NUM, NAVY, TRACK_SEAT, PEN } from './ballpark-paint.js';
 
 const D2R = Math.PI / 180;
 const color = (hex) => new THREE.Color(hex);
@@ -211,7 +211,7 @@ const rect = (d, y, w, h, kind) => [
 ];
 
 // 프로필 끝면(t 끝의 옆벽). 선분 a 점들을 이은 닫힌 다각형을 삼각형으로
-function endCap(M, g, curve, t, outward, segs) {
+function endCap(M, g, curve, t, outward, segs, col = KIND.end[1]) {
   const pts = [segs[0].a, ...segs.map((s) => s.b)];
   const tris = THREE.ShapeUtils.triangulateShape(pts.map(([d, y]) => new THREE.Vector2(d, y)), []);
   const q0 = g.pointAt(curve, t, 0), q1 = g.pointAt(curve, Math.min(1, t + 1e-4), 0), q2 = g.pointAt(curve, Math.max(0, t - 1e-4), 0);
@@ -220,7 +220,7 @@ function endCap(M, g, curve, t, outward, segs) {
   if (tl < 1e-6) { tx = q0.nz; tz = -q0.nx; } else { tx /= tl; tz /= tl; } // 부채꼴 안(같은 자리 표본)에서는 법선을 돌려 쓴다 — 0 벡터 법선은 조명 계산에서 NaN 이 된다
   const nrm = [tx * outward, 0, tz * outward];
   const P = pts.map(([d, y]) => { const q = g.pointAt(curve, t, d); return [q.x, y, q.z]; });
-  for (const [a, b, c] of tris) M.face.tri(P[a], P[b], P[c], nrm, KIND.end[1]);
+  for (const [a, b, c] of tris) M.face.tri(P[a], P[b], P[c], nrm, col);
 }
 
 // 층 단면: 앞벽(패드 · 층 사이 방 · 띠 전광판) → 난간 벽 → 밴드마다 줄 단위 계단(챌판 + 디딤판. 밴드 사이는 평평한 가로 통로)
@@ -1400,7 +1400,7 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     },
   };
   landmarks[model.id]?.();
-  const plainSlope = (l, kind, yFront) => {
+  const plainSlope = (l, kind, yFront, into = M) => {
     const segs = [];
     let cur = [l.d[0] - 0.3, 0];
     const to = (d, y, k) => { segs.push({ a: cur, b: [d, y], kind: k }); cur = [d, y]; };
@@ -1411,14 +1411,20 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     to(l.d[1], l.y[1] + 1.3, 'wall');
     to(l.d[1] + 0.5, l.y[1] + 1.3, 'cap');
     to(l.d[1] + 0.5, 0, 'wall');
-    sweep(M, g, l.curve, tSamples(g, l.curve, l.t[0], l.t[1], l.d[1], 2), segs);
-    endCap(M, g, l.curve, l.t[0], -1, segs);
-    endCap(M, g, l.curve, l.t[1], 1, segs);
+    sweep(into, g, l.curve, tSamples(g, l.curve, l.t[0], l.t[1], l.d[1], 2), segs);
+    endCap(into, g, l.curve, l.t[0], -1, segs, into === M ? undefined : KIND.screen[1]);
+    endCap(into, g, l.curve, l.t[1], 1, segs, into === M ? undefined : KIND.screen[1]);
   };
+  const BK = jamsil && mesher(); // 잠실의 전광판 틀과 백스크린: 좌석 시야에서도 콘크리트 색으로 옮기지 않는 검은 칠
   for (const l of g.lawns) plainSlope(l, 'lawn', l.y[0] + 0.3);
   if (g.backscreen) {
     const b = g.backscreen;
-    plainSlope({ curve: 'outfield', t: b.t, d: [b.d[0] + 0.3, b.d[1]], y: [3, b.y] }, 'screen', 3);
+    plainSlope({ curve: 'outfield', t: b.t, d: [b.d[0] + 0.3, b.d[1]], y: [3, b.y] }, 'screen', 3, jamsil ? { ...M, conc: BK, face: BK } : M);
+    if (jamsil) { // 전광판 틀 밑에 매달린 검은 판(높이 3.3m): 비탈에서 틀 밑까지 곧게 선다
+      const d = 11, top = g.scoreboard.y - 1.7, segs = [{ a: [d, 3 + ((d - b.d[0] - 0.3) / (b.d[1] - b.d[0] - 0.3)) * (b.y - 3)], b: [d, top], kind: 'screen' }, { a: [d, top], b: [b.d[1] + 0.5, top], kind: 'screen' }], dark = { conc: BK, face: BK };
+      sweep(dark, g, 'outfield', tSamples(g, 'outfield', b.t[0], b.t[1], d, 2), segs);
+      for (const [i, s] of [[0, -1], [1, 1]]) endCap(dark, g, 'outfield', b.t[i], s, segs, KIND.screen[1]);
+    }
   }
   // 더그아웃: 모델 자리(앞선 아래)에서 지붕을 그라운드 쪽으로 1.9m 내민 열린 칸 — 지붕 판(윗면 · 앞 띠 · 밑면), 안쪽의 어두운 바닥과 뒷벽, 긴 벤치,
   // 앞쪽 기댐 난간(0.92m)과 2.5m 마다 지붕 기둥. 앞을 막지 않아 낮은 자리에서는 지붕 밑 안이 들여다보인다(실제는 바닥이 그라운드보다 1m 낮다 — 그라운드 판을 뚫지 않고 어두운 바닥으로 대신한다)
@@ -1964,16 +1970,44 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
     const [c, x] = canvas2d(board.W, board.H);
     board.ctx = x;
     board.tex = texture(c);
-    drawBoard(x, board.W, board.H, signage);
+    if (jamsil) {
+      c.height = board.H += CLOCK;
+      board.draw = (sg) => drawScoreboard(x, board.W, board.H, sg, (n) => CLUB[Object.keys(CLUB).find((k) => n.startsWith(k))] ?? '#1b2c52');
+    } else board.draw = (sg) => drawBoard(x, board.W, board.H, sg);
+    board.draw(signage);
     const sbg = new THREE.Group();
     // 거르지 않는다: 이런 그림자가 달리 없는 구장(잠실 · 고척)에서 전체 보기의 그림자 범위 밖이라 빠지면, 외야로 날아가는 도중에 처음 그려져 멈칫한다
     const part = (geo) => { const m = new THREE.Mesh(geo, dark); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; sbg.add(m); return m; };
-    part(new THREE.BoxGeometry(s.width + 1.2, s.height + 1.2, 1.6));
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(s.width, s.height), basic({ map: board.tex, color: new THREE.Color(1.5, 1.5, 1.5) }));
+    const screen = new THREE.PlaneGeometry(s.width, s.height);
+    let plate = screen;
+    if (jamsil) {
+      // 잠실: 검은 틀(32 × 13m, 화면 밖으로 옆 2 · 위 1.3 · 밑 1.7) 위에 점검 통로와 시계 칸, 깃대 셋. 틀 옆은 크림색 판, 밑은 기둥 넷이 받친다(2018 사진)
+      const cs = Math.cos(s.yaw), sn = Math.sin(s.yaw), k = CLOCK / board.H, W = (x, y, z) => [s.x + x * cs + z * sn, y, s.z - x * sn + z * cs];
+      const put = (x0, x1, y0, y1, z0, z1, c) => { const p = W((x0 + x1) / 2, 0, (z0 + z1) / 2); BK.box(p[0], (y0 + y1) / 2, p[2], (x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2, s.yaw, color(c)); };
+      const bot = s.y - 1.7, top = s.y + s.height + 1.3, INK = '#16191f', RIM = '#2a2f38';
+      put(-16, 16, bot, top, -1.4, 0.8, INK);
+      put(-15.8, -7.8, top, top + 1.9, -1.2, 0.5, RIM);
+      put(-4.2, 16, top, top + 2.1, -1.2, 0.5, RIM);
+      put(-3, 2.2, top + 0.1, top + 1.7, 0.5, 0.75, INK);
+      put(-7.8, -4.2, top + 0.85, top + 0.95, 0.3, 0.4, RIM);
+      for (const e of [-1, 1]) put(e * 16.15 - 0.15, e * 16.15 + 0.15, bot + 0.3, top - 0.1, -1.5, 0.6, '#b9b29a');
+      for (const x of [-13.5, -4.8, 4.8, 13.5]) put(x - 0.6, x + 0.6, 0, bot, -1.2, 0, INK);
+      put(-13.5, 13.5, bot - 2.4, bot - 1.8, -0.9, -0.3, INK);
+      for (const [x, h] of [[-12, 5.2], [-0.8, 7.6], [12.2, 5.8]]) {
+        M.steel.beam(W(x, top, -0.6), W(x, top + h, -0.6), 0.1, color('#aeb6c4'));
+        BK.flat(W(x, top + h - 0.1, -0.6), W(x - 1.5, top + h - 0.75, -0.3), W(x - 1.5, top + h - 1.8, -0.3), W(x, top + h - 1.2, -0.6), [sn, 0, cs], color('#9aa1ab'));
+      }
+      Object.assign(solid(BK.geometry(), standard({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide })), { name: 'board_frame', frustumCulled: false });
+      // 화면과 시계는 한 그림: 시계 줄은 캔버스 맨 아래 CLOCK
+      const clock = new THREE.PlaneGeometry(3.2, 3.2 / 3).translate(-0.4, top + 0.9 - s.y - s.height / 2, 0), a = screen.attributes.uv, b = clock.attributes.uv;
+      for (let i = 0; i < 4; i++) { a.setY(i, k + a.getY(i) * (1 - k)); b.setXY(i, (b.getX(i) * 3 * CLOCK) / board.W, b.getY(i) * k); }
+      plate = mergeGeometries([screen, clock]);
+    } else part(new THREE.BoxGeometry(s.width + 1.2, s.height + 1.2, 1.6));
+    const face = new THREE.Mesh(plate, basic({ map: board.tex, color: new THREE.Color(1.5, 1.5, 1.5) }));
     board.face = face.material;
     face.position.z = 0.95; // 틀 앞면에서 15cm — 좌석 시야(가까운 면 0.1m)에서 150m 밖 깊이 정밀도로도 틀과 겹쳐 깜빡이지 않는다
     sbg.add(face);
-    for (const sx of [-0.3, 0.3]) part(new THREE.BoxGeometry(1.4, s.y, 1.4)).position.set(sx * s.width, -s.height / 2 - s.y / 2, 0);
+    if (!jamsil) for (const sx of [-0.3, 0.3]) part(new THREE.BoxGeometry(1.4, s.y, 1.4)).position.set(sx * s.width, -s.height / 2 - s.y / 2, 0);
     sbg.position.set(s.x, s.y + s.height / 2, s.z);
     sbg.rotation.y = s.yaw;
     group.add(sbg);
@@ -2746,7 +2780,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
     setSignage(s) {
       signage = s;
       if (crowdAt.q && !low) crowdAt.dirty = true; // 경기가 바뀌면 옷 색(홈·원정)도 바뀐다
-      drawBoard(board.ctx, board.W, board.H, s);
+      board.draw(s);
       board.tex.needsUpdate = true;
       drawRibbon(rx, 2048, 64, s);
       ribbonTex.needsUpdate = true;
