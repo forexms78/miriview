@@ -264,6 +264,46 @@ test('구역 보기와 좌석 시야의 같은 자리에는 같은 사람이 같
   sc.dispose();
 });
 
+test('날아가는 동안 관중을 여러 프레임에 나눠 앉히고, 다 앉은 뒤 한 번에 보인다', async () => {
+  const { m, sc } = await jamsil(), people = [];
+  sc.group.traverse((o) => { if (o.userData.noAO && o.isInstancedMesh && o.instanceColor && o.count === 0 && !o.name) people.push(o); });
+  const seats = m.sections.filter((x) => x.kind === 'seats').sort((a, b) => a.center[0] - b.center[0]), A = seats[0].id, B = seats.at(-1).id, C = seats[seats.length >> 1].id, [body, head] = people;
+  for (const x of seats) sc.setSeatStates(x.id, new Uint8Array(x.seatCount).fill(1));
+  let sat = 0, shown = ''; // shown: 화면에 마지막으로 올린 관중
+  const put = body.setColorAt;
+  body.setColorAt = function (...a) { sat++; return put.apply(this, a); };
+  const all = () => [body.instanceMatrix, body.instanceColor, head.instanceColor, body.geometry.attributes.aLit].map((a) => a.array.slice(0, body.count * a.itemSize).join()).join(';');
+  const go = (mode, id, instant) => { if (id) sc.view(mode, { sectionId: id, row: 0, seat: 0 }, 1.6); sc.look(mode, instant); };
+  const step = (dt = 0.01) => { sat = 0; const v = body.instanceMatrix.version; sc.update(dt, 0); const up = body.instanceMatrix.version - v; if (up) shown = all(); return { sat, up, on: body.visible && head.visible }; };
+  const want = {}, most = []; // most: 앉힌 사람 수(시험에는 올리고 비우는 렌더러가 없어 구간이 쌓인다)
+  for (const id of [A, B]) { go('section', id, true); const o = step(); assert.ok(o.sat > 5000 && o.up === 1 && o.on, '바로 옮기면 첫 프레임에 다 앉아 있다'); want[id] = shown; most.push(body.count); }
+  const home = () => { go('overview'); for (let i = 0; i < 200; i++) step(); assert.ok(!body.visible); };
+
+  home();
+  go('section', A);
+  const n = [];
+  for (let i = 0; i < 10; i++) { n.push(step()); assert.equal(n[i].on, n.slice(0, i + 1).some((o) => o.up), `${i}번째 프레임: 덜 앉은(또는 앞 구역의) 관중이 보인다`); }
+  assert.equal(n.reduce((k, o) => k + o.up, 0), 1, '한 번에 올린다');
+  const total = n.reduce((k, o) => k + o.sat, 0);
+  assert.equal(total, body.count);
+  assert.ok(Math.max(...n.map((o) => o.sat)) < total / 3, `한 프레임에 몰렸다 ${n.map((o) => o.sat)}`);
+  assert.ok(shown === want[A], '바로 옮긴 것과 같은 사람이 앉는다');
+  for (const a of [body.instanceMatrix, body.instanceColor, head.instanceColor, body.geometry.attributes.aLit]) assert.ok(a.updateRanges.length && a.updateRanges.every((r) => r.start === 0 && r.count <= Math.max(...most) * a.itemSize), '앉힌 몫만 올린다');
+  assert.equal(head.instanceMatrix, body.instanceMatrix, '머리와 몸의 자리는 한 벌이다');
+
+  home();
+  go('section', C); step(); step();
+  go('section', B); // 덜 앉았는데 다른 구역을 고른다
+  for (let i = 0; i < 100; i++) if (step().on) assert.ok(shown === want[B], '앞 구역의 관중이 섞였다');
+  assert.ok(body.visible);
+
+  home();
+  go('section', A);
+  assert.ok(step(0.1).on, '느린 기기(10fps)에서는 기다리지 않고 바로 앉힌다');
+  assert.ok(shown === want[A]);
+  sc.dispose();
+});
+
 test('둘레의 의자 모형은 날아가는 도중에 놓고 치운다', async () => {
   const { m, sc, all } = await jamsil();
   const plastic = all(/^seat_.*seat_plastic$/), near = all(/^near$/)[0], people = [];
