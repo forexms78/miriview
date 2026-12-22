@@ -1,5 +1,5 @@
-// 좌석 시야의 표면 결(콘크리트 · 의자 플라스틱 · 그라운드 얼룩 · 등받이 번호). 색과 밝기는 장면의 값이 정본이고, 그림은 제 평균으로 나눠 결만 얹는다.
-// 그림은 좌석 시야에 처음 들어갈 때 받는다. 오기 전 · 못 받았을 때는 uSurf 가 0 이라 결이 없는 지금 모습 그대로다
+// 좌석 시야와 구역 보기의 표면 결(콘크리트 · 의자 플라스틱 · 그라운드 얼룩 · 등받이 번호). 색과 밝기는 장면의 값이 정본이고, 그림은 제 평균으로 나눠 결만 얹는다.
+// 그림은 구역 보기나 좌석 시야에 처음 들어갈 때 받는다. 오기 전 · 못 받았을 때는 uSurf 가 0 이라 결이 없는 지금 모습 그대로다
 import * as THREE from 'three';
 
 const FILES = { tSeat: 'seat', tGrain: 'grain', tFloor: 'floor', tMacro: 'macro', tPlate: 'plate', tConc: 'conc' };
@@ -28,9 +28,9 @@ export function surfaces() {
       state = 'none'; // 다음에 앉을 때 다시 받아 본다
     }
   }
-  // 프레임마다: 온 그림을 한 장씩 올리고(한꺼번에 올리면 멈칫한다), 다 올리면 0.5초에 걸쳐 결을 드러낸다. seat = 좌석 시야의 몫(0~1)
-  function step(dt, seat) {
-    if (state === 'ready' && !dead) {
+  // 프레임마다: 온 그림을 한 장씩 올리고(한꺼번에 올리면 멈칫한다), 다 올리면 0.5초에 걸쳐 결을 드러낸다. still = 비행이 끝났는지 — 날아가는 도중에는 올리지 않는다. seat = 결을 얹는 몫(좌석 시야 1 · 구역 보기 0.5 · 전체 보기 0)
+  function step(dt, seat, still) {
+    if (state === 'ready' && !dead && (still || !queue.length)) {
       const [key, img] = queue.shift() ?? [];
       if (key) {
         const t = new THREE.Texture(img);
@@ -60,7 +60,7 @@ vec3 bumpM(vec3 P, vec3 N, vec2 d, float face) {
   return dot(m, m) > 0.0 ? normalize(m) : N; // 0 을 정규화하면 NaN 이 되고 번짐이 화면 전체로 키운다
 }
 `;
-// 전체 보기 · 구역 보기(uSurf 0)에서는 그림을 읽지 않고 건너뛴다
+// 전체 보기(uSurf 0)에서는 그림을 읽지 않고 건너뛴다
 const patch = (sh, u, { vars, vert, uses, color, rough = '', bump }) => {
   Object.assign(sh.uniforms, u);
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + vars).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + vert);
@@ -97,7 +97,7 @@ export function wearConc(sh, u, what, base) {
     vars: 'varying vec3 vCp, vCn;\nvarying vec2 vCu;\n',
     vert: 'vCp = (modelMatrix * vec4(position, 1.0)).xyz; vCn = normalize(mat3(modelMatrix) * normal); vCu = uv;\n',
     uses: 'tFloor, tMacro, tConc',
-    color: `${what === 'sweep' ? 'float isConc = step(c0.g * 1.15, c0.b) * smoothstep(0.0045, 0.0065, c0.b), tread = float(vCu.x != 0.0 || vCu.y != 0.0);\nvec3 cb = diffuseColor.rgb;' : `float isConc = 1.0, tread = 0.0;\nvec3 cb = ${base};`}
+    color: `${what === 'sweep' ? 'float isCream = step(abs(c0.g / max(c0.r, 1e-4) - 0.941), 0.004) * step(abs(c0.b / max(c0.r, 1e-4) - 0.7595), 0.004), isConc = max(isCream, step(c0.g * 1.15, c0.b) * smoothstep(0.0045, 0.0065, c0.b)), tread = float(vCu.x != 0.0 || vCu.y != 0.0);\nvec3 cb = diffuseColor.rgb;' : `float isConc = 1.0, tread = 0.0;\nvec3 cb = ${base};`}
 vec3 an = abs(vCn);
 vec2 cu = an.y > 0.5 ? vCp.xz : vec2(an.x > an.z ? vCp.z : vCp.x, vCp.y);
 if (uSurf > 0.0) { // 화소마다 갈리는 값으로 가르지 않는다 — 경계에서 그림의 축소 단계가 정해지지 않는다
@@ -106,7 +106,11 @@ if (uSurf > 0.0) { // 화소마다 갈리는 값으로 가르지 않는다 — �
   vec3 cFloor = texture2D(tFloor, vec2(vCu.x + vCp.y * 0.93, vCu.y)).rgb / 0.302 * (1.0 + 0.12 * (grit - 0.5)) * (1.0 + 0.35 * mac.r); // 줄마다 높이만큼 밀어 같은 얼룩이 앞뒤로 줄 서지 않게
   vec3 cBare = (an.y > 0.5 ? vec3(1.05, 0.99, 0.95) : vec3(1.04, 0.99, 0.89) * (1.0 + 1.2 * mac.b)) * (grit + 0.5) * (1.0 + 0.7 * mac.r); // 옆면에는 물이 흘러내린 자국
   diffuseColor.rgb = mix(diffuseColor.rgb, dot(cb, vec3(0.2126, 0.7152, 0.0722)) * mix(cBare, cFloor, tread), uSurf * isConc);
-}
+${what === 'sweep' ? `  // 잠실의 크림색 벽: 2.4m 마다 거푸집 줄눈, 넓은 얼룩, 그라운드 빛을 받는 아래가 밝고 처마 밑으로 갈수록 어둡다
+  float jy = abs(fract(vCp.y / 2.4) - 0.5) * 2.4, jw = fwidth(vCp.y) + 0.02;
+  vec3 big = texture2D(tMacro, cu / 27.0).rgb - 0.5;
+  diffuseColor.rgb *= mix(1.0, (1.0 - 0.3 * smoothstep(1.2 - jw, 1.2, jy) * min(1.0, 0.04 / jw)) * (1.0 + 0.6 * big.r) * mix(1.12, 0.62, smoothstep(9.0, 26.0, vCp.y)), min(1.0, 2.0 * uSurf) * isCream * (1.0 - an.y));
+` : ''}}
 `,
     rough: 'roughnessFactor = mix(roughnessFactor, mix(0.92, 0.62, tread), uSurf * isConc);\n',
     bump: 'isConc * mix(0.0015, 0.0007, tread) * dH(tConc, cu / 1.6)',
