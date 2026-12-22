@@ -712,7 +712,7 @@ export async function buildScene(model, { quality, signage, step }) {
     return on ? { x: on[0], z: on[1], base: on[2], H: on[2] + 9, yaw: l.yaw, on: true } : { x: l.x, z: l.z, base: 0, H: l.height, yaw: l.yaw, on: false };
   });
   if (real) for (const l of lamps) l.H = towerY(l);
-  const posts = lamps.map((l) => ({ x: l.x, y: l.H, z: l.z }));
+  const posts = lamps.map((l) => ({ x: l.x, y: l.H, z: l.z, roof: l.on }));
   // 조명탑이 없는 돔은 천장 고리의 네 자리에서 비춘다
   // 조명탑이 없는 돔은 천장 캣워크 고리의 여섯 자리에서 비춘다(자리는 돔 블록이 캣워크를 지으며 다시 놓는다 — 여기 값은 자리표시)
   if (!posts.length) for (let k = 0; k < (g.dome ? 6 : 4); k++) posts.push({ x: center[0] + Math.sin((k / 6) * Math.PI * 2) * radius * 0.5, y: g.dome ? g.dome.apexY - 8 : 45, z: center[2] + Math.cos((k / 6) * Math.PI * 2) * radius * 0.5 });
@@ -790,6 +790,7 @@ export async function buildScene(model, { quality, signage, step }) {
   const environment = environmentMap(posts.map((p) => ({ dir: new THREE.Vector3(p.x - center[0], p.y, p.z - center[2]).normalize(), intensity: p.w * TOWER.power * 0.15 })));
   owned.push(environment);
 
+  const shadeOn = { value: new THREE.Vector2(1, 1) }; // 그라운드가 그림자 등 둘의 그늘을 받는가 — 잠실은 가까이 보는 동안 aim 이 끈다
   const mow = { value: 0 }, skyK = { value: SKY.overview }, domeK = { value: g.dome ? 0.6 : 0 }, domeOpen = { value: 1 }, domeBounce = { value: 1 }, skyFog = new THREE.Color(); // 하늘은 좌석 시야에서만 제 밝기. domeK: 돔 천장과 안쪽 벽이 등 빛을 받는 만큼(update 가 모드에 맞춰 섞는다). domeOpen: 전체 보기에서 돔을 잘라 여는 만큼
   let domeWash = null, roofTop = null;
   const capped = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', leak('1.0')); }; // 가까운 탑의 빛을 60m 값에서 멈추기만 한다(leak)
@@ -928,6 +929,19 @@ export async function buildScene(model, { quality, signage, step }) {
         }
         shade[n] = Math.round(255 * (1 - cut / (all || 1)));
       }
+      // 잠실 더그아웃의 접지: 가까이 볼 때 그라운드는 지붕 위 탑의 그늘을 받지 않아(uShadeOn) 상자가 잔디 위에 떠 보인다 — 앞과 양 끝에서 1.6m 까지 옅어지는 그늘을 칠한다
+      if (jamsil) for (const { t } of g.dugouts) {
+        const near = new Map(), R = Math.ceil(1.6 / cell), edge = Array.from({ length: 101 }, (_, i) => [t[0] + ((t[1] - t[0]) * i) / 100, -1.9]);
+        for (let d = -1.7; d <= 0; d += 0.2) edge.push([t[0], d], [t[1], d]);
+        for (const [u, d] of edge) {
+          const q = g.pointAt('infield', u, d), i0 = Math.floor((q.x - rect.x) / cell), j0 = Math.floor((rect.z + rect.side - q.z) / cell);
+          for (let j = j0 - R; j <= j0 + R; j++) for (let i = i0 - R; i <= i0 + R; i++) {
+            const e = Math.hypot(rect.x + (i + 0.5) * cell - q.x, rect.z + rect.side - (j + 0.5) * cell - q.z), n = j * SH + i;
+            if (e < 1.6 && e < (near.get(n) ?? 9)) near.set(n, e);
+          }
+        }
+        for (const [n, e] of near) shade[n] *= 1 - 0.5 * (1 - e / 1.6) ** 2;
+      }
     }
     const shadeTex = new THREE.DataTexture(shade, SH, SH, THREE.RedFormat);
     shadeTex.magFilter = shadeTex.minFilter = THREE.LinearFilter;
@@ -938,6 +952,7 @@ export async function buildScene(model, { quality, signage, step }) {
       sh.uniforms.uShade = { value: shadeTex };
       sh.uniforms.uGrainRep = { value: rect.side / 2.4 };
       sh.uniforms.uMow = mow;
+      sh.uniforms.uShadeOn = shadeOn;
       sh.uniforms.uPaint = { value: +jamsil };
       if (surf) Object.assign(sh.uniforms, surf.u);
       sh.uniforms.uDirt = { value: model.data.lights.at ? 0.7 : 1 }; // 탑을 실제 자리에 둔 구장은 내야가 외야만큼 밝다 — 어두운 내야에 맞춰 둔 흙 색을 낮춘다(사진의 흙 ÷ 잔디 1.1)
@@ -949,7 +964,8 @@ export async function buildScene(model, { quality, signage, step }) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vMowW;
 uniform sampler2D uGrain, uShade;
-uniform float uGrainRep, uMow, uPaint, uDirt;${surf ? '\nuniform sampler2D tMacro;\nuniform float uSurf;' : ''}
+uniform float uGrainRep, uMow, uPaint, uDirt;
+uniform vec2 uShadeOn;${surf ? '\nuniform sampler2D tMacro;\nuniform float uSurf;' : ''}
 float mowStripe(float v) { float w = fwidth(v) * 1.5, f = abs(fract(v) - 0.5); return (smoothstep(0.25 - w, 0.25 + w, f) - 0.5) * (1.0 - smoothstep(0.2, 0.5, w)); }`)
         // 잔디 · 흙 색: 색 지도는 예전 남색 빛에 맞춰 그린 짙은 색이라, 지도의 결(밝기 차)만 남기고 색을 옮긴다. 흙은 붉은 몫, 잔디는 초록 몫으로 가르고 흰 선은 번지지 않게 누른다.
         // uPaint 1(잠실): 흙보다 r/g 가 훨씬 큰 자리는 붉은 우레탄 길이고, 1 안팎은 그 길이 잔디와 섞인 가장자리다(0.625 는 뒤에 곱하는 밝기의 위 끝 1.6 을 되돌리는 값)
@@ -960,6 +976,9 @@ diffuseColor.rgb = mix(mix(mix(${glsl3(REAL.dirt)} * uDirt, ${glsl3(TRACK_SEAT)}
 vec2 mw = vMapUv * uGrainRep * 2.4, toCam = normalize(cameraPosition.xz - vMowW.xz);
 float s1 = clamp(dot(toCam, vec2(0.7071, 0.7071)) * 2.0, -1.0, 1.0), s2 = clamp(dot(toCam, vec2(-0.7071, 0.7071)) * 2.0, -1.0, 1.0);
 diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1.0 + uMow * (s1 * mowStripe((mw.x + mw.y) / 7.64) + 0.7 * s2 * mowStripe((mw.x - mw.y) / 15.27)));${surf ? GROUND : ''}`)
+        // 가까이 보는 동안 첫째 등의 지도는 내 자리 둘레만 담는다 — 그 밖의 잔디는 지붕에 가려도 빛을 다 받아, 홈 뒤에 지도의 끝이 칼 같은 선으로 선다. 그라운드는 그 등의 그림자를 받지 않는다.
+        // 둘째 등도 지붕 위 탑이면 뺀다: 지붕 앞 끝이 그라운드를 곧게 가르는데(316 · 409), 그림자가 없는 나머지 지붕 위 탑은 이미 가림 없이 비춘다 — 실제 등판은 21m 폭이라 그 선이 12~15m 로 풀린다. 벽 밑 그늘은 uShade 가 맡는다
+        .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('receiveShadow ) ? getShadow( spotShadowMap', 'receiveShadow && uShadeOn[ i ] > 0.5 ) ? getShadow( spotShadowMap'))
         .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= texture2D(uShade, vMapUv).r;');
     };
     owned.push(grain);
@@ -2064,8 +2083,10 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
       // 연무 속 빛 원뿔: 스포트와 같은 쪽(탑 → 겨눈 자리. 조명 담당이 탑마다 겨눈 자리를 posts[i].aim 에 넣으면 그것을 따른다)으로 짧게. 램프 판 크기에서 시작해 28m 에서 사라진다
       const post = posts.find((p) => p.x === x && p.z === z), to = post?.aim ?? [x + (fc[0] - x) * TOWER.aim, 0, z + (fc[1] - z) * TOWER.aim];
       const dir = new THREE.Vector3(to[0] - x, to[1] - H, to[2] - z).normalize();
-      cones.push(new THREE.CylinderGeometry(hw * 0.8, hw * 0.8 + 7, 28, 20, 1, true).translate(0, -14, 0)
-        .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir)).translate(x + dir.x * 0.6, H + dir.y * 0.6, z + dir.z * 0.6));
+      const cone = new THREE.CylinderGeometry(hw * 0.8, hw * 0.8 + 7, 28, 20, 1, true).translate(0, -14, 0)
+        .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir)).translate(x + dir.x * 0.6, H + dir.y * 0.6, z + dir.z * 0.6), cuv = cone.attributes.uv;
+      if (jamsil) for (let k = 0; k < cuv.count; k++) cuv.setX(k, +on); // 지붕 위 탑인가 — 원뿔을 지붕 위에서 끊을지(uLid)
+      cones.push(cone);
     }
     if (real) {
       kitMats.lamp.color.copy(LAMP);
@@ -2123,18 +2144,21 @@ gl_PointSize = max(gl_PointSize * (2.0 - vNear), 40.0 * uPx);`);
     group.add(facing(glows, 16, new THREE.Color(1.0, 1.05, 1.2)), big);
     // 빛 원뿔: 근원이 밝고 끝으로 사라지며, 원뿔 면을 비스듬히 보는 윤곽 쪽이 옅다(마주 볼 때는 거의 사라지고 머리의 둥근 번짐이 그 몫을 한다 — 가장자리를 덜 죽이면 가까운 원뿔이 곧은 띠로 선다). 좌석 시야(skyK 1)에서만 보인다 — 전체 보기(0.4)·구역 보기(0.25)에서는 위에서 내려다본 원뿔이 빛이 아니라 반투명 갓으로 읽힌다
     const beam = new THREE.Mesh(mergeGeometries(cones), new THREE.ShaderMaterial({
-      // uLid: 잠실은 탑이 지붕 위라 원뿔이 지붕을 지난다 — 지붕 윗면에서 3m 위부터 사라져, 지붕 밑에서 볼 때 밑면 앞에 찢어진 조각처럼 겹치지 않는다. 다른 구장은 0(자르지 않는다)
+      // uLid: 잠실은 탑 넷이 지붕 위라 원뿔이 지붕을 지난다 — 램프에서 지붕 윗면까지 사라져, 지붕 밑에서 볼 때 밑면 앞에 찢어진 조각처럼 겹치지 않는다. 외야 탑은 자르지 않는다.
+      // 가까운 탑(68~139m)은 머리가 지붕이나 화면 끝에 가리고 빛줄기만 하늘에 띠로 뜬다(301 · 330) — 100m 안은 그리지 않는다. 머리가 화면에 드는 탑은 모두 141m 밖이다. 다른 구장은 0(그대로)
       uniforms: { uHaze: skyK, uLid: { value: jamsil ? g.tiers.find((t) => t.canopy).canopy.y + ROOF_LIFT + 0.3 : 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
-      vertexShader: `varying float vAlong; varying float vEdge; varying float vY;
+      vertexShader: `varying float vAlong; varying float vEdge; varying float vY; varying float vOn; varying float vFar;
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           vY = (modelMatrix * vec4(position, 1.0)).y;
           vAlong = 1.0 - uv.y;
+          vOn = uv.x;
+          vFar = length(mv.xyz);
           vEdge = abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz)));
           gl_Position = projectionMatrix * mv;
         }`,
-      fragmentShader: `uniform float uHaze, uLid; varying float vAlong; varying float vEdge; varying float vY;
-        void main() { float a = clamp(1.0 - vAlong, 0.0, 1.0), lid = uLid > 0.0 ? smoothstep(uLid, uLid + 3.0, vY) : 1.0; gl_FragColor = vec4(vec3(0.86, 0.93, 1.0) * 0.3 * smoothstep(0.5, 1.0, uHaze) * a * a * lid * smoothstep(0.15, 0.75, vEdge), 1.0); }`, // pow 는 음수 밑에서 NaN 이 되고 번짐이 그것을 화면 전체로 키운다 — 보간 끝에서 1 - vAlong 이 -0 아래로 샌다
+      fragmentShader: `uniform float uHaze, uLid; varying float vAlong; varying float vEdge; varying float vY; varying float vOn; varying float vFar;
+        void main() { float a = clamp(1.0 - vAlong, 0.0, 1.0), lid = uLid > 0.0 ? mix(1.0, smoothstep(uLid, uLid + 7.2, vY), vOn) * smoothstep(100.0, 140.0, vFar) : 1.0; gl_FragColor = vec4(vec3(0.86, 0.93, 1.0) * 0.3 * smoothstep(0.5, 1.0, uHaze) * a * a * lid * smoothstep(0.15, 0.75, vEdge), 1.0); }`, // pow 는 음수 밑에서 NaN 이 되고 번짐이 그것을 화면 전체로 키운다 — 보간 끝에서 1 - vAlong 이 -0 아래로 샌다
     }));
     beam.userData.noAO = true;
     group.add(beam);
@@ -2195,6 +2219,14 @@ $2`);
     x.font = '700 24px Arial, sans-serif'; x.fillText('BASEBALL  STADIUM', 512, 152);
   }) })));
   const iron = (key, light) => seatPaint(standard({ vertexColors: true, roughness: 0.5, shadowSide: THREE.DoubleSide }), key, 'vec3(max(cl, 0.16))', light), steel = iron('steel');
+  // 잠실 지붕 밑면(골판)은 번들거리지 않는다 — 매끈한 한 장으로 두면 건너편 탑이 스치듯 비춘 정반사가 휴대폰 301 의 왼쪽 위를 하얗게 태운다(모형이 없는 화면에서만 보인다)
+  const steelPaint = steel.onBeforeCompile;
+  steel.onBeforeCompile = (sh) => {
+    steelPaint(sh);
+    sh.uniforms.uMatte = { value: +jamsil };
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uMatte;')
+      .replace('#include <lights_physical_fragment>', 'roughnessFactor = max(roughnessFactor, uMatte * step(0.7, -inverseTransformDirection(normal, viewMatrix).y));\n#include <lights_physical_fragment>');
+  };
   solid(M.steel.geometry(), steel).name = 'steel';
   // 잠실은 탑이 지붕 바로 위에 있다 — 그림자를 드리우지 않는 탑의 빛이 지붕을 뚫지 않게, 8~13도보다 높은 데서 오는 탑 빛을 뺀다(맞은편과 외야의 탑은 그보다 낮아 그대로 받는다). 모형(kitMats.roof)은 밑면의 기울기로 더 곧게 가른다
   const truss = solid(M.truss.geometry(), jamsil ? iron('under', leak('(1.0 - smoothstep(0.14, 0.22, inverseTransformDirection(directLight.direction, viewMatrix).y))')) : steel, false);
@@ -2695,6 +2727,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
     if (!spotsOnly && (near || cur.narrow || rank.slice(0, 2).join() !== cur.rank)) {
       cur.rank = rank.slice(0, 2).join();
       cur.narrow = near && cur.mode; // 좁힌 지도를 어느 보기에서 구웠는지 — 사람 그늘은 좌석 시야에만 있어 구역과 오갈 때도 풀었다 건다
+      shadeOn.value.set(+!(jamsil && near), +!(jamsil && near && posts[rank[1]].roof)); // 그림자가 풀린 장(shade 0)에 바뀐다
       if (near) seatAim.position.set(...P);
       seatAim.updateMatrixWorld();
       rank.forEach((pi, li) => place(towers[li], posts[pi]));

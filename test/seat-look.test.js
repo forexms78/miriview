@@ -31,7 +31,7 @@ for (const id of ['jamsil', 'gocheok']) {
     const sc = await buildScene(m, { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
 
     const frags = [];
-    let net;
+    let net, matte;
     sc.group.traverse((o) => {
       for (const mat of [o.material ?? []].flat()) {
         const lib = mat.isMeshStandardMaterial ? THREE.ShaderLib.physical : THREE.ShaderLib.basic;
@@ -39,8 +39,10 @@ for (const id of ['jamsil', 'gocheok']) {
         if (sh !== mat) mat.onBeforeCompile(sh);
         frags.push([o, sh.fragmentShader]);
         net ??= sh.uniforms.uEven;
+        if (/roughnessFactor = max\([^\n]*uMatte[^\n]*\n#include <lights_physical_fragment>/.test(sh.fragmentShader)) matte = sh.uniforms.uMatte;
       }
     });
+    assert.equal(matte?.value, +(id === 'jamsil'), '지붕 밑면의 거칠기는 잠실에만');
     // 가림(그림자 없는 탑)은 three 셰이더의 글자를 찾아 끼운다 — three 판이 바뀌어 그 글자가 없어지면 소리 없이 빠지므로, 끼워졌는지 본다
     const shut = frags.filter(([, s]) => s.includes('float openK')), roofed = frags.filter(([, s]) => /varying vec3 vRow/.test(s));
     assert.ok(shut.length >= 2 && roofed.length >= 3, `가림을 쓰는 재질을 찾지 못했다(${shut.length} · ${roofed.length})`);
@@ -58,6 +60,7 @@ for (const id of ['jamsil', 'gocheok']) {
     const lights = [];
     sc.group.traverse((o) => { if ((o.isSpotLight && o.userData.w !== undefined) || o.isHemisphereLight) lights.push(o); });
     const settle = (mode, payload) => { if (payload) sc.view(mode, payload, 1.6); sc.look(mode); for (let i = 0; i < 300; i++) sc.update(1 / 60, i / 60); };
+    if (id !== 'jamsil') { sc.view('seat', { sectionId: m.sections.find((s) => s.kind === 'seats').id, row: 0, seat: 0 }, 1.6); sc.look('seat', true); assert.deepEqual([...groundShade(sc.group).value], [1, 1], '다른 구장의 그라운드는 그대로다'); sc.look('overview', true); }
     const look = () => lights.map((l) => (l.isSpotLight ? [l.angle, l.penumbra, l.decay, ...l.color] : [...l.color, ...l.groundColor]));
     const s = m.sections.find((x) => x.kind === 'seats');
     assert.equal(lights.length, 7);
@@ -103,6 +106,20 @@ test('표면 결은 그림이 다 온 뒤 좌석 시야에서만 드러나고, �
   assert.ok(made > 0); assert.equal(closed, made, '한 장을 못 받았을 때 나머지가 남았다');
 });
 
+// 그라운드가 그림자 등 둘의 그늘을 받는가(uShadeOn). 등 반복문의 글자를 찾아 끼우므로 끼워졌는지도 본다
+const groundShade = (group) => {
+  let u;
+  group.traverse((o) => {
+    if (!o.material?.isMeshLambertMaterial) return;
+    const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
+    o.material.onBeforeCompile(sh);
+    if (!sh.uniforms.uShadeOn) return;
+    u = sh.uniforms.uShadeOn;
+    assert.equal(sh.fragmentShader.split('receiveShadow && uShadeOn[ i ] > 0.5 ) ? getShadow( spotShadowMap').length, 2);
+  });
+  return u;
+};
+
 test('좌석 시야를 드나드는 비행은 끊기지 않는다', async () => {
   const m = buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil'));
   const sc = await buildScene(m, { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
@@ -110,15 +127,28 @@ test('좌석 시야를 드나드는 비행은 끊기지 않는다', async () => 
   sc.group.traverse((o) => { if (o.isSpotLight && o.userData.p) towers.push(o); });
   const bright = () => new Map(towers.map((l) => [l.userData.p, l.intensity / 100 ** l.decay])); // 거리 감쇠를 뺀 탑별 세기
   const seats = m.sections.filter((s) => s.kind === 'seats').sort((a, b) => a.center[0] - b.center[0]), left = seats[0], right = seats.at(-1);
-  let swaps = 0;
+  const ground = groundShade(sc.group);
+  let contact = false;
+  // 더그아웃 앞에는 접지 그늘이 있다: 앞 끝에서 0.3m 는 2.5m 보다 뚜렷이 어둡다
+  sc.group.traverse((o) => {
+    const side = o.geometry?.parameters?.width;
+    if (!o.material?.isMeshLambertMaterial || !(side > 100) || o.geometry.type !== 'PlaneGeometry') return;
+    const sh = { uniforms: {}, vertexShader: '', fragmentShader: '' }; o.material.onBeforeCompile(sh);
+    const { data, width: N } = sh.uniforms.uShade.value.image, at = (u, d) => { const q = m.geo.pointAt('infield', u, d); return data[Math.floor((0.5 - (q.z - o.position.z) / side) * N) * N + Math.floor(((q.x - o.position.x) / side + 0.5) * N)]; };
+    for (const { t: [a, b] } of m.geo.dugouts) assert.ok(at((a + b) / 2, -2.2) < 0.85 * at((a + b) / 2, -4.4), `더그아웃 접지 ${at((a + b) / 2, -2.2)} · ${at((a + b) / 2, -4.4)}`);
+    contact = true;
+  });
+  assert.ok(contact, '그라운드를 찾지 못했다');
+  let swaps = 0, flips = 0;
   const go = (mode, payload, name, step = false) => { // step: 앞뒤 줄 한 칸 — 탑이 그대로면 걸린 채 다시 구워도 된다(그늘이 거의 같다)
     if (payload) sc.view(mode, payload, 1.6);
     sc.look(mode);
     sc.shadowDirty = false;
     let before = bright();
     for (let i = 0; i < 120; i++) {
-      const posts = towers.map((l) => l.userData.p);
+      const posts = towers.map((l) => l.userData.p), was = [...ground.value].join();
       sc.update(1 / 60, i / 60);
+      if ([...ground.value].join() !== was) { flips++; assert.ok(towers[0].shadow.intensity <= 0.1, `${name} ${i}프레임: 그림자가 걸린 채 그라운드의 그늘을 켜고 껐다(${towers[0].shadow.intensity})`); }
       const now = bright();
       for (const [p, v] of now) assert.ok(Math.abs(v / before.get(p) - 1) < 0.15, `${name} ${i}프레임: 탑 밝기 ${(v / before.get(p)).toFixed(2)}배`);
       const swapped = towers.some((l, k) => l.castShadow && l.userData.p !== posts[k]); // 그늘을 드리우는 두 등만 — 나머지는 순서가 바뀌어도 탑마다의 빛이 같다
@@ -128,6 +158,7 @@ test('좌석 시야를 드나드는 비행은 끊기지 않는다', async () => 
       before = now;
     }
     assert.equal(towers[0].shadow.intensity, 1);
+    assert.deepEqual([...ground.value], mode === 'overview' ? [1, 1] : [0, +(towers[1].position.y > 40)], `${name}: 지붕 위 탑의 그늘은 그라운드에 없다`);
   };
   sc.look('overview', true);
   sc.update(1 / 60, 0);
@@ -147,6 +178,7 @@ test('좌석 시야를 드나드는 비행은 끊기지 않는다', async () => 
   assert.equal(sc.shadowDirty, true, '사람이 앉으면 다시 굽는다');
   go('overview', null, '좌석→전체');
   assert.ok(swaps >= 2, `탑을 바꿔 꽂은 비행이 없다(${swaps})`);
+  assert.ok(flips >= 2, `그라운드의 그늘을 켜고 끈 비행이 없다(${flips})`);
 
   // 움직임 줄이기: 날지 않고 옮겨지면 첫 프레임부터 다 바뀌어 있다
   const angle = () => towers[0].angle;
@@ -481,8 +513,9 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
     }
   }
   // 탑의 빛 원뿔은 지붕 윗면보다 아래로 내려오지 않는다
-  let cone; real.sc.group.traverse((o) => { if (o.material?.isShaderMaterial && o.material.uniforms.uLid) cone = o.material; });
+  let cone, on; real.sc.group.traverse((o) => { if (o.material?.isShaderMaterial && o.material.uniforms.uLid) { cone = o.material; on = o.geometry.attributes; } });
   assert.ok(Math.abs(cone.uniforms.uLid.value - (U.canopy.y + 2.8)) < 1e-6);
+  for (let i = 0; i < on.uv.count; i++) assert.equal(on.uv.getX(i), +(on.position.getZ(i) > -90), '지붕 위 탑 넷의 원뿔만 끊는다');
   // 지붕보는 지붕 밑 뼈대처럼 가까이 볼 때만
   const girder = real.all(/^roof_girder\.steel$/)[0], seen = () => { let o = girder; while (o) { if (!o.visible) return false; o = o.parent; } return true; };
   real.sc.look('overview', true); assert.equal(seen(), false);
