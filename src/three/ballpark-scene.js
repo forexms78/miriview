@@ -614,7 +614,7 @@ const POOLED = 'mix(1.0, clamp(1.45 * pow(uPool.w / max(distance(wp, uPool.xyz),
 // 고른 구역에서 멀수록(구역 보기) · 카메라에서 멀수록(70~130m) 0 → 1: 팀 색 옷의 몫과 채도를 줄여 흰 · 회 · 남색이 대부분이 된다
 // 잠실 좌석 시야의 먼 내야 스탠드(uDeep, 40~90m)는 높은 줄일수록, 지붕 밑으로 깊이 들어갈수록 어둡다. k 는 지붕 그늘(처마 1 → 6m 안쪽 0.3), w 는 자리.
 // 밤 사진의 건너편(잔디 1): 1층 앞 0.51~0.58 · 뒤 0.38~0.51, 2층 앞 0.18~0.34 · 뒤 0.15~0.23. 외야(z -70m 너머)는 사진에서 뒤 0.29 · 앞 0.34 라 거꾸로 그만큼 올린다
-const deep = (k, w, dist) => `mix(1.0, mix(1.8, (1.0 - 0.3 * smoothstep(2.0, 9.0, ${w}.y)) * (0.42 + 0.58 * ${k}), step(-70.0, ${w}.z)), uDeep * smoothstep(40.0, 90.0, ${dist}))`;
+const deep = (k, w, dist) => `mix(1.0, mix(1.45, 0.88 * (1.0 - 0.3 * smoothstep(2.0, 9.0, ${w}.y)) * (0.42 + 0.58 * ${k}), step(-70.0, ${w}.z)), uDeep * smoothstep(40.0, 90.0, ${dist}))`;
 const AWAY = 'max(uFocus * smoothstep(1.0, 1.7, distance(wp, uPool.xyz) / uPool.w), smoothstep(70.0, 130.0, distance(wp, cameraPosition)))';
 const SEAT_VERT = `
 {
@@ -657,10 +657,10 @@ const SEAT_VERT = `
   c = mix(c, shirt * face, 0.8 * uSpeck * uGate * sold * (1.0 - sp.g) * smoothstep(110.0, 125.0, dist));
   // 멀수록 채도만 빠진다 — 건너편 스탠드가 색종이 무늬가 되지 않게. 밝기는 섞지 않는다: 옷과 의자를 평균으로 모으면 검은 옷과 사람 사이의 어둠이 떠서 회색 막을 씌운 듯 뿌옇다(사진의 관중석은 편차가 평균의 0.6~0.7 배다)
   c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), 0.6 * uSpeck * uGate * (1.0 - sp.g) * smoothstep(90.0, 170.0, dist));
-  // 좌석 시야의 먼 스탠드: 줄 밑 그늘(rowShade)을 여기까지 이어 사람이 의자 칸을 꽉 채운 타일로 보이지 않게 한다. 줄어드는 만큼 올려 관중석의 평균 밝기는 그대로다
+  // 좌석 시야의 먼 스탠드: 줄 밑 그늘(rowShade)을 여기까지 이어 사람이 의자 칸을 꽉 채운 타일로 보이지 않게 한다. 그늘과 어두운 옷으로 줄어드는 만큼 올려 관중석의 평균 밝기는 그대로다
   float under = 0.8 * uSpeck * uGate * (1.0 - uFocus) * smoothstep(90.0, 125.0, dist);
   vRow.y = max(vRow.y, under);
-  c *= (1.0 + 0.45 * under) * ${deep('aLit.x', 'wp', 'dist')};
+  c *= (1.0 + 0.8 * under) * ${deep('aLit.x', 'wp', 'dist')};
   // 열린 구역: 빈 좌석은 청록을 의자 면에 칠한 색(면 명암 그대로, 스스로 빛나는 몫은 조금), 팔린 좌석은 제 의자 색을 가라앉힌 것 — 색과 밝기 둘 다로 갈린다
   c = mix(c, mix(${glsl(SEAT.openFree)} * face, c * mix(0.38, 0.45, uFocus), sold), open);
   c = mix(c, ${glsl(SEAT.hover)} * face, hov);
