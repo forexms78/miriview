@@ -2571,12 +2571,12 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
   // 그 모드의 그림자·지붕 스포트·지붕 밑 뼈대. 그림자를 드리우는 두 등(towers 앞의 둘)은 그 자리 좌석이 마주 보는 탑에, 전체 보기에서는 가장 깊은 외야의 두 탑에 붙인다(지붕 위 탑에 붙이면 제 지붕의 그늘이 내야를 반으로 가른다)
   const rankNow = () => {
     const P = cur.mode === 'section' || cur.mode === 'seat' ? cur.viewP : null;
-    // 가까이 보는 두 보기: 내 자리 · 고른 구역에 가장 센 두 탑 — update 가 켜는 빛 그대로 셈한다(세기 wSeat × 원뿔 × 감쇠 × 한계 거리). 지붕에 가린 탑은 맨 뒤로 — 내 쪽 지붕 위의 탑이 뽑히면 앞좌석이 통째로 그늘이다
+    // 가까이 보는 두 보기: 내 자리 · 고른 구역에 가장 센 두 탑 — update 가 켜는 빛 그대로 셈한다(세기 wSeat × 원뿔 × 감쇠 × 한계 거리). ref 안쪽의 가까움에는 점수를 더 주지 않는다 — 코앞의 탑은 그늘 탑의 1.5배까지 받으면 좌석을 하얗게 태운다. 지붕에 가린 탑은 맨 뒤로 — 내 쪽 지붕 위의 탑이 뽑히면 앞좌석이 통째로 그늘이다
     const reach = (p) => {
       const from = new THREE.Vector3(p.x, p.y, p.z), dir = new THREE.Vector3(...P).sub(from), D = dir.length(), cone = dir.normalize().dot(new THREE.Vector3(...p.aim).sub(from).normalize());
       const hidden = roofTop && new THREE.Raycaster(from, dir, 0, D).intersectObject(roofTop).length;
       const wide = TOWER.angle * D2R;
-      return p.wSeat * THREE.MathUtils.smoothstep(cone, Math.cos(wide), Math.cos(wide * 0.4)) * D ** -(g.dome ? 0 : TOWER.decay) * Math.max(0, 1 - (D / towers[0].distance) ** 4) ** 2 * (hidden ? 0.01 : 1);
+      return p.wSeat * THREE.MathUtils.smoothstep(cone, Math.cos(wide), Math.cos(wide * 0.4)) * Math.max(D, TOWER.ref) ** -(g.dome ? 0 : TOWER.decay) * Math.max(0, 1 - (D / towers[0].distance) ** 4) ** 2 * (hidden ? 0.01 : 1);
     };
     return posts.map((p, i) => [P ? reach(p) : g.dome ? p.w : -p.z, i]).sort((a, b) => b[0] - a[0]).map((r) => r[1]);
   };
