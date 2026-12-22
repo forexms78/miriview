@@ -156,6 +156,17 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       }`,
   }));
   composer.addPass(grade);
+  // 후처리 셰이더는 여기서 한꺼번에 짓기 시작한다 — 처음 그릴 때 지으면 하나 짓고 기다리기를 되풀이해, 처음 여는 사람의 화면이 0.5초 굳는다
+  const flat = new THREE.PlaneGeometry().deleteAttribute('normal'), passes = new THREE.Scene(); // 패스가 쓰는 판에는 법선이 없다(있으면 다른 셰이더가 된다)
+  for (const p of [gtao, bloom]) for (const m of Object.values(p ?? {}).flat()) if (m?.isMaterial && m !== gtao?.normalMaterial) passes.add(new THREE.Mesh(flat, m));
+  compileIn(composer.renderTarget1, passes);
+  compileIn(null, new THREE.Mesh(flat, grade.material)); // 화면에 바로 그리는 마지막 패스는 나가는 색 공간이 달라 셰이더도 다르다
+  function compileIn(target, what) {
+    const rt = renderer.getRenderTarget();
+    renderer.setRenderTarget(target);
+    renderer.compile(what, camera);
+    renderer.setRenderTarget(rt);
+  }
   // 화면 톤: 지금 값(lk)이 목표(lkTo)를 따라간다
   const fogTo = new THREE.Color(NIGHT);
   let lk = null, lkTo = { ...LOOK0 };
@@ -670,7 +681,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     camera.updateProjectionMatrix();
     composer.readBuffer = composer.renderTarget2; // 켜진 패스 수가 홀수면 두 대상이 프레임마다 뒤바뀐다 — 장면은 늘 다중표본 대상에
     composer.writeBuffer = composer.renderTarget1;
-    composer.render(dt);
+    if (sc) composer.render(dt); // 첫 구장이 서기 전에는 그릴 것이 없다(기다리는 화면이 덮고 있다)
     emit('frame');
   }
   start();
@@ -708,10 +719,17 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       // 되묻기는 한 번에 몰아서 한다 — 첫 하나만 밀린 그리기를 기다리고(30~40ms) 나머지는 바로 끝난다(사이사이 쉬면 하나하나가 새 프레임을 기다려 0.5초가 는다)
       const warm = Object.assign(new THREE.Scene(), { background: scene.background, fog: scene.fog, environment: built.environment ?? null });
       warm.add(built.group);
-      const rt = renderer.getRenderTarget();
-      renderer.setRenderTarget(composer.renderTarget2);
-      renderer.compile(warm, camera);
-      renderer.setRenderTarget(rt);
+      compileIn(composer.renderTarget2, warm);
+      // 그릴 때만 갈아 끼우는 재질(그늘 패스의 법선 · 그림자의 깊이)은 위에서 빠진다 — 잠깐 끼워 짓고 되돌린다. 안 그러면 첫 프레임에 하나씩 지어져 0.9초가 굳는다
+      if (gtao) {
+        const own = new Map(), side = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide }; // three 의 그림자 굽기와 같은 면
+        warm.traverse((o) => { if (o.isMesh) { own.set(o, o.material); o.material = gtao.normalMaterial; } });
+        compileIn(composer.renderTarget2, warm);
+        warm.fog = null; // 그림자는 안개 없이 굽는다
+        for (const [o, m] of own) if (o.castShadow && !Array.isArray(m)) o.material = o.customDepthMaterial ?? Object.assign(new THREE.MeshDepthMaterial(), { map: m.map ?? null, alphaMap: m.alphaMap ?? null, alphaTest: m.alphaTest, side: m.shadowSide ?? side[m.side] });
+        compileIn(composer.renderTarget2, warm);
+        for (const [o, m] of own) o.material = m;
+      }
       // 처음 여는 사람은 셰이더를 GPU 쪽에서 새로 짓느라 0.4~3초가 든다. 다 지어질 때까지 앞 구장을 그리며 기다린다(3초까지만 — 그 뒤로는 되묻기가 기다린다)
       const until = performance.now() + 3000;
       do {
@@ -719,6 +737,28 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
         if (id !== buildId) { built.dispose(); return; }
       } while (performance.now() < until && renderer.info.programs.some((p) => !p.isReady()));
       for (const p of renderer.info.programs) p.getUniforms();
+      // 셰이더가 다 지어져도 처음 그릴 때 그래픽 쪽 준비가 재질마다 또 든다(몰리면 0.2초). 아주 작은 대상에 조금씩 미리 그리고, 다 그려졌는지 보고 다음으로 간다(기다리지 않고 넣으면 밀려서 똑같이 몰린다)
+      const all = [], some = sc ? 4 : 24; // 첫 구장은 기다리는 화면이 덮고 있으니 크게 나눠 빨리 끝낸다
+      warm.traverse((o) => { if (!o.isLight) all.push([o, o.visible, o.frustumCulled, o.count]); });
+      const drawn = all.map(([o]) => o).filter((o) => o.isMesh || o.isPoints || o.isLine || o.isSprite);
+      const put = (on) => { for (const [o, visible, culled, count] of all) Object.assign(o, on ? { visible: !drawn.includes(o), frustumCulled: false } : { visible, frustumCulled: culled }, o.isInstancedMesh && { count: on ? count || 1 : count }); };
+      const tiny = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: low ? 2 : 4 });
+      warm.fog = scene.fog;
+      put(true);
+      for (let i = 0; i < drawn.length && id === buildId; i += some) {
+        const now = drawn.slice(i, i + some);
+        for (const o of now) o.visible = true;
+        renderer.setRenderTarget(tiny);
+        renderer.render(warm, camera);
+        renderer.setRenderTarget(null);
+        for (const o of now) o.visible = false;
+        const gl = renderer.getContext(), done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), limit = performance.now() + 500;
+        gl.flush();
+        do await new Promise((res) => setTimeout(res, 8)); while (done && performance.now() < limit && gl.getSyncParameter(done, gl.SYNC_STATUS) !== gl.SIGNALED);
+        gl.deleteSync(done);
+      }
+      put(false);
+      tiny.dispose();
       await new Promise((res) => setTimeout(res, 0)); // 여기까지와 장면 바꾸기(첫 프레임에 버퍼를 올린다)를 다른 프레임으로 나눈다
       if (id !== buildId) { built.dispose(); return; }
       building = false;
