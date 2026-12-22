@@ -298,22 +298,25 @@ export function drawBoard(ctx, W, H, signage) {
 // 띠 전광판: 검은 바탕에 흰 굵은 폭 좁은 글자가 가운뎃점으로 나뉘어 흐른다
 export function drawRibbon(ctx, W, H, signage) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#020409';
+  ctx.fillStyle = '#060c1c';
   ctx.fillRect(0, 0, W, H);
   ctx.textBaseline = 'middle';
   ctx.font = `700 ${H * 0.6}px ${NUM}`;
   ctx.setTransform(0.8, 0, 0, 1, 0, 0);
   const parts = [signage.title, ...(signage.lines ?? []), '미리뷰'].filter(Boolean);
-  let x = H * 0.5, i = 0;
-  while (x < W / 0.8) {
-    const t = parts[i % parts.length];
+  // 되풀이되는 그림이라 끝에서 글자가 잘리지 않게: 폭에 온전히 드는 만큼만 넣고(적어도 한 바퀴의 첫 글) 남는 폭은 글 사이 틈에 고르게 나눈다
+  const need = (t) => ctx.measureText(t).width + H * 1.6, full = W / 0.8, fit = [];
+  let left = full;
+  for (let i = 0; !fit.length || need(parts[i % parts.length]) <= left; i++) { fit.push(parts[i % parts.length]); left -= need(fit[i]); }
+  const gap = H * 1.6 + left / fit.length;
+  let x = gap * 0.8;
+  for (const t of fit) {
+    const w = ctx.measureText(t).width;
     ctx.fillStyle = '#e9eef8';
     ctx.fillText(t, x, H * 0.54);
-    x += ctx.measureText(t).width + H * 0.7;
     ctx.fillStyle = '#7f8db0';
-    ctx.fillText('·', x, H * 0.54);
-    x += H * 0.9;
-    i++;
+    ctx.fillText('·', x - gap / 2, H * 0.54); // 점은 글 앞에 — 그림이 되풀이되는 자리에서도 빠지지 않는다
+    x += w + gap;
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
