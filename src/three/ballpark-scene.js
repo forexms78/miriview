@@ -44,7 +44,8 @@ const KIND = {
 };
 const FASCIA = new THREE.Color(0.018, 0.02, 0.025); // 폴 옆으로 이어지는 지붕 앞 테: 밤 사진에서 하늘보다 어둡다
 const TOWER_LEG = [0.42, 0.28]; // 지붕 위 탑 다리의 밝기(등 바로 밑 → 지붕). 밤 사진에서 다리는 옆 하늘보다 화면 값 50 쯤 밝다
-const WALK_LIT = new THREE.Color(0.06, 0.06, 0.065), WALK_LAMP = new THREE.Color(0.55, 0.38, 0.2), LINE = KIND.strip[1].clone().multiplyScalar(3), HALO = KIND.strip[1].clone().multiplyScalar(0.17), RIM_LINE = KIND.strip[1].clone().multiplyScalar(0.35), AISLE = color('#8f9ab2'), AISLE_RISER = color('#3a4560'), LENS = new THREE.Color(2.6, 2.8, 3.2), DOOR = new THREE.Color(0.85, 0.92, 1.1), DOOR_LOW = new THREE.Color(0.13, 0.16, 0.23);
+// LENS: 경기장을 비추는 등의 흰 렌즈 · LENS_WARM: 지붕 밑 · 복도 · 출입구 안쪽 등의 따뜻한 렌즈(그 밑의 빛 웅덩이 M.pool 과 같은 색조)
+const WALK_LIT = new THREE.Color(0.06, 0.06, 0.065), WALK_LAMP = new THREE.Color(0.55, 0.38, 0.2), LINE = KIND.strip[1].clone().multiplyScalar(3), HALO = KIND.strip[1].clone().multiplyScalar(0.17), RIM_LINE = KIND.strip[1].clone().multiplyScalar(0.35), AISLE = color('#8f9ab2'), AISLE_RISER = color('#3a4560'), LENS = new THREE.Color(2.6, 2.8, 3.2), LENS_WARM = new THREE.Color(3.4, 2.8, 2.0), DOOR = new THREE.Color(0.85, 0.92, 1.1), DOOR_LOW = new THREE.Color(0.13, 0.16, 0.23);
 const CREAM = color('#696969'); // 잠실 출입구의 칠: 회색에 가까운 크림색(항공 · 야간 사진) — 콘크리트 색(REAL.conc)으로 옮겨져 따뜻한 기가 돈다
 // 잠실 외벽(높이는 사진에서 갈비 간격 8m 로 잰 값): 벽 꼭대기에서 위 띠 0~2.0 · 틈 ~2.9 · 아래 띠 ~4.45, 그 밑은 안쪽으로 들어간다. deck 은 복도 바닥 높이.
 // eave 는 지붕 밑면이 뒷벽 자리에서 끝 열 바닥보다 높은 만큼(기둥 폭 · 앉은 사람과 견줘 잰 값) — 앞 끝에서 거기까지 16도로 낮아진다
@@ -620,8 +621,8 @@ const SEAT_VERT = `
   vec3 c = vColor.rgb * (0.95 + 0.1 * fract(sin(aSeat.x * 12.9898) * 43758.5453)); // 구역마다 ±5% — 좌석 면이 한 장의 판으로 보이지 않게
   // 등급 고르기(어둡게·그대로·밝게), 앱이 걸어 둔 구역이 있으면 나머지를 한 단 어둡게, 구역 보기에서는 고르지 않은 구역을 가라앉힌다
   c *= (sp.b < 0.25 ? 0.3 : (sp.b > 0.75 ? 1.25 : 1.0)) * mix(1.0, 0.8, uRest * (1.0 - sp.r)) * mix(1.0, 1.7, uFocus * (1.0 - sp.g));
-  c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))), 0.4 * uFocus * (1.0 - sp.g)); // 구역 보기: 고르지 않은 구역은 채도를 조금만 낮춘다 — 무슨 색 의자인지는 바로 읽혀야 한다
-  c /= mix(1.0, max(1.0, max(c.r, max(c.g, c.b)) / 0.22), uFocus * (1.0 - sp.g)); // 구역 보기: 고르지 않은 구역의 주황 같은 밝은 원색 의자는 센 색을 0.22 까지만 — 지붕 등 밑에서 고른 구역의 청록과 다투지 않게
+  c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))), 0.58 * uFocus * (1.0 - sp.g)); // 구역 보기: 고르지 않은 구역은 채도를 낮춘다(색상은 그대로) — 원색이 화면을 채우지 않되 무슨 색 의자인지는 바로 읽혀야 한다
+  c /= mix(1.0, max(1.0, max(c.r, max(c.g, c.b)) / 0.18), uFocus * (1.0 - sp.g)); // 구역 보기: 고르지 않은 구역의 주황 같은 밝은 원색 의자는 센 색을 0.18 까지만 — 지붕 등 밑에서 고른 구역의 청록과 다투지 않게
   c *= mix(1.0, 0.24, uFocus * (1.0 - sp.g) * aSeat.w); // 구역 보기: 고르지 않은 구역의 글자 좌석(흰 의자)은 고른 구역보다 밝지 않게 누른다 — 내려다보는 외야 구역에서 글자가 화면 가운데에 크게 걸린다
   c /= mix(1.0, max(1.0, max(c.r, max(c.g, c.b)) / 0.3), uSpeck * uGate * (1.0 - uFocus) * aSeat.w * smoothstep(60.0, 110.0, distance((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, cameraPosition))); // 좌석 시야: 먼 스탠드의 글자 좌석(흰 의자)이 둘레보다 튀지 않게 밝기를 묶는다. 전체 보기의 글자는 그대로다
   // 가까운 좌석(25m 안, 90m 까지 풀린다)은 스스로 빛나지 않는다 — 탑 빛을 받은 제 색 그대로 보인다(좌석 시야의 것이라 구역 보기에서는 끈다 — uDim: 구역 보기만 0).
@@ -1230,7 +1231,7 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
         const y0 = Math.max(...inner.map((o) => o.back.y + WALL)), y1 = tier.bands[0].y[0] - 1.3, ls = tSamples(g, tier.curve, t0, t1, fw, 4);
         for (let k = 0; k + 1 < ls.length; k++) {
           const tm = (ls[k] + ls[k + 1]) / 2, w = (ls[k + 1] - ls[k]) / 2, q = g.pointAt(tier.curve, tm, 0), A = (t, d, y) => F(tier.curve, t, d, y), h = Math.abs((Math.sin(k * 12.9898) * 43758.5453) % 1);
-          M.glow.flat(A(tm - w * 0.16, fw + 0.8, y1 - 0.02), A(tm + w * 0.16, fw + 0.8, y1 - 0.02), A(tm + w * 0.16, fw + 1.1, y1 - 0.02), A(tm - w * 0.16, fw + 1.1, y1 - 0.02), [0, -1, 0], LENS);
+          M.glow.flat(A(tm - w * 0.16, fw + 0.8, y1 - 0.02), A(tm + w * 0.16, fw + 0.8, y1 - 0.02), A(tm + w * 0.16, fw + 1.1, y1 - 0.02), A(tm - w * 0.16, fw + 1.1, y1 - 0.02), [0, -1, 0], LENS_WARM);
           M.pool.flat(A(tm - w, fw + ROOM - 0.03, y0), A(tm + w, fw + ROOM - 0.03, y0), A(tm + w, fw + ROOM - 0.03, y1), A(tm - w, fw + ROOM - 0.03, y1), [-q.nx, 0, -q.nz], gray(1 + 0.4 * h), [[0, 0.1], [1, 0.1], [1, 0.85], [0, 0.85]]);
         }
       }
@@ -1345,7 +1346,7 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
         M.truss.beam(P(d0 + depth * f, under(d0 + depth * f) - 0.3), P(d0 + depth * f, y), 0.05, col);
         M.truss.box(c[0], y, c[2], 0.3, 0.09, 0.2, yaw, KIND.roofUnder[1]);
         const L = (sx, sz) => [c[0] + q.nz * sx + q.nx * sz, y - 0.1, c[2] - q.nx * sx + q.nz * sz];
-        M.glow.flat(L(-0.17, -0.1), L(0.17, -0.1), L(0.17, 0.1), L(-0.17, 0.1), down, LENS);
+        M.glow.flat(L(-0.17, -0.1), L(0.17, -0.1), L(0.17, 0.1), L(-0.17, 0.1), down, LENS_WARM);
         const aim = f > 0.5 ? P(back.d - 1.5, back.y + 1.2) : [c[0], 0, c[2]], len = Math.hypot(aim[0] - c[0], aim[1] - c[1], aim[2] - c[2]);
         drops.push([c, aim.map((v, i) => (v - c[i]) / len)]);
         if (f > 0.5) fixtures.push({ pos: c, aim });
@@ -1423,7 +1424,7 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
     // 안쪽의 빛은 2층 앞벽 밑 복도와 같은 등(4m 마다)과 빛 웅덩이 그림이다(진짜 광원은 아니다). 그림의 가운데 줄만 써서 천장 밑이 옅게 밝고 아래로 고르게 스러진다
     if (!low) for (let x = X0; x < X1; x += 2) {
       const q = g.pointAt(j.curve, (x + 1) / 60, 0), W = (dx, d, y) => F(j.curve, (x + dx) / 60, d, y), Y = (dx) => T(x + dx) + 0.48, y0 = (dx) => Math.max(deck, Y(dx) - 4), v = (dx) => 0.85 - (0.75 * (Y(dx) - y0(dx))) / 4;
-      if (x % 4 === 0) M.glow.flat(W(1.7, 1.5, Y(1.7)), W(2, 1.5, Y(2)), W(2, 1.8, Y(2)), W(1.7, 1.8, Y(1.7)), down, LENS);
+      if (x % 4 === 0) M.glow.flat(W(1.7, 1.5, Y(1.7)), W(2, 1.5, Y(2)), W(2, 1.8, Y(2)), W(1.7, 1.8, Y(1.7)), down, LENS_WARM);
       M.pool.flat(W(0, DEEP - 0.05, y0(0)), W(2, DEEP - 0.05, y0(2)), W(2, DEEP - 0.05, Y(2)), W(0, DEEP - 0.05, Y(0)), [-q.nx, 0, -q.nz], gray(0.3), [[0.5, v(0)], [0.5, v(2)], [0.5, 0.85], [0.5, 0.85]]);
     }
     facade(j.curve, 0, 1, RIM + 0.5, yO, false, false);
@@ -2452,7 +2453,7 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
     x.putImageData(img, 0, 0);
   }, false);
   owned.push(poolTex);
-  if (M.pool.count) group.add(new THREE.Mesh(M.pool.geometry(), basic({ map: poolTex, vertexColors: true, color: new THREE.Color(0.95, 1.08, 1.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
+  if (M.pool.count) group.add(new THREE.Mesh(M.pool.geometry(), basic({ map: poolTex, vertexColors: true, color: new THREE.Color(1.5, 1.2, 0.86), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
   // 더그아웃 형광등 빛 자국은 줄 빛이라 둥근 번짐(glowTex) 그대로
   if (M.dpool.count) group.add(new THREE.Mesh(M.dpool.geometry(), basic({ map: glowTex, vertexColors: true, color: new THREE.Color(0.95, 1.08, 1.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
   if (M.roofTop.count) {
