@@ -771,13 +771,16 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
         .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb *= mix(${glsl3(k)}, vec3(1.0), uSeatV);`);
       if (!roof) return;
       sh.uniforms.uRoof = roof;
-      sh.fragmentShader = sh.fragmentShader.replace('uniform float uSeatV;', 'uniform float uSeatV, uRoof;').replace('#include <lights_fragment_begin>', leak(roofK('uRoof')));
+      sh.fragmentShader = sh.fragmentShader.replace('uniform float uSeatV;', 'uniform float uSeatV, uRoof;\nvarying vec2 vPart;').replace('#include <lights_fragment_begin>', leak(roofK('uRoof')))
+        // 의자 받침: 팔걸이(높이 0.6 위)와 컵 고리(앞쪽)만 밝은 회색이고 그 아래 다리는 짙은 회색(사진의 다리÷팔걸이: 같은 볕에서 0.63, 의자 그늘에서 0.2~0.25)
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(0.5, 1.0, max(smoothstep(0.595, 0.605, vPart.x), step(0.075, vPart.y)));');
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vPart;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = position.yz;');
     };
     mat.customProgramCacheKey = () => `kit${k}${!!roof}`;
     return mat;
   };
   const kitMats = kit && {
-    steel: kitMat([0.37, 0.38, 0.385], KIND.mast[1], { roughness: 0.5 }), steel_dark: kitMat([0.044, 0.057, 0.08], KIND.rail[1], { roughness: 0.5 }),
+    steel: kitMat([0.37, 0.38, 0.385], KIND.mast[1], { roughness: 0.5 }), steel_dark: kitMat([0.016, 0.021, 0.034], KIND.rail[1], { roughness: 0.75 }),
     concrete: kitMat([0.36, 0.36, 0.35], KIND.mast[1]), rubber: kitMat([0.035, 0.038, 0.045], KIND.rail[1], { roughness: 0.85 }), plate: kitMat([0.52, 0.5, 0.42], KIND.mast[1]), lamp: basic({ vertexColors: true }),
   };
   if (kitMats) owned.push(...Object.values(kitMats)); // 구장에 따라 쓰지 않는 재질도 있다
@@ -1048,7 +1051,7 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
       sweep(M, g, tier.curve, ts, segs);
       endCap(M, g, tier.curve, t0, -1, segs);
       endCap(M, g, tier.curve, t1, 1, segs);
-      // 층 앞 난간: 난간 벽 위에 바로 얹힌 강철 손잡이(더 높이면 앞줄 눈높이에서 그라운드를 가린다). 잠실 1층은 실물 난간 모형(0.50m)
+      // 층 앞 난간: 난간 벽 위에 바로 얹힌 강철 손잡이(더 높이면 앞줄 눈높이에서 그라운드를 가린다). 잠실 1층은 실물 난간 모형 가운데 낮은 것 — 0.50m 짜리는 1열에서 전광판을 가린다
       if (!(real && tier === lowest)) sweep(M, g, tier.curve, ts, rect(fw + 0.15, top0 + 0.04, 0.07, 0.07, 'rail'));
       // 가로 통로 뒤(윗 밴드 첫 줄 앞)의 유리 난간: 통로 바닥에서 첫 줄 디딤판 위 0.95m 까지 + 강철 손잡이, 세로 통로 자리는 비운다.
       // 잠실 2018 사진(Commons 'Doosan Bears vs LG Twins (1)')의 블록 번호판 붙은 유리 난간. 다른 구장의 유무·높이는 미확인 — 같은 꼴을 쓴다
@@ -1958,7 +1961,7 @@ $2`);
   const truss = solid(M.truss.geometry(), steel, false);
   if (girders.length) group.add(...girders);
   if (kit) group.add(kitRails(kit, g, kitMats));
-  if (real) group.add(kitFront(kit, g, lowest, kitMats), kitBullpen(kit, kitMats));
+  if (real) group.add(kitFront(kit, g, lowest, kitMats, true), kitBullpen(kit, kitMats));
   // 통로 계단은 전체 보기에서 스스로 빛나 그릇의 방사형 짜임이 흰 선으로 읽힌다(update 가 좌석 발광과 같이 올리고 내린다)
   // 좌석·통로 셰이더가 같은 탑 자리·겨냥으로 빛 받는 만큼을 셈한다(towerKey). 세기는 합이 1 이 되게 나눠 탑 수가 달라도 같은 눈금이고(돔은 모든 면이 천장 등을 마주 봐 값이 커서 0.85 로 맞춘다), 빈 칸은 0. 돔 블록이 탑 자리를 옮길 수 있어 그 뒤(재질을 짓기 직전)에 읽는다
   const towerU = {
