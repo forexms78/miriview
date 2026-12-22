@@ -54,8 +54,13 @@ const model = (id) => buildVenueModel(BALLPARKS.find((p) => p.id === id));
 const jamsil = model('jamsil'), gocheok = model('gocheok');
 function open(opt = {}) {
   const [gl, st] = gl2(opt), canvas = Object.assign(element(), { getContext: () => gl, clientWidth: 1440, clientHeight: 900, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1440, height: 900 }) });
-  return { stage: createStage(canvas, { quality: opt.quality ?? 'high' }), st, canvas };
+  const stage = createStage(canvas, { quality: opt.quality ?? 'high' });
+  opened.push(stage);
+  return { stage, st, canvas };
 }
+// 떨어진 시험이 무대를 못 치우면 그 무대가 계속 돌아, 손으로 돌리는 시계를 쓰는 뒤 시험까지 떨어뜨린다
+const opened = [];
+test.afterEach(() => { for (const s of opened.splice(0)) s.dispose(); });
 const size = (st) => Object.fromEntries(Object.entries(st.live).map(([k, s]) => [k, s.size]));
 
 // 데우기에 걸린 장면을 붙잡아, 걸기 전 값(보이기 · 거르기 · 개수 · 재질)을 적어 둔다
