@@ -22,21 +22,61 @@ export function readKit(buf) {
   return kit;
 }
 
-// 못 읽으면(끊긴 망 · 깨진 파일) null — 부르는 쪽은 지금 의자 · 난간 · 탑을 그대로 쓴다. 받은 것은 기억해 구장을 바꿔도 다시 받지 않는다(실패하면 비워 다음에 다시 받는다)
-let file = null;
-export async function loadKit() {
+// 못 읽으면(끊긴 망 · 깨진 파일) null — 부르는 쪽은 지금 의자 · 난간 · 탑을 그대로 쓰거나 그 물건 없이 그린다. 받은 것은 기억해 구장을 바꿔도 다시 받지 않는다(실패하면 비워 다음에 다시 받는다)
+const files = {};
+async function load(url, make = (kit) => kit) {
   try {
-    file ??= fetch(new URL('./kit.bin', import.meta.url), { signal: AbortSignal.timeout(8000) }).then((res) => {
+    files[url] ??= fetch(url, { signal: AbortSignal.timeout(8000) }).then((res) => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return res.arrayBuffer();
     });
-    return readKit(await file);
+    return make(readKit(await files[url]));
   } catch (e) {
-    file = null;
+    delete files[url];
     console.warn('모형 묶음을 못 읽어 기본 모양으로 그린다', e);
     return null;
   }
 }
+export const loadKit = () => load(new URL('./kit.bin', import.meta.url));
+
+// 그라운드의 열한 사람(players.bin — 타자 · 포수 · 주심 · 투수 · 야수): 홈플레이트 원점, -Z 가 중견수, 우타자. [모형, x, z, 도는 각, 발밑 높이, 키]
+// 야수 하나를 일곱 자리(1루 · 2루 · 유격 · 3루, 좌 · 중 · 우)에 세우고 홈을 보게 돌린다. 외야는 그 구장 담장까지의 거리에서 셈한다(잠실 88 · 98m 안팎). 같은 자세가 복제로 보이지 않게 방향과 키를 조금씩 흔든다
+// 투수는 뒷발이 투수판 앞 모서리에 닿는 자리(마운드 꼭대기 0.254)에서 홈을 옆으로 보고 고개를 돌린다
+const FIELDERS = [[37, 32, 4, 1.01], [16, 42, -6, 0.98], [-16, 42, 7, 1], [-37, 32, -3, 1.025], [-27, 0.77, 5, 0.985], [0, 0.78, -5, 1.02], [27, 0.77, -8, 0.99]]; // [홈에서 본 각(°, + 는 1루 쪽), 거리(m, 1 아래는 담장까지의 몫), 흔든 각(°), 키]
+export function lineup({ x, z }) { // 외야 담장 선
+  const fence = (a) => { let best = 0, gap = 9; for (let i = 0; i < x.length; i++) { const e = Math.abs(Math.atan2(x[i], -z[i]) - a); if (e < gap) { gap = e; best = Math.hypot(x[i], z[i]); } } return best; };
+  return [
+    ['batter', -0.82, -0.1, Math.PI / 2], ['catcher', 0, 1.4, Math.PI], ['umpire', -0.28, 2.3, Math.PI], ['pitcher', 0, -18.14, -Math.PI / 2, 0.254],
+    ...FIELDERS.map(([deg, r, turn, tall]) => { const a = (deg * Math.PI) / 180, d = r < 1 ? r * fence(a) : r, px = d * Math.sin(a), pz = -d * Math.cos(a); return ['fielder', px, pz, Math.atan2(-px, -pz) + (turn * Math.PI) / 180, 0, tall]; }),
+  ];
+}
+// 메시 하나로 합친 모양(위치 · 법선 · 색 rgba). 발밑에는 짙은 얼룩을 깐다: 탑 여섯이 사방에서 비춰 한쪽으로 늘어지는 그늘은 없다. kit 이 없으면 셰이더만 데울 빈 모양
+export function kitPlayers(kit, men) {
+  const P = [], N = [], C = [], I = [], v = new THREE.Vector3();
+  const put = (m4, n, p, nor, col, idx) => {
+    const k0 = P.length / 3;
+    for (let k = 0; k < n; k++) { P.push(...v.fromArray(p, k * 3).applyMatrix4(m4)); N.push(...v.fromArray(nor, k * 3).transformDirection(m4)); C.push(...col(k)); }
+    for (const i of idx) I.push(k0 + i);
+  };
+  if (!kit) put(new THREE.Matrix4(), 1, [0, -1, 0], [0, 1, 0], () => [0, 0, 0, 0], [0, 0, 0]);
+  else for (const pass of [0, 1]) for (const [name, x, z, yaw, y = 0, tall = 1] of men) { // 얼룩을 모두 먼저 — 투명 재질은 삼각형 차례로 겹친다
+    const { position, normal, color } = kit[name].cloth.attributes, idx = kit[name].cloth.index.array, p = position.array, m4 = at(x, y, z, yaw).scale(v.setScalar(tall));
+    if (pass) { put(m4, position.count, p, normal.array, (k) => [color.array[k * 3], color.array[k * 3 + 1], color.array[k * 3 + 2], 1], idx); continue; }
+    let x0 = 9, x1 = -9, z0 = 9, z1 = -9; // 신발이 놓인 네모
+    for (let k = 0; k < p.length; k += 3) if (p[k + 1] < 0.1) { x0 = Math.min(x0, p[k]); x1 = Math.max(x1, p[k]); z0 = Math.min(z0, p[k + 2]); z1 = Math.max(z1, p[k + 2]); }
+    const M = 20, rings = [[0, 0.6], [0.5, 0.56], [0.78, 0.4], [1, 0]], bp = [], bi = [];
+    for (const [r] of rings) for (let k = 0; k < M; k++) { const a = (k / M) * 2 * Math.PI; bp.push((x0 + x1) / 2 + r * ((x1 - x0) / 2 + 0.22) * Math.cos(a), 0.03, (z0 + z1) / 2 + r * ((z1 - z0) / 2 + 0.26) * Math.sin(a)); }
+    for (let j = 0; j < 3; j++) for (let k = 0; k < M; k++) { const a = j * M + k, b = j * M + ((k + 1) % M); if (j) bi.push(a, b + M, b); bi.push(a, a + M, b + M); }
+    for (let k = 0; k < bi.length; k += 3) [bi[k + 1], bi[k + 2]] = [bi[k + 2], bi[k + 1]];
+    put(m4, bp.length / 3, bp, bp.map((_, k) => +(k % 3 === 1)), (k) => [0, 0, 0, rings[Math.floor(k / M)][1]], bi);
+  }
+  const g = new THREE.BufferGeometry();
+  for (const [key, a, w] of [['position', P, 3], ['normal', N, 3], ['color', C, 4]]) g.setAttribute(key, new THREE.Float32BufferAttribute(a, w));
+  g.setIndex(I);
+  g.computeBoundingSphere();
+  return g;
+}
+export const loadPlayers = (men) => load(new URL('./players.bin', import.meta.url), (kit) => kitPlayers(kit, men));
 
 const at = (x, y, z, yaw) => new THREE.Matrix4().makeRotationY(yaw).setPosition(x, y, z);
 

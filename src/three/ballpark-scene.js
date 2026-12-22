@@ -18,7 +18,7 @@
 //          가까운 좌석 어둠과 발광 끔(카메라에서 25~90m — 거리로 정해, 좌석에서 날아오르는 첫 프레임에 앞 좌석이 하얗게 타지 않는다. 가까이 보는 동안과 나가는 비행에만 걸고 전체 보기에 도착하면 푼다, uGate), 돔 천장 등 고리와 안쪽 벽의 빛(uLit), 담장 패드 무늬, 방 안벽 밝기, 도시 창 불빛 대시
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CAP, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, kitDugout, railFits, towerY, LEG_X, LEG_TOP } from './kit.js';
+import { CAP, loadKit, loadPlayers, kitPlayers, lineup, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, kitDugout, railFits, towerY, LEG_X, LEG_TOP } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
 import { jamsilAround, jamsilBlocks, jamsilOpen, jamsilRoad } from './jamsil-around.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
@@ -703,6 +703,7 @@ const AREA = { section: 1.6, seat: 0.1 };
 // decay 1.1 · ref 100m: 거리의 1.1 제곱에 반비례해 줄고 100m 에서 power 그대로 — 탑 가까운 쪽 그라운드가 밝고 먼 코너로 갈수록 가라앉는다(2 는 탑 밑 스탠드가 하얗게 탄다)
 const TOWER = { power: 5, angle: 62, shadowAngle: 27, aim: 0.98, spread: 0.6, side: 20, reach: 1.75, decay: 1.1, ref: 100 };
 const MOON = 0.35;
+const PLAYER_TONE = 0.52; // 선수 옷 · 살의 밝기(잠실의 흰 칠 0.26 과 같은 까닭으로 낮춘다)
 
 export async function buildScene(model, { quality, signage, step }) {
   const g = model.geo;
@@ -1079,6 +1080,30 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
     for (const sx of [-1, 1]) box(sx * 0.15 + (sx < 0 ? -1.22 : 0), -0.9, 1.22, 1.83); // 타석(그라운드 그림과 같은 자리)
     box(-0.55, 0.95, 1.1, 2.4); // 포수석
   }
+  // 잠실 그라운드의 열한 사람(타자 · 포수 · 주심 · 투수 · 야수 일곱): 좌석에 처음 들어갈 때 받아 메시 하나로 놓는다. 못 받으면 빈 그라운드 그대로.
+  // 투명 재질이라 비행과 같은 걸음으로 나타나고 사라진다(전체 보기에는 없다). 그라운드처럼 그림자 등에서 빼고, 접지는 모양에 든 얼룩이 맡는다. 색은 잠실의 센 탑 빛에서 흰 옷이 번지지 않게 낮춘다
+  const team = jamsil ? new THREE.Mesh(kitPlayers(null), standard({ color: gray(PLAYER_TONE), vertexColors: true, transparent: true, side: THREE.DoubleSide })) : null, teamAt = { state: '', k: 0 };
+  if (team) {
+    team.name = 'players';
+    team.renderOrder = -1; // 앞에 오는 그물 · 연무보다 먼저
+    // 반사를 끈다(matte) — 스치는 각에서 검은 얼룩이 흙보다 밝은 띠가 된다. 탑 빛이 닿지 않는 면은 환한 잔디 · 흙이 되쏘는 빛을 받는다(없으면 흰 바지 안쪽이 새까맣다)
+    team.material.onBeforeCompile = (sh) => {
+      matte(sh);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(0.4, 0.38, 0.22) * (0.5 - 0.5 * dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a = clamp(diffuseColor.a, 0.0, 1.0);'); // 다중표본은 삼각형 밖에서도 값을 읽는다 — 얼룩 테의 불투명도가 0 아래로 가면 뒤가 두 배로 밝아져 점이 튄다
+    };
+    team.userData.noAO = true;
+    group.add(team);
+  }
+  const callTeam = async () => {
+    if (!team || teamAt.state) return;
+    teamAt.state = 'loading';
+    const got = await loadPlayers(lineup(g.curves.outfield));
+    teamAt.state = got ? 'ready' : ''; // 못 받았으면 다음 좌석에서 다시
+    if (!got) return;
+    team.geometry.dispose();
+    team.geometry = got;
+  };
   if (!(await step(0.3))) return bail();
 
   // ---- 스탠드 ----
@@ -2972,7 +2997,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
     group,
     environment,
     shadowDirty: true,
-    get busy() { return !!surf?.busy || cur.left > 0 || cur.slide < 1; }, // 뒤늦게 오는 그림이 있거나 섞는 값이 남아 update 를 더 불러야 한다
+    get busy() { return !!surf?.busy || cur.left > 0 || cur.slide < 1 || teamAt.state === 'loading' || (teamAt.state === 'ready' && teamAt.k < 1); }, // 뒤늦게 오는 그림이 있거나 섞는 값이 남아 update 를 더 불러야 한다
     hookTurn: g.dome ? [0.25, 0.55] : undefined, // 돔: 좌석 ↔ 전체 보기 비행에서 시선을 일찍 구장 가운데로 넘긴다 — 늦으면 껍질을 나가는 프레임에 화면에 걸려 있던 어두운 천장이 한 번에 사라진다
 
     pickSection(raycaster) {
@@ -3061,6 +3086,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
         const q = model.seatPosition(s.id, p.row, p.seat);
         if (!q) return null;
         surf?.load();
+        callTeam();
         kitAt.next = [q, seatIndexOf(p)]; // 둘레의 의자는 update 가 옮긴다 — 가까이 보던 자리에서 떠날 때는 날아가는 도중에
         if (!cur.seat) U.uMe.value.set(...q); // 앉으러 가는 비행은 처음부터 새 자리 둘레를 접는다. 앉아 있던 자리에서 떠날 때는 관중을 갈아 끼우는 장(showCrowd)에 바꾼다
         seatCrowd(q, seatIndexOf(p));
@@ -3192,6 +3218,10 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       cur.toneT = THREE.MathUtils.clamp(cur.toneT + (mode === 'seat' || mode === 'section' ? dt : -dt) / FLY, 0, 1);
       cur.tone = ease(cur.toneT);
       U.uSpeck.value = (low ? 0 : 1) * cur.tone; // 먼 관중의 옷 색 점도 같은 걸음으로 — 전체 보기로 나가는 길에 흰 점이 구장을 덮었다가 한꺼번에 꺼지지 않게
+      if (team) {
+        if (teamAt.state === 'ready') teamAt.k = Math.min(1, teamAt.k + dt / 0.5); // 늦게 온 것도 서서히
+        team.visible = (team.material.opacity = cur.tone * teamAt.k) > 0;
+      }
       cur.dim += ((DIM[mode] ?? 1) - cur.dim) * k;
       if (surf) {
         surf.step(dt, Math.max(cur.seat, 0.5 * cur.tone), landed); // 구역 보기는 절반만 — 다 걸면 벽의 물 자국이 때처럼 보인다

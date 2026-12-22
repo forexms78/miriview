@@ -8,7 +8,7 @@ import { PEN } from '../src/three/ballpark-paint.js';
 import { buildVenueModel } from '../src/model/index.js';
 import { BALLPARKS } from '../src/data/ballparks.js';
 import { surfaces } from '../src/three/surface.js';
-import { vomitoryRow } from '../src/three/kit.js';
+import { vomitoryRow, readKit, lineup } from '../src/three/kit.js';
 
 const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : any), apply: () => any, construct: () => any, set: () => true });
 const pixels = (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
@@ -905,5 +905,52 @@ test('휴대폰 좌석 시야: 바로 앞 몇 줄만 두께 있는 의자로 바
   sc.view('section', { sectionId: '101' }, 0.46); sc.look('section', true); sc.update(1 / 60, 0);
   assert.equal(near.count, 0);
   assert.equal(hidden(), 0, '나오면 다 되돌아온다');
+  sc.dispose();
+});
+
+test('잠실 그라운드의 열한 사람: 좌석에 들어갈 때 한 번 받아 메시 하나로, 발이 잔디 · 흙 · 마운드에 닿는다. 못 받아도 그린다', async (t) => {
+  const bin = readFileSync(new URL('../src/three/players.bin', import.meta.url)), kit = readKit(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length));
+  for (const [name, part] of Object.entries(kit)) assert.ok(part.cloth.index.count / 3 <= 2500, name);
+  t.mock.method(console, 'warn', () => {});
+  let ok = false;
+  const asked = t.mock.method(globalThis, 'fetch', async (u) => (!/players/.test(u) ? new Response(kitFile) : ok ? new Response(bin) : new Response('', { status: 404 }))), times = () => asked.mock.calls.filter((c) => /players/.test(c.arguments[0])).length;
+  const m = buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil')), men = lineup(m.geo.curves.outfield);
+  const sc = await buildScene(m, { quality: 'low', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true }), all = [];
+  sc.group.traverse((o) => { if (o.name === 'players') all.push(o); });
+  assert.equal(all.length, 1);
+  const [team] = all, seat = { sectionId: m.sections.find((s) => s.label === '101').id, row: 4, seat: 11 };
+  const go = async (mode) => { sc.view(mode, seat, 1.6); sc.look(mode, true); await new Promise((r) => setTimeout(r, 30)); for (let k = 0; k < 60; k++) sc.update(1 / 30); };
+  sc.look('overview', true); sc.update(1 / 30);
+  assert.ok(!team.visible && times() === 0, '전체 보기에서는 받지도 보이지도 않는다');
+  await go('seat');
+  assert.ok(!team.visible && !sc.busy && times() === 1, '못 받으면 빈 그라운드');
+  ok = true;
+  await go('seat');
+  assert.ok(team.visible && team.material.opacity === 1 && !team.castShadow);
+  await go('seat');
+  assert.equal(times(), 2, '받은 뒤에는 다시 받지 않는다');
+  sc.look('overview'); for (let k = 0; k < 60; k++) sc.update(1 / 30);
+  assert.ok(!team.visible);
+
+  const { position: P, normal: N, color: C } = team.geometry.attributes, I = team.geometry.index.array, ray = new THREE.Raycaster(), floors = [];
+  sc.group.updateMatrixWorld(true);
+  sc.group.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && o !== team && o.visible) floors.push(o); });
+  for (let k = 0; k < N.count; k++) assert.ok(Math.abs(Math.hypot(N.getX(k), N.getY(k), N.getZ(k)) - 1) < 1e-3, '법선');
+  let d;
+  for (const [name, x, z] of men) {
+    const own = Array.from({ length: P.count }, (_, k) => k).filter((k) => C.getW(k) === 1 && (d = (q) => Math.hypot(P.getX(k) - q[1], P.getZ(k) - q[2]), men.every((q) => d(q) >= d([name, x, z])))), ys = own.map((k) => P.getY(k)), lo = Math.min(...ys), foot = own[ys.indexOf(lo)];
+    ray.set(new THREE.Vector3(P.getX(foot), lo + 0.5, P.getZ(foot)), new THREE.Vector3(0, -1, 0));
+    const floor = ray.intersectObjects(floors, false)[0].point.y;
+    assert.ok(lo - floor < 0.01 && lo - floor > -0.06, `${name} 발 ${lo.toFixed(3)} · 바닥 ${floor.toFixed(3)}`);
+    const tall = Math.max(...ys) - lo, [a, b] = { batter: [1.7, 2.1], pitcher: [1.7, 1.95] }[name] ?? { catcher: [0.95, 1.2] }[name] ?? [1.25, 1.5];
+    assert.ok(tall > a && tall < b, `${name} 키 ${tall}`);
+  }
+  // 야수는 담장 안에 서고, 발밑 얼룩은 위를 본다
+  for (const [name, x, z] of men.slice(4)) assert.ok(Math.min(...Array.from(m.geo.curves.outfield.x, (fx, i) => Math.hypot(fx - x, m.geo.curves.outfield.z[i] - z))) > 15, name);
+  const [a, b, c] = [0, 1, 2].map(() => new THREE.Vector3());
+  for (let k = 0; k < I.length; k += 3) if (C.getW(I[k]) < 1) {
+    [a, b, c].forEach((v, j) => v.fromBufferAttribute(P, I[k + j]));
+    assert.ok(b.sub(a).cross(c.sub(a)).y > -1e-7, '얼룩이 아래를 본다');
+  }
   sc.dispose();
 });
