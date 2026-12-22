@@ -794,7 +794,7 @@ export async function buildScene(model, { quality, signage, step }) {
       sh.uniforms.uSeatV = seatV;
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSeatV;')
         .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb *= mix(${glsl3(k)}, vec3(1.0), uSeatV);`);
-      if (!roof) return;
+      if (!roof) { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', leak('1.0')); return; }
       sh.uniforms.uRoof = roof;
       sh.fragmentShader = sh.fragmentShader.replace('uniform float uSeatV;', 'uniform float uSeatV, uRoof;\nvarying vec2 vPart;').replace('#include <lights_fragment_begin>', leak(roofK('uRoof')))
         // 의자 받침: 팔걸이(높이 0.6 위)와 컵 고리(앞쪽)만 밝은 회색이고 그 아래 다리는 짙은 회색(사진의 다리÷팔걸이: 같은 볕에서 0.63, 의자 그늘에서 0.2~0.25)
@@ -815,7 +815,7 @@ export async function buildScene(model, { quality, signage, step }) {
     mat.onBeforeCompile = (sh) => {
       paint(sh);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vUnder;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 lid = cross(instanceMatrix[2].xyz, instanceMatrix[0].xyz);\nvUnder = (modelViewMatrix * vec4(lid * -sign(lid.y), 0.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vUnder;').replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/(getSpotLightInfo[\s\S]*?)(RE_Direct\()/, '$1directLight.color *= smoothstep(0.0, 0.03, dot(directLight.direction, normalize(vUnder)));\n$2'));
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vUnder;').replace(/(getSpotLightInfo[\s\S]*?)(RE_Direct\()/, '$1directLight.color *= smoothstep(0.0, 0.03, dot(directLight.direction, normalize(vUnder)));\n$2');
     };
     mat.customProgramCacheKey = () => 'kitUnder';
   }
@@ -2066,7 +2066,11 @@ gl_PointSize = max(gl_PointSize * (2.0 - vNear), 40.0 * uPx);`);
   // 좌석 시야의 바탕색: 색 표(KIND)는 전체 보기의 남색 밤에 맞춘 짙은 남회색(실제의 20분의 1)이라, 밝기 차례만 남기고 실제 반사율로 옮긴다. 흰 선 · 노란 기둥처럼 밝은 칠은 그대로
   // 그림자 지도가 없는 탑은 지붕과 의자를 뚫고 들어온다 — 그 탑들의 빛에만 가림 값 k 를 곱한다(지붕 기구 · 달빛 · 그림자를 드리우는 탑은 그대로).
   // 탑을 바꿔 꽂느라 그림자를 잠깐 푸는 동안(shadowIntensity 0)은 그림자 탑도 같은 가림을 받아, 꽂는 프레임에 밝기가 이어진다. 등 차례는 three 가 그림자 등을 앞으로 모은 뒤 장면에 넣은 순서(탑 → 지붕 스포트)다
-  const leak = (k) => THREE.ShaderChunk.lights_fragment_begin.replace(/(getSpotLightInfo[\s\S]*?)(RE_Direct\()/, `$1#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS )
+  // 탑에서 60m 안쪽은 60m 에 있는 만큼만 받는다 — 잠실은 탑이 3층 끝에서 23m 라 그 앞 콘크리트와 의자가 하얗게 타서 번진다. 그 밖은 그대로고, 감쇠가 없는 돔(decay 0)은 늘 1 이다
+  const leak = (k) => THREE.ShaderChunk.lights_fragment_begin.replace(/(getSpotLightInfo[\s\S]*?)(RE_Direct\()/, `$1#if ( UNROLLED_LOOP_INDEX < ${towers.length} )
+directLight.color *= pow( min( 1.0, length( spotLight.position - geometryPosition ) / 60.0 ), spotLight.decay );
+#endif
+#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS )
 directLight.color *= mix(${k}, 1.0, spotLightShadows[ i ].shadowIntensity);
 #elif ( UNROLLED_LOOP_INDEX < ${towers.length} )
 directLight.color *= ${k};
@@ -2138,7 +2142,8 @@ $2`);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vKey;' + TOWER_GLSL).replace('#include <begin_vertex>', '#include <begin_vertex>\nvKey = towerKey((modelMatrix * vec4(position, 1.0)).xyz, normalize(mat3(modelMatrix) * normal)) * uv.x;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vKey;\nuniform float uSeatV, uFocus;')
       .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, ${CONC}, uSeatV);\ndiffuseColor.rgb *= 1.0 - 0.5 * uFocus;`) // 가까이 보면 콘크리트 색. 구역 보기에서는 흰 줄로 서지 않게 한 단 어둡게
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= diffuseColor.rgb * smoothstep(25.0, 90.0, length(vViewPosition)) * vKey;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= diffuseColor.rgb * smoothstep(25.0, 90.0, length(vViewPosition)) * vKey;')
+      .replace('#include <lights_fragment_begin>', leak('1.0'));
     if (surf) wearConc(sh, surf.u, 'aisle', 'diffuseColor.rgb');
   };
   solid(M.aisle.geometry(), aisleMat, false);
@@ -2350,6 +2355,7 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   near.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NEAR * 3), 3);
   // 띠: 좌석 칸 폭(0.5m) · 디딤판 앞 끝 4cm 윗면 + 챌판 위 3cm(좌석 자리는 열 가운데라 앞 끝이 +0.425 — 열 간격 0.9 인 층은 2.5cm 안쪽 윗면만 보인다)
   const nearEdge = new THREE.InstancedMesh(mergeGeometries([new THREE.PlaneGeometry(0.5, 0.04).rotateX(-Math.PI / 2).translate(0, 0.004, 0.405), new THREE.PlaneGeometry(0.5, 0.03).translate(0, -0.015, 0.426)]), standard({ color: 0x8a93a8, roughness: 0.85 }), NEAR);
+  nearEdge.material.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', leak('1.0')); };
   near.count = nearEdge.count = 0;
   near.castShadow = near.receiveShadow = nearEdge.receiveShadow = true;
   near.visible = nearEdge.visible = !low;
