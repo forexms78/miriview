@@ -61,34 +61,40 @@ vec3 bumpM(vec3 P, vec3 N, vec2 d, float face) {
 }
 `;
 // 전체 보기(uSurf 0)에서는 그림을 읽지 않고 건너뛴다
-const patch = (sh, u, { vars, vert, uses, color, rough = '', bump }) => {
+const patch = (sh, u, { vars, vert, uses, color, rough = '', bump, k = 'uSurf' }) => {
   Object.assign(sh.uniforms, u);
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + vars).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + vert);
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D ${uses};\nuniform float uSurf;\n` + vars)
     .replace('#include <normal_pars_fragment>', '#include <normal_pars_fragment>\n' + BUMP)
     .replace('#include <roughnessmap_fragment>', color + '#include <roughnessmap_fragment>\n' + rough)
-    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nif (uSurf > 0.0) normal = bumpM(-vViewPosition, normal, uSurf * (${bump}), faceDirection);`);
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nif (${k} > 0.0) normal = bumpM(-vViewPosition, normal, ${k} * (${bump}), faceDirection);`);
 };
 
-// 가까운 의자(둘레 40m): 의자마다 그림의 다른 자리를 쓰고(좌석 번호로 민다), 위를 보는 모서리만 볕에 옅게 바랜다
-export function wearSeat(sh, u) {
+// 의자: 의자마다 그림의 다른 자리를 쓰고(좌석 번호로 민다), 위를 보는 모서리만 볕에 옅게 바랜다. seat = 좌석 시야에서 거는 몫(가까운 의자 1 · 먼 의자 0).
+// 구역 보기(uFocus)에서는 어느 의자든 고른 구역과 바로 옆(빛 가운데에서 18m, 28m 까지 풀린다)에만 온전히 걸고(uSurf 가 0.5 라 두 배) 윤도 조금 얹는다 — uPool · uFocus 는 의자 재질의 것
+export function wearSeat(sh, u, seat) {
   patch(sh, u, {
-    vars: 'varying vec3 vSp, vSn;\nvarying vec2 vSo;\nvarying float vUp;\n',
-    vert: 'vSp = position; vSn = normal; vSo = fract(aSeat.z * vec2(0.7549, 0.5698)); vUp = normalize(mat3(instanceMatrix) * normal).y;\n',
+    vars: 'varying vec3 vSp, vSn;\nvarying vec2 vSo;\nvarying float vUp, vWear;\n',
+    vert: `vSp = position; vSn = normal; vSo = fract(aSeat.z * vec2(0.7549, 0.5698)); vUp = normalize(mat3(instanceMatrix) * normal).y;
+float wd = distance((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, uPool.xyz);
+vWear = mix(${seat.toFixed(1)}, 2.0 - 2.0 * smoothstep(18.0, 28.0, sqrt(max(wd * wd - uPool.w * uPool.w, 0.0))), uFocus);
+`,
     uses: 'tSeat, tGrain',
     color: `vec2 su = (abs(vSn.x) > 0.7 ? vSp.zy : vec2(vSp.x, vSp.y - vSp.z)) + vSo;
-float wearR = 0.0;
-if (uSurf > 0.0) {
+float wearR = 0.0, wearK = min(1.0, uSurf * vWear);
+if (wearK > 0.0) {
   vec3 wear = texture2D(tSeat, su).rgb;
-  float fade = 0.24 * smoothstep(0.35, 1.0, vUp + 1.5 * (wear.b - 0.348)) * uSurf;
-  diffuseColor.rgb *= mix(1.0, wear.r + 0.5, uSurf);
+  float fade = 0.24 * smoothstep(0.35, 1.0, vUp + 1.5 * (wear.b - 0.348)) * wearK;
+  diffuseColor.rgb *= mix(1.0, wear.r + 0.5, wearK);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.75 + 0.16 * dot(diffuseColor.rgb, vec3(1.0)), fade);
-  wearR = uSurf * (wear.b - 0.348 + 0.5 * fade);
+  wearR = wearK * (wear.b - 0.348 + 0.5 * fade);
 }
 `,
     rough: 'roughnessFactor = clamp(roughnessFactor + wearR, 0.05, 1.0);\n',
     bump: '0.0004 * dH(tGrain, su * 8.0) + 0.004 * dH(tSeat, su)',
+    k: 'wearK',
   });
+  sh.fragmentShader = sh.fragmentShader.replace('float gloss = 0.105 +', 'float gloss = 0.105 + 0.5 * uSurf * max(vWear - 1.0, 0.0) +'); // 구역 보기의 윤
 }
 
 // 콘크리트. what: 'sweep' = conc 메시(uv 가 있으면 좌석 줄 바닥, 색을 옮기기 전 바탕 c0 가 푸른 것만 콘크리트다 — 잔디 · 흰 선 · 더그아웃 속도 들어 있다), 'aisle' = 통로 계단(base: 좌석 시야의 바탕색 식)
