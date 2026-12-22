@@ -8,6 +8,7 @@ import { PEN } from '../src/three/ballpark-paint.js';
 import { buildVenueModel } from '../src/model/index.js';
 import { BALLPARKS } from '../src/data/ballparks.js';
 import { surfaces } from '../src/three/surface.js';
+import { vomitoryRow } from '../src/three/kit.js';
 
 const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : any), apply: () => any, construct: () => any, set: () => true });
 const pixels = (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
@@ -776,6 +777,15 @@ test('잠실 외야는 폴 쪽으로 갈수록 끝 줄이 높고, 좌석 · 통�
     const [x, y, z] = m.seatPosition(id, r, q), hit = new THREE.Raycaster(new THREE.Vector3(x, y + 0.3, z), down, 0, 3).intersectObjects(solid)[0];
     assert.ok(hit && Math.abs(hit.point.y - y) < 0.04, `${id} ${r + 1}열 ${q + 1}번: 바닥까지 ${hit && y - hit.point.y}`);
   }
+  // 출입구 머리는 어느 통로에서나 셋째 줄 바닥 위 0.9m
+  const b = of.bands[0]; let heads = 0;
+  b.aisles.forEach((t, ai) => {
+    const r0 = vomitoryRow(of.rows, of.rise, ai); if (r0 < 0) return;
+    const d = b.d[0] + (r0 + 3) * of.rowDepth - 0.3, y = b.y[0] + (r0 + 2) * of.rise, p = m.geo.pointAt('outfield', t, d), floor = y + m.geo.lift('outfield', t, d, y);
+    const hit = new THREE.Raycaster(new THREE.Vector3(p.x, floor + 2.5, p.z), down, 0, 3).intersectObjects(solid)[0];
+    assert.ok(hit && Math.abs(hit.point.y - floor - 0.9) < 0.02, `${ai}번 통로 출입구 머리: 바닥 위 ${hit && hit.point.y - floor}m`); heads++;
+  });
+  assert.ok(heads > 8, `출입구 ${heads}`);
 });
 
 test('잠실 둘레: 나무 · 가로등은 묶음 두셋이고 구장과 올림픽로 차로에 서지 않는다. 다른 구장에는 없다', async () => {

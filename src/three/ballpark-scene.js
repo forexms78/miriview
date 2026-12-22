@@ -1121,8 +1121,8 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
     const crest = top;
     if (!g.dome) for (let k = 1; k < ts.length; k += 2) { const q = g.pointAt(curve, ts[k], out + 4); wallLit.push([q.x, q.z, main(k)]); }
     for (let k = 0; k < ts.length; k++) {
-      const q = g.pointAt(curve, ts[k], out - 0.2), post = k % 4 === 0, yaw = Math.atan2(q.nx, q.nz), Up = (y) => y + g.lift(curve, ts[k], out, y), top = Up(crest), rows = Y.slice(1).map((y, j) => [Up(Y[j]), Up(y)]);
-      for (const [a, b] of rows) if (!(gate(k) && gate(k - 1) && b <= GH + 0.2)) M.face.box(q.x, (a + b) / 2, q.z, post ? 0.26 : 0.08, (b - a) / 2, post ? 0.38 : 0.3, yaw, RIB); // 문 가운데에는 리브가 없다
+      const q = g.pointAt(curve, ts[k], out - 0.2), post = k % 4 === 0, yaw = Math.atan2(q.nx, q.nz), Up = (y) => y + g.lift(curve, ts[k], out, y), top = Up(crest), rows = Y.slice(1).map((y, j) => [Up(Y[j]), Up(y), y]);
+      for (const [a, b, y] of rows) if (!(gate(k) && gate(k - 1) && y <= GH + 0.2)) M.face.box(q.x, (a + b) / 2, q.z, post ? 0.26 : 0.08, (b - a) / 2, post ? 0.38 : 0.3, yaw, RIB); // 문 가운데에는 리브가 없다
       if (main(k) && !jamsil) { const h = g.pointAt(curve, (ts[k] + ts[k + 1]) / 2, w - 1.8); M.face.box(h.x, top + 1.3, h.z, 1.05, 2.7, 2.25, yaw, FACE); } // 솟은 머리(앞면이 w + 0.45, 로비 · 칠과 같은 칸 가운데에 놓는다)
       if (rail && k % 2 === 0) M.steel.beam([q.x - q.nx * 0.35, top, q.z - q.nz * 0.35], [q.x - q.nx * 0.35, top + 1.05, q.z - q.nz * 0.35], 0.05, KIND.rail[1]);
       if (k % 4 !== 2 || k + 1 >= ts.length) continue;
@@ -1130,7 +1130,7 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
       const c = (d) => g.pointAt(curve, ts[k], d);
       if (gate(k)) {
         const e = c(out + 0.9);
-        M.face.box(e.x, GH + 0.2, e.z, 2.3, 0.2, 1.3, yaw, LEDGE);
+        M.face.box(e.x, Up(GH) + 0.2, e.z, 2.3, 0.2, 1.3, yaw, LEDGE);
         doors.push([q.x, q.z, q.nx, q.nz]);
       } else if (stair(k)) {
         const e = c(out + 1.0), f = c(out + 2.32), H = top + 1.2, cs = Math.cos(yaw), sn = Math.sin(yaw);
@@ -1277,7 +1277,8 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
         if (jamsil) {
           // 잠실: 단을 따라 세 줄을 오르는 크림색 옆벽 둘 + 셋째 줄의 어두운 입구와 그 머리(항공 사진). 문이 아니라 계단이 내려가는 구멍이라 불빛이 없다.
           // 윗면은 그 줄 디딤판 위 0.9m 아래(뒷자리 시야). 옆벽 사이로 통로 계단이 보인다
-          const d0 = band.d[0] + r0 * dep, y0 = band.y[0] + r0 * rise, Q = (d, y, side) => P(d0 + d, y0 + y, side), D = 3 * dep, y2 = 2 * rise, T = y2 + 0.898, s = rise / dep, h = 0.896 - rise;
+          const d0 = band.d[0] + r0 * dep, y0 = band.y[0] + r0 * rise, D = 3 * dep, y2 = 2 * rise, T = y2 + 0.898, s = rise / dep, h = 0.896 - rise;
+          const Q = (d, y, side) => { const f = d > dep ? y2 : 0, p = P(d0 + d, y0 + f, side); p[1] += y - f; return p; }; // 밑의 디딤판(첫 줄 · 셋째 줄)이 오른 만큼만 올린다 — 폴 쪽에서도 머리는 바닥 위 0.9m
           for (const [a, b] of [[-0.62, -0.5], [0.5, 0.62]]) M.conc.prism(Q, [[0, 0], [dep, 0], [D, y2], [D, h + s * D], [0, h]], a, b, CREAM);
           M.conc.prism(Q, [[D - 0.6, T - 0.14], [D - 0.6, T], [D, T], [D, y2], [D - 0.42, y2], [D - 0.42, T - 0.14]], -0.62, 0.62, CREAM);
           M.conc.flat(Q(D - 0.46, y2, -0.51), Q(D - 0.46, y2, 0.51), Q(D - 0.46, T - 0.13, 0.51), Q(D - 0.46, T - 0.13, -0.51), fn, KIND.screen[1]);
