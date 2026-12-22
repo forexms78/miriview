@@ -466,14 +466,13 @@ test('잠실 좌석 시야: 제 지붕에 가린 탑의 빛은 막히고, 트인
   for (const o of roof) o.material.side = THREE.DoubleSide; // 밑면은 아래를 본다 — 한쪽 면으로만 재면 위에서 오는 빛이 뚫고 지나간다
   const enter = (mode, payload) => { if (payload) sc.view(mode, payload, 1.6); sc.look(mode, true); sc.update(1 / 60, 0); sc.group.updateMatrixWorld(true); };
   let wrong = 0, shut = 0, all = 0;
-  for (const id of ['101', '104', '110', '118', '120', '205', '317', '411']) {
+  for (const id of ['101', '104', '110', '118', '120', '205', '212', '317', '411']) {
     enter('seat', { sectionId: id, row: 4, seat: 9 });
     assert.equal(eave.uEaveOn.value, 1);
     const p = new THREE.Vector3(...m.seatPosition(id, 4, 9)).setY(m.seatPosition(id, 4, 9)[1] + 0.8);
     lamps.forEach((l, i) => {
-      const e = eave.uEave.value[i], w = l.position.clone().sub(p), D = w.length(), past = (-(w.x * e.x + w.z * e.y) * e.w) / Math.max(w.y, 0.01) - e.z;
-      if (D > 75) return; // 그 너머는 풀린다
-      const hit = new THREE.Raycaster(l.position, w.clone().negate().normalize(), 2, D - 0.5).intersectObjects(roof).length > 0;
+      const e = eave.uEave.value[i], w = l.position.clone().sub(p), past = (-(w.x * e.x + w.z * e.y) * e.w) / Math.max(w.y, 0.01) - e.z;
+      const hit = new THREE.Raycaster(l.position, w.clone().negate().normalize(), 2, w.length() - 0.5).intersectObjects(roof).length > 0;
       all++; shut += hit; wrong += hit !== past < 0;
     });
   }

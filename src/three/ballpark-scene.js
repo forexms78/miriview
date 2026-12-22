@@ -830,16 +830,16 @@ export async function buildScene(model, { quality, signage, step }) {
   let domeWash = null, roofTop = null;
   // 잠실 지붕 위 탑의 빛은 제 지붕 앞 끝을 넘어서만 내려온다(좌석 시야) — 그림자 지도가 없는 탑은 지붕을 뚫고 들어와, 101 구역에서는 자리에 오는 빛의 68% 가 등 뒤 탑이었고 의자 그늘을 메웠다.
   // p[i] = (그라운드 쪽 방향 x · z, 탑에서 지붕 앞 끝까지, 등에서 지붕까지의 높이). 외야 탑은 지붕이 없어 늘 지나간다. 다른 구장도 식은 같고(셰이더를 나눠 쓴다) on 이 0 이다
-  // EAVE 만큼은 남긴다: 지붕 밑과 둘레 관중석에서 되튀는 빛 몫 — 다 막으면 의자 등판과 앞 난간벽이 검게 죽는다. 75~105m 너머에서는 풀린다(홈 뒤 관중석만 검은 쐐기로 떨어지지 않게)
+  // EAVE 만큼은 남긴다: 지붕 밑과 둘레 관중석에서 되튀는 빛 몫 — 다 막으면 의자 등판과 앞 난간벽이 검게 죽는다. 탑에서 75~105m 너머는 멀리서 볼 때(40~80m)만 풀린다(건너편에서 본 홈 뒤 관중석이 검은 쐐기로 떨어지지 않게) — 그 자리에 앉으면(110 · 212) 똑같이 막는다
   const EAVE = 0.2, eave = { p: { value: posts.map(() => new THREE.Vector4()) }, on: { value: 0 } };
   const leaky = (sh, light) => {
     Object.assign(sh.uniforms, { uEave: eave.p, uEaveOn: eave.on });
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 uniform vec4 uEave[${posts.length}];
 uniform float uEaveOn;
-float underEave(vec3 w, float D, vec4 e) {
+float underEave(vec3 w, float D, float eye, vec4 e) {
   float past = dot(-w.xz, e.xy) * e.w / max(w.y, 0.01) - e.z;
-  return mix(1.0, ${EAVE.toFixed(2)}, uEaveOn * (1.0 - smoothstep(-0.5, 0.5, past)) * (1.0 - smoothstep(75.0, 105.0, D)));
+  return mix(1.0, ${EAVE.toFixed(2)}, uEaveOn * (1.0 - smoothstep(-0.5, 0.5, past)) * (1.0 - smoothstep(75.0, 105.0, D) * smoothstep(40.0, 80.0, eye)));
 }`).replace('#include <lights_fragment_begin>', light);
   };
   const capped = (sh) => leaky(sh, leak('1.0')); // 가까운 탑의 빛을 60m 값에서 멈추기만 한다(leak)
@@ -2334,7 +2334,7 @@ gl_PointSize = max(gl_PointSize * (2.0 - vNear), 40.0 * uPx);`);
   // 탑에서 60m 안쪽은 60m 에 있는 만큼만 받는다 — 잠실은 탑이 3층 끝에서 23m 라 그 앞 콘크리트와 의자가 하얗게 타서 번진다. 그 밖은 그대로고, 감쇠가 없는 돔(decay 0)은 늘 1 이다
   const leak = (k) => THREE.ShaderChunk.lights_fragment_begin.replace(/(getSpotLightInfo[\s\S]*?)(RE_Direct\()/, `$1#if ( UNROLLED_LOOP_INDEX < ${towers.length} )
 directLight.color *= pow( min( 1.0, length( spotLight.position - geometryPosition ) / 60.0 ), spotLight.decay );
-directLight.color *= underEave( inverseTransformDirection( directLight.direction, viewMatrix ), length( spotLight.position - geometryPosition ), uEave[ i ] );
+directLight.color *= underEave( inverseTransformDirection( directLight.direction, viewMatrix ), length( spotLight.position - geometryPosition ), length( geometryPosition ), uEave[ i ] );
 #endif
 #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS )
 directLight.color *= mix(${k}, 1.0, spotLightShadows[ i ].shadowIntensity);
