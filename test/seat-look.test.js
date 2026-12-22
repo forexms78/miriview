@@ -402,6 +402,33 @@ test('구역 보기에서 파울 폴대가 고른 구역을 가르지 않는다'
   }
 });
 
+test('잠실 지붕 앞 테와 광고 띠는 폴을 지나 외야까지 끊기지 않고 낮아진다', async () => {
+  const { m, sc, all } = await jamsil(), g = m.geo, U = g.tiers.find((x) => x.canopy), O = g.tiers.find((x) => x.curve === 'outfield'), y0 = O.back.y + 1.1;
+  const pos = all(/^rim_ribbon$/)[0].geometry.attributes.position, uv = all(/^rim_ribbon$/)[0].geometry.attributes.uv, V = (i) => new THREE.Vector3().fromBufferAttribute(pos, i), sides = [[], []];
+  for (let i = 0; i < pos.count; i += 6) {
+    const P = [0, 1, 2, 3, 4, 5].map((k) => V(i + k)), lo = P.map((p, k) => [p, uv.getX(i + k), uv.getY(i + k)]).filter(([p]) => P.some((q) => q.distanceTo(p) > 1.5 && q.distanceTo(p) < 1.7 && q.y > p.y)).sort((a, b) => a[1] - b[1]);
+    const [a, b] = [lo[0], lo.at(-1)], eye = new THREE.Vector3(0, 0, -60).sub(a[0]), right = new THREE.Vector3(eye.z, 0, -eye.x);
+    assert.ok(right.dot(b[0].clone().sub(a[0])) > 0, '그라운드에서 보면 글자가 뒤집힌다');
+    sides[+(a[0].x > 0)].push([a[0], b[0]]);
+  }
+  assert.equal(sides[0].length, sides[1].length);
+  sc.group.updateMatrixWorld(true);
+  const skin = all(/^(conc|steel|glow|face)$/).concat(all(/^rim_ribbon$/)), ray = new THREE.Raycaster(); let glow; sc.group.traverse((o) => { if (o.material?.customProgramCacheKey?.() === 'lens') glow = o; });
+  for (const side of sides) {
+    const ends = side.map(([a, b]) => (a.z > b.z ? [a, b] : [b, a])); // 폴 쪽은 z 가 줄어드는 차례로 놓인다
+    ends.forEach(([, b], k) => { if (k + 1 < ends.length) { const near = Math.min(...ends[k + 1].map((p) => p.distanceTo(b)), ...ends[k + 1].map((p) => p.distanceTo(ends[k][0]))); assert.ok(near < 0.1, `띠가 ${k} 번째 뒤에서 ${near.toFixed(2)}m 끊긴다`); } });
+    const ys = ends.map(([a]) => a.y); // 위층 뒷벽보다 높은 데서 외야 뒷벽 꼭대기까지, 되오르지 않고 한 칸에 0.5m 넘게 꺾이지 않는다
+    assert.ok(ys[0] > U.back.y && Math.abs(ys.at(-1) - y0) < 0.01, `${ys[0]} ~ ${ys.at(-1)}`);
+    ys.forEach((y, k) => { if (k) assert.ok(ys[k - 1] - y > -0.01 && ys[k - 1] - y < 0.6, `${k}: ${ys[k - 1]} → ${y}`); });
+  }
+  // 띠 위 0.8m 를 그라운드에서 보면 틈 안쪽의 벽이나 테에 막힌다 — 하늘이 비치면 테가 떠 보인다
+  for (const side of sides) for (const [a, b] of side.slice(0, 48)) {
+    const p = a.clone().lerp(b, 0.5), eye = new THREE.Vector3(0, 4, -20), v = p.clone().setY(p.y + 1.6 + (p.y > y0 + 0.05 ? 0.8 : 0.1)).sub(eye);
+    ray.set(eye, v.clone().normalize()); ray.far = v.length() + 6;
+    assert.ok(ray.intersectObjects([...skin, glow], false).length, `띠 위로 하늘이 비친다 ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`);
+  }
+});
+
 test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) => {
   const real = await jamsil();
   t.mock.method(console, 'warn', () => {});
