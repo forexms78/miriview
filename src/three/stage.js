@@ -68,6 +68,7 @@
 //   경기장(좌석 면 윤곽)을 남은 네모 안에 맞추고 그 가운데에 놓는다(카메라 view offset — 집기·project() 도 같이 따라간다).
 //   구역 보기는 가로만 (left - right)/2 옮겨 구역을 남은 폭의 가운데에 둔다(구도는 그대로). 좌석 시야는 옮기지 않는다.
 //   전부 0 이면 전과 같은 구도. 모드가 바뀌면 옮기는 양은 부드럽게 새 값으로 간다.
+//   avoid({name, game}, 저마다 [왼쪽, 위, 오른쪽, 아래] px)는 구역 보기에서만 쓴다 — 고른 구역이 글자에 걸리지 않게 가로로만 민다(거리와 전체 보기 구도는 그대로).
 //
 // setShown(false) — 화면에서 이 캔버스가 한 점도 안 보일 때. 그리기를 쉬고(깨워도 안 그린다. 구장 짓기와 상태 기억은 그대로 한다) true 가 오면 바로 다음 프레임부터 다시 그린다.
 //
@@ -247,6 +248,32 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
 
   // ---- 카메라 자리 ----
   const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+
+  // 구역 보기에서 고른 구역의 의자가 왼쪽 아래 이름을 벗어나는 데까지 오른쪽으로 미는 양(px). 오른쪽 위 대진 글자와 화면 끝을 넘지 않는 데까지만 민다 — 좁아서 둘 다 못 지키면 이름에 조금 걸린다
+  const dodge = { avoid: null, view: null, px: 0 };
+  function dodgePx() {
+    const s = model?.sectionById[payload?.sectionId];
+    if (!dodge.avoid || !view || look || !s) return 0;
+    if (dodge.view === view) return dodge.px;
+    dodge.view = view;
+    const { name, game } = dodge.avoid, GAP = 8, cam = new THREE.PerspectiveCamera(view.fov, camera.aspect, 0.1, 2000), p = new THREE.Vector3();
+    cam.position.set(...view.position);
+    cam.lookAt(...view.target);
+    cam.updateMatrixWorld();
+    let need = 0, room = Infinity;
+    s.rows.forEach((n, row) => { for (let q = 0; q < n; q++) {
+      const [x, y, z] = model.seatPosition(s.id, row, q);
+      let l = Infinity, r = -Infinity, t = Infinity, b = -Infinity; // 의자 하나가 화면에서 차지하는 네모
+      for (const dx of [-0.25, 0.25]) for (const dz of [-0.25, 0.25]) for (const h of [0, 0.88]) {
+        p.set(x + dx, y + h, z + dz).project(cam);
+        const px = ((p.x + 1) / 2) * width, py = ((1 - p.y) / 2) * height;
+        l = Math.min(l, px); r = Math.max(r, px); t = Math.min(t, py); b = Math.max(b, py);
+      }
+      if (b > name[1] && t < name[3]) need = Math.max(need, name[2] + GAP - l);
+      room = Math.min(room, (t < game[3] ? game[0] : width) - GAP - r);
+    } });
+    return (dodge.px = Math.max(0, Math.min(need, room)));
+  }
 
   function orbitPose() {
     const d = ringAt(orbit.fits, orbit.az, 300) * orbit.zoom;
@@ -703,7 +730,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     // 덮인 자리만큼 화면 옮기기 — 전체 보기·미리보기는 방위마다 구한 양, 구역 보기는 가로만 남은 폭의 가운데로
     // (세로 화면은 장면이 구역을 시트 위에 붙여 두므로 세로는 옮기지 않는다), 좌석 시야는 0
     const orbiting = mode === 'overview' || mode === 'preview', sk = shift.snap ? 1 : 1 - Math.exp(-dt * 6);
-    const dx = (orbiting ? ringAt(orbit.sx, orbit.az) : mode === 'section' ? (insets.left - insets.right) / 2 : 0) - shift.x, dy = (orbiting ? ringAt(orbit.sy, orbit.az) : 0) - shift.y;
+    const dx = (orbiting ? ringAt(orbit.sx, orbit.az) : mode === 'section' ? (insets.left - insets.right) / 2 + dodgePx() : 0) - shift.x, dy = (orbiting ? ringAt(orbit.sy, orbit.az) : 0) - shift.y;
     shift.x += dx * sk;
     shift.y += dy * sk;
     shift.late = Math.abs(dx) + Math.abs(dy) > 0.1; // 아직 옮기는 중
@@ -859,7 +886,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       sc?.setSignage(s);
     },
 
-    setInsets({ left = 0, right = 0, top = 0, bottom = 0 } = {}) {
+    setInsets({ left = 0, right = 0, top = 0, bottom = 0, avoid = null } = {}) {
+      if (avoid || dodge.avoid) { dodge.avoid = avoid; dodge.view = null; shift.snap ||= reducedMotion; wake(); }
       const next = { left, right, top, bottom };
       for (const k in next) next[k] = Math.max(0, Number(next[k]) || 0);
       if (Object.keys(next).every((k) => next[k] === insets[k])) return;

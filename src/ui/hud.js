@@ -97,6 +97,9 @@ function tierFrom(s) {
   return [...low].map(([t, p]) => `${esc(t)} ${won(p)}부터`).join(' · ');
 }
 
+// 눕힌 휴대폰의 구역 보기: 화면이 낮아 왼쪽 아래 이름이 고른 좌석 높이까지 올라온다 — 이때만 글자 자리를 3D 에 알려 구역을 옆으로 비키게 한다(패널이 열리면 이름은 숨는다)
+export const nameInWay = (s, height, narrow) => s.phase === 'section' && height <= 520 && !narrow && !s.panel && s.model?.sectionById[s.route.sectionId]?.kind === 'seats';
+
 export function infoView(s, fullscreen) {
   const fs = document.fullscreenEnabled
     ? `<button type="button" class="btn outline fs" data-act="fullscreen" data-key="fs">${icon(fullscreen ? 'shrink' : 'expand')}${fullscreen ? '전체 화면 끄기' : '전체 화면'}</button>`

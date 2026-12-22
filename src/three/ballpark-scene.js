@@ -296,13 +296,13 @@ const SEAT_W = 0.21, PAN = [0.38, 0.45, -0.15, 0.24], BACK = [0.42, 0.88, -0.08,
 const CHAIR = [[SEAT_W, ...PAN, 0], [SEAT_W, BACK[0], BACK[1], PAN[2] - BACK[3], PAN[2], BACK[2] / (BACK[1] - BACK[0])]];
 const CELL = [[0.25, 0, BACK[1], -0.32, PAN[3], 0]]; // 좌석 칸: 옆자리까지 절반씩(좌석 간격 0.5m), 바닥부터 등받이 위까지
 
-// 의자 한 개(+Z 를 본다): 앉는 판 + 뒤로 기운 등받이(20삼각형). low 는 판 윗면·등받이 앞면·윗면 세 장(6삼각형, 양면 재질).
+// 의자 한 개(+Z 를 본다): 앉는 판 + 뒤로 기운 등받이(20삼각형). low 는 판 윗면·등받이 앞면·윗면 세 장(6삼각형, 양면 재질, 등받이 두께는 가까운 의자만큼).
 // 면마다 밝기를 꼭짓점 색으로 조금 굽는다(판 밑·등받이 뒤가 한 단 어둡다) — low 에서는 이것이 그림자를 대신한다
 function chairGeometry(low) {
   const M = mesher(), W = SEAT_W;
   const n = (x, y, z) => { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; };
   const quad = (a, b, c, d, nrm, v) => M.flat(a, b, c, d, nrm, gray(v));
-  const [y0, y1, z0, z1] = PAN, [bb, bt, ft, th] = BACK;
+  const [y0, y1, z0, z1] = PAN, [bb, bt, ft, thick] = BACK, th = low ? 0.045 : thick;
   const fb = z0, fu = fb + ft, nf = n(0, -ft, bt - bb);
   quad([-W, y1, z0], [W, y1, z0], [W, y1, z1], [-W, y1, z1], [0, 1, 0], low ? 0.8 : 1);
   quad([-W, bb, fb], [W, bb, fb], [W, bt, fu], [-W, bt, fu], nf, 1);
@@ -322,7 +322,7 @@ function chairGeometry(low) {
   return g;
 }
 
-// 가까운 의자(좌석 시야에서 카메라 40m 안만, high): 한 몸으로 찍은 얇은 플라스틱 등받이(10° 뒤로 눕히고 허리 높이에서 8° 더 꺾음, 윗모서리를 반원으로 둥글림) + 앞 끝을 아래로 접은 얇은 좌판 + 왼쪽 옆 받침 판 하나(64삼각형).
+// 가까운 의자(좌석 시야에서 카메라 40m 안만, low 는 6m): 한 몸으로 찍은 얇은 플라스틱 등받이(10° 뒤로 눕히고 허리 높이에서 8° 더 꺾음, 윗모서리를 반원으로 둥글림) + 앞 끝을 아래로 접은 얇은 좌판 + 왼쪽 옆 받침 판 하나(64삼각형).
 // 치수는 chairGeometry 와 같은 상수라 좌석 집기 상자와 어긋나지 않는다. 면 밝기를 꼭짓점 색으로 굽는다 — 윗면 1, 앞면 0.7, 옆 0.6, 뒷면 0.5, 밑면 0.35
 function nearChairGeometry() {
   const M = mesher(), W = SEAT_W, T = 0.05, R = T / 2;
@@ -2554,11 +2554,11 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
       .replace('#include <color_vertex>', '#include <color_vertex>\n' + SEAT_VERT);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGlow;\nvarying vec3 vRow;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + rowShade('0.5', '0.8', ' + 0.4 * smoothstep(0.825, 0.845, vRow.x)') + '\ndiffuseColor.rgb = clamp(diffuseColor.rgb, 0.0, 1.0) * rowS;') // 묶는 까닭은 관중(crowdMat)과 같다
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + rowShade('0.5', '0.8', ' + 0.4 * smoothstep(0.825, 0.845, vRow.x)') + (low ? '\nrowS *= gl_FrontFacing ? 1.0 : 0.5; // 한 장짜리 등받이의 뒷면(가까운 의자 뒷면에 구운 밝기와 같다)' : '') + '\ndiffuseColor.rgb = clamp(diffuseColor.rgb, 0.0, 1.0) * rowS;') // 묶는 까닭은 관중(crowdMat)과 같다
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += clamp(vGlow, 0.0, 12.0) * rowS;')
       .replace('#include <lights_fragment_begin>', leak(roofK('vRow.z'))) // 좌석 시야의 지붕 그늘
       // 플라스틱 윤은 남기되 멀리서 좌석 색이 흰 반사로 바래지 않게 정반사를 줄인다(붉은 의자가 분홍으로 바래지 않게 하고, 가까운 의자의 윗모서리에만 짧은 반사를 남긴다). 스치는 각의 반사(F90)도 같이 줄인다 — 빼면 맞은편 탑 빛이 등판을 스칠 때 하얗게 덮는다
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nfloat gloss = 0.105 + 0.9 * (1.0 - smoothstep(15.0, 40.0, length(vViewPosition))) * smoothstep(0.82, 0.86, vRow.x);\nmaterial.specularColor *= gloss;\nmaterial.specularColorBlended *= gloss;\nmaterial.specularF90 *= gloss;');
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\nfloat gloss = 0.105 + ${low ? '0.0' : '0.9'} * (1.0 - smoothstep(15.0, 40.0, length(vViewPosition))) * smoothstep(0.82, 0.86, vRow.x);\nmaterial.specularColor *= gloss;\nmaterial.specularColorBlended *= gloss;\nmaterial.specularF90 *= gloss;`);
   };
   const chairs = new THREE.InstancedMesh(chairGeometry(low), seatMat, Math.max(1, seatCount));
   chairs.count = seatCount;
@@ -2629,9 +2629,9 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   }
   chairs.computeBoundingSphere();
   group.add(chairs);
-  // 가까운 의자(좌석 시야, high): view('seat') 뒤 update 가 (날아가는 도중에) 한 번, 카메라 40m 안 좌석(가까운 순 NEAR 개까지)을 이 메시로 옮기고 먼 의자 메시에서는 0 크기로 숨긴다.
+  // 가까운 의자(좌석 시야): view('seat') 뒤 update 가 (날아가는 도중에) 한 번, 카메라 40m(low 6m) 안 좌석(가까운 순 NEAR 개까지)을 이 메시로 옮기고 먼 의자 메시에서는 0 크기로 숨긴다.
   // 다음 좌석 시야까지 그대로 둔다(같은 자리·같은 색이라 멀리서도 차이가 없다). 줄마다 디딤판 앞 모서리에 밝은 콘크리트 띠(nearEdge)
-  const NEAR = 4096, NEAR_R = 40;
+  const NEAR = 4096, NEAR_R = low ? 6 : 40; // 휴대폰은 앞 몇 줄만
   const nearMat = low ? seatMat : seatMat.clone(), seatBase = seatMat.onBeforeCompile; // 플라스틱 결: 좌석 시야에서는 가까운 의자에만, 구역 보기에서는 고른 구역과 바로 옆에만(clone 은 onBeforeCompile 을 옮기지 않는다)
   if (surf) {
     nearMat.onBeforeCompile = (sh) => { seatBase(sh); wearSeat(sh, surf.u, 1); };
@@ -2648,7 +2648,7 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   nearEdge.material.onBeforeCompile = capped;
   near.count = nearEdge.count = 0;
   near.castShadow = near.receiveShadow = nearEdge.receiveShadow = true;
-  near.visible = nearEdge.visible = !low;
+  nearEdge.visible = !low;
   near.name = 'near';
   group.add(near, nearEdge);
   let nearIdx = [];
@@ -3020,7 +3020,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
         const q = model.seatPosition(s.id, p.row, p.seat);
         if (!q) return null;
         surf?.load();
-        if (!low) kitAt.next = [q, seatIndexOf(p)]; // 둘레의 의자는 update 가 옮긴다 — 가까이 보던 자리에서 떠날 때는 날아가는 도중에
+        kitAt.next = [q, seatIndexOf(p)]; // 둘레의 의자는 update 가 옮긴다 — 가까이 보던 자리에서 떠날 때는 날아가는 도중에
         if (!cur.seat) U.uMe.value.set(...q); // 앉으러 가는 비행은 처음부터 새 자리 둘레를 접는다. 앉아 있던 자리에서 떠날 때는 관중을 갈아 끼우는 장(showCrowd)에 바꾼다
         seatCrowd(q, seatIndexOf(p));
         cur.viewP = q;

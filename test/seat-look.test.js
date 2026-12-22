@@ -827,3 +827,13 @@ test('도시 건물: 잠실은 바닥이 길에 걸치지 않고, 다른 구장�
   for (const { id } of BALLPARKS) if (id !== 'jamsil') for (const quality of ['high', 'low']) { const { blocks, dots } = await city(id, quality); hash.update(cm(blocks.instanceMatrix.array)).update(cm(dots.array)); }
   assert.equal(hash.digest('hex'), '349870dce5b4d79e3df4061f1f12398e'); // 여덟 구장 배치 전부(1cm 까지) — 잠실 둘레를 고치기 전(153e215)과 같다. 배치를 일부러 바꿀 때만 고친다
 });
+
+test('휴대폰 좌석 시야: 바로 앞 몇 줄만 두께 있는 의자로 바꾸고, 나오면 되돌린다', async () => {
+  const m = buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil')), sc = await buildScene(m, { quality: 'low', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+  const near = sc.group.getObjectByName('near'), at = { sectionId: '101', row: 4, seat: 11 };
+  sc.view('seat', at, 0.46); sc.look('seat', true); sc.update(1 / 60, 0);
+  assert.ok(near.visible && near.count > 40 && near.count < 300, `가까운 의자 ${near.count}개`); // 하나에 64삼각형 — 휴대폰에서는 몇 줄을 넘기지 않는다
+  sc.view('section', { sectionId: '101' }, 0.46); sc.look('section', true); sc.update(1 / 60, 0);
+  assert.equal(near.count, 0);
+  sc.dispose();
+});

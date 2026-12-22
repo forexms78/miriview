@@ -53,7 +53,7 @@ const { createStage } = await import('../src/three/stage.js');
 const model = (id) => buildVenueModel(BALLPARKS.find((p) => p.id === id));
 const jamsil = model('jamsil'), gocheok = model('gocheok');
 function open(opt = {}) {
-  const [gl, st] = gl2(opt), canvas = Object.assign(element(), { getContext: () => gl, clientWidth: 1440, clientHeight: 900, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1440, height: 900 }) });
+  const [W, H] = opt.size ?? [1440, 900], [gl, st] = gl2(opt), canvas = Object.assign(element(), { getContext: () => gl, clientWidth: W, clientHeight: H, getBoundingClientRect: () => ({ left: 0, top: 0, width: W, height: H }) });
   const stage = createStage(canvas, { quality: opt.quality ?? 'high' });
   opened.push(stage);
   return { stage, st, canvas };
@@ -327,5 +327,26 @@ test('안 보이는 동안(setShown false)은 무엇을 해도 그리지 않고,
   const { drawn, venue, mode, at } = await first;
   assert.ok(drawn > 50, `첫 프레임이 그린 것 ${drawn}`);
   assert.deepEqual([venue, mode, at], ['jamsil', 'overview', true]);
+  stage.dispose();
+});
+
+test('눕힌 휴대폰: 글자 자리(avoid)를 알리면 구역 보기만 옆으로 비키고, 좌석 시야 · 전체 보기의 구도는 그대로다', async () => {
+  const { stage } = open({ size: [900, 390] }), m = model('munhak'), rest = (ms) => new Promise((res) => setTimeout(res, ms)), off = () => -(stage.camera.view?.enabled ? stage.camera.view.offsetX : 0);
+  const avoid = { name: [142, 192, 441, 246], game: [647, 22, 872, 78] }, seat = { sectionId: '401B', row: 3, seat: 4 };
+  let last = 0;
+  stage.on('frame', () => (last = performance.now()));
+  const still = async () => { last = performance.now(); while (!stage.state.settled || performance.now() - last < 600) await rest(50); }; // 다 옮기고 나면 그리기를 멈춘다
+  await stage.setVenue(m, { signage: { title: 'LG 트윈스 vs 두산 베어스' } });
+  const go = async (mode, at, ins) => { stage.setInsets(ins); stage.setMode(mode, at); await still(); return [off(), ...stage.camera.position.toArray(), ...stage.camera.quaternion.toArray()].map((v) => Math.round(v * 100) / 100); };
+  const plain = {};
+  for (const [mode, at] of [['overview'], ['section', seat], ['seat', seat]]) plain[mode] = await go(mode, at, {});
+  for (const v of [plain.section[0], plain.seat[0]]) assert.ok(Math.abs(v) < 1); // 멈춘 화면을 여러 번 겹쳐 그리며 반 화소씩 흔든다
+  const near = (a, b, msg) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 0.6, `${msg} ${a} / ${b}`));
+  for (const [mode, at] of [['overview'], ['seat', seat]]) near(await go(mode, at, { avoid }), plain[mode], mode);
+  const [px, ...pose] = await go('section', seat, { avoid });
+  near(pose, plain.section.slice(1), '카메라 자리');
+  assert.ok(px > 40 && px < 120, `옮긴 양 ${px}`);
+  const s = m.sectionById['401B'];
+  s.rows.forEach((n, row) => { for (const q of [0, n - 1]) { const [x, y, z] = m.seatPosition(s.id, row, q), p = stage.project([x, y + 0.5, z]); assert.ok(p.x < 892 && !(p.x < 441 && p.y > 192 && p.y < 246) && !(p.x > 647 && p.y < 78), `${row}열 ${p.x} ${p.y}`); } });
   stage.dispose();
 });

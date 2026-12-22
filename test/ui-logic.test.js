@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { parse } from '../src/router.js';
 import { venueById, won } from '../src/ui/common.js';
 import { state, set, cleanOrders, loadOrders, eventFor } from '../src/store.js';
-import { dayGroups, topView } from '../src/ui/hud.js';
+import { dayGroups, topView, nameInWay } from '../src/ui/hud.js';
 
 test('주소 해석 — 깨진 % 는 던지지 않고, 객체 기본 이름은 경기장이 아니다', () => {
   assert.deepEqual(parse('#/v/%'), { name: 'venue', venueId: '%', sectionId: null, row: null, seat: null });
@@ -85,4 +85,12 @@ test('표의 날짜 묶음 — 이어진 날 묶음, 요일이 정해진 표는 
   assert.deepEqual(ids({ dayCount: 2 }), ['d1,d2', 'd2,d3']);
   assert.deepEqual(ids({ dayCount: 3 }), ['d1,d2,d3']);
   assert.deepEqual(ids({ dayCount: 1, dayIds: ['d2'] }), ['d2']);
+});
+
+test('이름을 피해 구역을 옮기는 것은 눕힌 휴대폰의 구역 보기뿐이다', () => {
+  const s = { phase: 'section', panel: null, route: { sectionId: 'a' }, model: { sectionById: { a: { kind: 'seats' }, b: { kind: 'area' } } } };
+  for (const h of [375, 390, 430, 520]) assert.equal(nameInWay(s, h, false), true, `높이 ${h}`);
+  for (const h of [521, 768, 900]) assert.equal(nameInWay(s, h, false), false, `높이 ${h}`);
+  assert.equal(nameInWay(s, 390, true), false, '세로 화면');
+  for (const p of [{ phase: 'overview' }, { phase: 'seat' }, { phase: 'home' }, { panel: 'cart' }, { route: { sectionId: 'b' } }]) assert.ok(!nameInWay({ ...s, ...p }, 390, false), JSON.stringify(p));
 });
