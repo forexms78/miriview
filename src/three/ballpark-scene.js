@@ -1439,12 +1439,14 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     endCap(DG, g, 'infield', dg.t[1], 1, cap, dugRoof);
   }
   if (real) group.add(kitDugout(kit, g, dugUp, kitMats));
-  // 홈 뒤 그물: 가장 앞 내야 층의 앞벽 위, 양쪽 더그아웃 사이. 5cm 눈의 옅은 그물 면(높이 5.5m) + 12m 마다 가는 그물 기둥(홈 바로 뒤 가운데는 비운다 — 홈 뒤 좌석 시야 한가운데를 세로로 가르지 않게) + 맨 위 줄(기둥은 가는 은회색. 맨 위 줄은 뺐다)
+  // 홈 뒤 그물: 가장 앞 내야 층의 앞벽 위, 양쪽 더그아웃 사이(잠실은 더그아웃의 홈 쪽 끝까지). 5cm 눈의 옅은 그물 면(높이 5.5m) + 12m 마다 가는 그물 기둥(홈 바로 뒤 가운데는 비운다 — 홈 뒤 좌석 시야 한가운데를 세로로 가르지 않게) + 맨 위 줄(기둥은 가는 은회색. 맨 위 줄은 뺐다)
   const SILVER = color('#aeb6c4'); // 그물 줄·기둥: 조명을 받는 은회색(검은 줄은 하늘에 걸린 전선으로 읽혔다)
   if (lowest && g.dugouts.length) {
     const fw = lowest.bands[0].d[0] - 0.3, y0 = lowest.bands[0].y[0] + 0.75, NH = 5.5;
-    const t0 = Math.max(Math.min(...g.dugouts.map((d) => d.t[0])), lowest.spans[0][0]);
-    const t1 = Math.min(Math.max(...g.dugouts.map((d) => d.t[1])), lowest.spans[lowest.spans.length - 1][1]);
+    // 잠실의 끝 기둥은 더그아웃의 홈 쪽 끝에서 가장 가까운 통로에 선다(2017 · 2018 사진: 더그아웃 지붕이 시작하는 자리의 통로 앞). 좌석 앞에 세우면 그 앞줄 화면의 40% 를 덮는다
+    const aisle = (t) => lowest.bands[0].aisles.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a)), [d0, d1] = g.dugouts;
+    const t0 = jamsil ? aisle(d0.t[1]) : Math.max(Math.min(...g.dugouts.map((d) => d.t[0])), lowest.spans[0][0]);
+    const t1 = jamsil ? aisle(d1.t[0]) : Math.min(Math.max(...g.dugouts.map((d) => d.t[1])), lowest.spans[lowest.spans.length - 1][1]);
     if (t1 > t0) {
       const ts = tSamples(g, 'infield', t0, t1, fw, 2), netD = real ? fw + 0.05 : fw - 0.06; // 모형 기둥은 난간 벽 가운데에 서고 그물은 그 앞면에 붙는다
       sweep(M, g, 'infield', ts, [{ a: [netD, y0], b: [netD, y0 + NH], kind: 'net', v: [0, NH / PERIOD.net] }]); // 맨 위 줄은 두지 않는다 — 1열에서 밝은 하늘을 끝에서 끝까지 가르는 선만 남았다

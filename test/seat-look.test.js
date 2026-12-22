@@ -378,6 +378,10 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
     assert.ok(real.all(re).some((o) => o.count > 0), `${n} 이 없다`);
     assert.equal(old.all(re).length, 0);
   }
+  // 그물 끝 기둥 둘은 통로 앞에 선다 — 좌석 앞에 서면 그 앞줄의 화면을 40% 까지 덮는다
+  const ends = spots(real.all(/^net_mast\.steel_dark$/)[0]);
+  assert.equal(ends.length, 2);
+  for (const v of ends) assert.ok(b.aisles.some((a) => { const p = g.pointAt(L.curve, a, b.d[0] - 0.15); return Math.hypot(p.x - v.x, p.z - v.z) < 0.05; }), `기둥 ${v.x}, ${v.z}`);
   assert.deepEqual([real, old].map((x) => x.all(/^lamp_panel$/).length), [0, 1]);
   // 격자 탑의 머리를 뒤에서 보면 등갓 사이가 비친다(통짜 판이면 전체 보기에서 새까만 판이 좌석을 가린다)
   const [rack] = old.all(/^lamp_rack$/), dir = new THREE.Vector3(Math.sin(l.yaw), -Math.tan(0.36), Math.cos(l.yaw)).normalize();
