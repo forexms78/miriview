@@ -264,7 +264,7 @@ body[data-phase="section"] #top:has(.game-btn) { background: linear-gradient(to 
 .map-src { position: fixed; right: var(--pad); bottom: 10px; line-height: 16px; opacity: 1; text-decoration: none; text-shadow: var(--shadow); visibility: visible; }
 body:not([data-panel=""]) .map-src { right: calc(var(--panel-w) + var(--pad)); }
 #home .map-src { bottom: calc(var(--pad) + 58px); }
-@media (max-width: 1360px) { #info .map-src { position: static; order: -1; margin: 0 0 -10px; visibility: inherit; } } /* 패널이 정보 글을 가리면 같이 숨는다 */
+@media (max-width: 1360px), (orientation: portrait) { #info .map-src { position: static; order: -1; margin: 0 0 -10px; visibility: inherit; } } /* 패널이 정보 글을 가리면 같이 숨는다 */
 
 /* 오른쪽 아래 — 글자 단추 줄 + 주 단추 */
 #actions {
