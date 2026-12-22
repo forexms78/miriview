@@ -167,7 +167,7 @@ test('좌석 시야를 드나드는 비행은 끊기지 않는다', async () => 
       sc.update(1 / 60, i / 60);
       const now = bright();
       for (const [p, v] of now) assert.ok(Math.abs(v / before.get(p) - 1) < 0.15, `${name} ${i}프레임: 탑 밝기 ${(v / before.get(p)).toFixed(2)}배`);
-      const swapped = towers.some((l, k) => l.userData.p !== posts[k]);
+      const swapped = towers.some((l, k) => l.castShadow && l.userData.p !== posts[k]); // 그늘을 드리우는 두 등만 — 나머지는 순서가 바뀌어도 탑마다의 빛이 같다
       if (swapped) swaps++;
       if (sc.shadowDirty && (swapped || !step)) assert.ok(towers[0].shadow.intensity <= 0.1, `${name} ${i}프레임: 그림자가 걸린 채 다시 구웠다(${towers[0].shadow.intensity})`);
       sc.shadowDirty = false;
@@ -328,7 +328,7 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
   const old = await jamsil();
   t.mock.restoreAll();
   const names = ['rail_aisle.steel_dark', 'rail_front_low.steel_dark', 'bullpen_fence.steel_dark', 'net_mast.steel_dark', 'roof_girder.steel', 'tower_head.steel', 'tower_head_outfield.steel', 'floodlight_far.lamp'];
-  const g = real.m.geo, L = g.tiers.find((x) => x.id === 'L'), U = g.tiers.find((x) => x.canopy), fw = L.bands[0].d[0] - 0.3, top = L.bands[0].y[0] + 0.75, roofY = U.canopy.y + 2.5, [b] = L.bands, q = g.pointAt(L.curve, b.aisles[1], b.d[0] + 1.5 * L.rowDepth), l = g.lights[2];
+  const g = real.m.geo, L = g.tiers.find((x) => x.id === 'L'), U = g.tiers.find((x) => x.canopy), fw = L.bands[0].d[0] - 0.3, top = L.bands[0].y[0] + 0.75, roofY = U.canopy.y + 2.5, [b] = L.bands, q = g.pointAt(L.curve, b.aisles[1], b.d[0] + 1.5 * L.rowDepth), l = g.lights.at(-1);
   const ring = (d) => { const P = Array.from({ length: 6001 }, (_, k) => g.pointAt('infield', k / 6000, d)); return (x, z) => P.some((p) => Math.hypot(p.x - x, p.z - z) < 0.08); };
   // 옛 모양의 꼭짓점이 놓이던 자리 [메시, 높이, 자리]
   const before = {
@@ -350,6 +350,13 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
     assert.equal(old.all(re).length, 0);
   }
   assert.deepEqual([real, old].map((x) => x.all(/^lamp_panel$/).length), [0, 1]);
+  // 조명탑 여섯: 지붕 위 넷, 외야 기둥 탑 둘과 그 광고판 넷. 전체 보기의 그늘은 외야 탑이 맡는다(지붕 위 탑이 맡으면 제 지붕 그늘이 내야를 가른다)
+  assert.deepEqual([/^tower_head\.steel$/, /^tower_head_outfield\.steel$/].map((re) => real.all(re)[0].count), [4, 2]);
+  assert.equal(real.all(/^tower_board$/)[0].geometry.attributes.position.count, 4 * 4);
+  real.sc.look('overview', true); real.sc.update(1 / 60, 0);
+  const keys = []; real.sc.group.traverse((o) => { if (o.isSpotLight && o.castShadow && o.userData.p) keys.push(o.position); });
+  assert.equal(keys.length, 2);
+  for (const p of keys) assert.ok(g.lights.slice(4).some((q) => Math.hypot(p.x - q.x, p.z - q.z) < 0.1), `그늘 등 ${p.x} ${p.z}`);
   // 번짐(빛무리)은 모형 램프 높이에서 난다
   const lamps = spots(real.all(/^floodlight_far\.lamp$/)[0]);
   const halos = [];

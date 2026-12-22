@@ -31,7 +31,7 @@
 //   zoneRules  위에서부터 처음 맞는 규칙의 등급 {zoneId, tier?, band?, from, to}. from~to 는 구역 가운데의 곡선 t
 //              참고(내야 곡선): 홈 뒤 0.43~0.57, 1·3루 베이스 옆 0.31·0.69, 파울라인 45m 0.235·0.765
 //   scoreboard 전광판 {at(외야 곡선 t), width, height}
-//   lights     조명탑 {count} — 0 이면 없음(돔)
+//   lights     조명탑 {count, at?} — 0 이면 없음(돔). at 은 사진으로 확인한 자리 [[곡선, t], ...] — 없으면 내야 둘 + 외야에 고르게
 //   seatWord   관중석에 좌석 색으로 쓰는 큰 글자(구장 영문 이름) — 3D 장면만 쓴다
 //   seatColors 실제 의자 색(낮 알베도, 3D 장면만 쓴다) [{tier?, band?, from?, to?, color}] — 위에서부터 처음 맞는 규칙. from~to 는 구역 가운데의 곡선 t(zoneRules 와 같은 꼴, 없으면 층 전체).
 //              확인한 색만 적는다. 확인 못 한 곳은 이웃 색을 쓰고 '미확인' 주석을 단다. 없는 구장은 장면 기본 파랑
@@ -113,7 +113,7 @@ export const BALLPARKS = [
       { tier: 'OF', color: '#19623e' }, // 그린: 잔디와 갈리게 청록 쪽으로 10° 돌리고 명도 ×0.8
     ],
     scoreboard: { at: 0.5, width: 30, height: 12 },
-    lights: { count: 6 },
+    lights: { count: 6, at: [['infield', 0.12], ['infield', 0.33], ['infield', 0.67], ['infield', 0.88], ['outfield', 0.28], ['outfield', 0.72]] }, // 지붕 위 넷(폴 쪽 끝 · 1·3루 옆), 외야는 전광판 양옆 둘
     games: [
       { id: 'g1', home: 'LG 트윈스', away: '두산 베어스', dateLabel: '4.3(토)', time: '17:00', dayType: E },
       { id: 'g2', home: '두산 베어스', away: 'KIA 타이거즈', dateLabel: '4.7(수)', time: '18:30', dayType: W },

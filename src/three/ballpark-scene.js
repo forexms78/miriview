@@ -21,7 +21,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAP, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitGirders, kitFront, kitNet, kitBullpen, railFits, towerY } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
-import { drawGround, drawBoard, drawRibbon, drawWord, paint, padTexture, adAtlas, AD_COUNT, roomTexture, lampTexture, NUM, NAVY, TRACK_SEAT } from './ballpark-paint.js';
+import { drawGround, drawBoard, drawRibbon, drawWord, paint, padTexture, adAtlas, towerAds, AD_COUNT, roomTexture, lampTexture, NUM, NAVY, TRACK_SEAT } from './ballpark-paint.js';
 
 const D2R = Math.PI / 180;
 const color = (hex) => new THREE.Color(hex);
@@ -716,7 +716,7 @@ export async function buildScene(model, { quality, signage, step }) {
     const p = posts[best[1]], q = posts.splice(best[2], 1)[0];
     posts[best[1]] = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, z: (p.z + q.z) / 2 };
   }
-  for (const p of posts) p.w = g.dome ? 0.7 : 0.85 + 0.15 * THREE.MathUtils.smoothstep(p.x - center[0], -30, 30); // 돔은 고리 등 여섯이 고르다(원뿔이 겹쳐 더해지므로 하나는 약하게)
+  for (const [i, p] of posts.entries()) p.w = g.dome ? 0.7 : model.data.lights.at ? (lamps[i].on ? 0.9 : 1) : 0.85 + 0.15 * THREE.MathUtils.smoothstep(p.x - center[0], -30, 30); // 돔은 고리 등 여섯이 고르다(원뿔이 겹쳐 더해지므로 하나는 약하게). 자리를 사진에서 딴 구장은 외야 탑이 앞선다 — 전체 보기의 그늘을 지붕 위 탑이 맡으면 제 지붕의 그늘이 내야를 반으로 가른다
   const fc = [0, -model.data.field.center * 0.45]; // 그라운드 가운데(홈과 가운데 담장 사이)
   const towers = posts.map(() => {
     const s = new THREE.SpotLight(new THREE.Color(0.86, 0.93, 1), 0, radius * TOWER.reach, (g.dome ? 33 : TOWER.angle) * D2R, 1, g.dome ? 0 : TOWER.decay);
@@ -735,7 +735,7 @@ export async function buildScene(model, { quality, signage, step }) {
     light.position.set(p.x, p.y, p.z);
     light.target.position.set(...p.aim);
     light.userData.w = p.w;
-    light.userData.wSeat = g.dome ? p.w : 0.42 + 0.78 * THREE.MathUtils.smoothstep(p.x - center[0], -30, 30); // 좌석 시야: 1루 쪽 탑이 확실한 주광이라 그 앞 외야에 밝은 자리가 진다
+    light.userData.wSeat = g.dome ? p.w : model.data.lights.at ? 1 : 0.42 + 0.78 * THREE.MathUtils.smoothstep(p.x - center[0], -30, 30); // 좌석 시야: 1루 쪽 탑이 확실한 주광이라 그 앞 외야에 밝은 자리가 진다. 탑 자리를 사진에서 딴 구장은 실제처럼 탑마다 같은 세기다
   };
   towers.forEach((l, i) => place(l, posts[i]));
   // 그림자는 앞의 두 등만 드리운다(여섯 다 켜면 프레임이 25ms 로 는다) — 어느 탑에 붙일지는 aim 이 모드마다 고른다
@@ -1972,6 +1972,13 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
     if (real) {
       lampMat = kitMats.lamp;
       group.add(kitTowers(kit, lamps, kitMats));
+      // 외야 탑의 기둥 셋 사이마다 세로 광고판(7 × 9m) 하나씩(앞면만 — 뒤에서 보는 화면이 없다)
+      const boards = lamps.filter((l) => !l.on).flatMap((l, i) => [-3.83, 3.83].map((dx, j) => {
+        const geo = new THREE.PlaneGeometry(6.9, 8.9), uv = geo.attributes.uv;
+        for (let k = 0; k < 4; k++) uv.setX(k, (((i * 2 + j) % 4) + uv.getX(k)) / 4);
+        return geo.translate(dx, -6.8, 0.25).rotateY(l.yaw).translate(l.x, l.H, l.z);
+      }));
+      if (boards.length) group.add(Object.assign(new THREE.Mesh(mergeGeometries(boards), basic({ map: towerAds(), color: gray(0.5) })), { name: 'tower_board' }));
     } else {
       solid(mergeGeometries(heads), dark);
       lampMat = basic({ map: lampTexture(), color: new THREE.Color(3.2, 3.3, 3.6) });

@@ -429,6 +429,16 @@ function adCanvas(navy = false) {
   return c;
 }
 export const adAtlas = (navy = false) => texture(adCanvas(navy));
+// 외야 조명탑 기둥 사이의 세로 광고판 넷(한 칸 256 × 330) — 같은 광고의 그림과 이름을 위아래로 옮겨 놓는다
+export const towerAds = () => paint(1024, 330, (x) => {
+  const c = adCanvas();
+  [0, 5, 7, 1].forEach((k, i) => {
+    const ox = (k % 2) * 1024, oy = Math.floor(k / 2) * 256;
+    x.drawImage(c, ox + 2, oy + 2, 4, 4, i * 256, 0, 256, 330); // 바탕색
+    x.drawImage(c, ox + 40, oy + 10, 220, 236, i * 256 + 48, 30, 160, 172);
+    x.drawImage(c, ox + 262, oy + 40, 520, 200, i * 256 + 16, 214, 230, 88);
+  });
+});
 
 // 층 사이 방의 안쪽 벽(발광 면): 천장 등이 위에서 비춘다 — 위가 밝고 아래로 가라앉는다. 길게 보면 밝기가 조금씩 다르고 꺼진 칸이 섞인다
 export const roomTexture = () => paint(512, 64, (x) => {
