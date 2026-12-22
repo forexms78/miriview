@@ -18,7 +18,7 @@
 //          가까운 좌석 어둠과 발광 끔(카메라에서 25~90m — 거리로 정해, 좌석에서 날아오르는 첫 프레임에 앞 좌석이 하얗게 타지 않는다. 가까이 보는 동안과 나가는 비행에만 걸고 전체 보기에 도착하면 푼다, uGate), 돔 천장 등 고리와 안쪽 벽의 빛(uLit), 담장 패드 무늬, 방 안벽 밝기, 도시 창 불빛 대시
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CAP, loadKit, kitSeats, kitRails, kitTowers, kitGirders, kitFront, kitNet, kitBullpen, railFits, towerY } from './kit.js';
+import { CAP, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitGirders, kitFront, kitNet, kitBullpen, railFits, towerY } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
 import { drawGround, drawBoard, drawRibbon, drawWord, paint, padTexture, adAtlas, AD_COUNT, roomTexture, lampTexture, NUM, NAVY, TRACK_SEAT } from './ballpark-paint.js';
@@ -42,6 +42,7 @@ const KIND = {
   cream: ['conc', color('#6a675d')], stair: ['conc', color('#3a3f49')], // 잠실의 크림색 콘크리트 벽과 그 계단
 };
 const WALK_LIT = new THREE.Color(0.06, 0.06, 0.065), WALK_LAMP = new THREE.Color(0.55, 0.38, 0.2), LINE = KIND.strip[1].clone().multiplyScalar(3), HALO = KIND.strip[1].clone().multiplyScalar(0.17), RIM_LINE = KIND.strip[1].clone().multiplyScalar(0.35), AISLE = color('#8f9ab2'), AISLE_RISER = color('#3a4560'), LENS = new THREE.Color(2.6, 2.8, 3.2), DOOR = new THREE.Color(0.85, 0.92, 1.1), DOOR_LOW = new THREE.Color(0.13, 0.16, 0.23);
+const CREAM = color('#696969'); // 잠실 출입구의 칠: 회색에 가까운 크림색(항공 · 야간 사진) — 좌석 시야에서는 콘크리트 색(REAL.conc)이 되어 따뜻한 기가 돈다
 // 좌석 색(알베도) — 파랑 한 계열. 강조 색은 셰이더 상수
 const SEAT = {
   word: color('#e6f0ff'), openFree: color('#00b4f5'), hover: color('#3fd8ff'),
@@ -114,6 +115,15 @@ function mesher() {
         const at = (v, e) => [v[0] + e[0], v[1] + e[1], v[2] + e[2]];
         this.flat(at(a, o), at(b, o), at(b, q), at(a, q), nn, col);
       }
+    },
+    // 옆모습 prof([[d, y]…] 둘레 순서)를 옆으로 s0~s1 만큼 민 덩어리. P(d, y, side) 는 자리를 돌려주는 함수(통로 계단과 같은 꼴)
+    prism(P, prof, s0, s1, col) {
+      const O = P(0, 0, 0), N = (...v) => P(...v).map((x, i) => x - O[i]), V = prof.map((v) => new THREE.Vector2(...v)), way = Math.sign(THREE.ShapeUtils.area(V));
+      prof.forEach(([d0, y0], i) => {
+        const [d1, y1] = prof[(i + 1) % prof.length], l = Math.hypot(d1 - d0, y1 - y0) * way;
+        this.flat(P(d0, y0, s0), P(d1, y1, s0), P(d1, y1, s1), P(d0, y0, s1), N((y1 - y0) / l, (d0 - d1) / l, 0), col);
+      });
+      for (const t of THREE.ShapeUtils.triangulateShape(V, [])) for (const [x, n] of [[s0, -1], [s1, 1]]) this.tri(...t.map((i) => P(...prof[i], x)), N(0, 0, n), col);
     },
     get count() { return p.length / 3; },
     geometry() {
@@ -1106,9 +1116,9 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
       const n = band.rowTo - band.rowFrom + 1, dep = tier.rowDepth, rise = tier.rise;
       // 출입구: 줄이 8 넘는 밴드의 세로 통로 하나 걸러 하나에, 통로 폭의 낮은 상자(계단실 머리)와 불 켜진 문.
       // 높이는 의자 등받이(0.88m)만큼만 — 사람 키로 세우면 옆·뒷자리 좌석 시야에서 그라운드를 통째로 가린다(상자 윗면이 눈높이 바로 밑에서 6m 를 뻗는다)
-      const HB = 0.9, nv = Math.ceil(HB / rise), r0 = Math.min(Math.floor(n * 0.42), n - nv - 1);
+      const HB = 0.9;
       band.aisles.forEach((a, ai) => {
-        const q = g.pointAt(tier.curve, a, 0), fn = [-q.nx, 0, -q.nz];
+        const q = g.pointAt(tier.curve, a, 0), fn = [-q.nx, 0, -q.nz], r0 = vomitoryRow(n, rise, ai);
         const P = (d, y, side) => [q.x + q.nx * d + q.nz * side, y, q.z + q.nz * d - q.nx * side];
         // 통로 계단: 한 줄에 반 단씩 두 칸(밝은 디딤판, 조금 어두운 챌판). uv.x 에 그 줄의 지붕 그늘을 싣는다(좌석 aLit.x 와 같은 식 — 통로가 좌석보다 밝게 뜨지 않게)
         // 잠실은 맨 앞줄 칸을 뺀다 — 면을 앞으로 당겨 그려(polygonOffset) 낮은 데서 보면 앞 담장의 글자 위로 흰 줄이 비친다
@@ -1122,11 +1132,22 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
         }
         // 통로 가운데 손잡이(다섯 줄에 세 줄 길이, 사이는 건너는 틈) — 잠실 아래층 통로에도 있다(Commons 'Doosan v LG Audience' 2008)
         if (!(kit && railFits(tier))) for (let r = 1; r + 3 < n; r += 5) {
+          if (jamsil && railCuts(r, r0)) continue; // 출입구를 가로지르는 것은 뺀다
           const a0 = P(band.d[0] + (r + 0.5) * dep, band.y[0] + r * rise + 0.95, 0), a1 = P(band.d[0] + (r + 3.5) * dep, band.y[0] + (r + 3) * rise + 0.95, 0);
           M.steel.beam(a0, a1, 0.05, KIND.rail[1]);
           for (const e of [a0, a1]) M.steel.beam([e[0], e[1] - 0.95, e[2]], e, 0.04, KIND.rail[1]);
         }
-        if (n < 8 || ai % 2 || r0 < 1) return;
+        if (r0 < 0) return;
+        if (jamsil) {
+          // 잠실: 단을 따라 세 줄을 오르는 크림색 옆벽 둘 + 셋째 줄의 어두운 입구와 그 머리(항공 사진). 문이 아니라 계단이 내려가는 구멍이라 불빛이 없다.
+          // 윗면은 그 줄 디딤판 위 0.9m 아래(뒷자리 시야). 옆벽 사이로 통로 계단이 보인다
+          const d0 = band.d[0] + r0 * dep, y0 = band.y[0] + r0 * rise, Q = (d, y, side) => P(d0 + d, y0 + y, side), D = 3 * dep, y2 = 2 * rise, T = y2 + 0.898, s = rise / dep, h = 0.896 - rise;
+          for (const [a, b] of [[-0.62, -0.5], [0.5, 0.62]]) M.conc.prism(Q, [[0, 0], [dep, 0], [D, y2], [D, h + s * D], [0, h]], a, b, CREAM);
+          M.conc.prism(Q, [[D - 0.6, T - 0.14], [D - 0.6, T], [D, T], [D, y2], [D - 0.42, y2], [D - 0.42, T - 0.14]], -0.62, 0.62, CREAM);
+          M.conc.flat(Q(D - 0.46, y2, -0.51), Q(D - 0.46, y2, 0.51), Q(D - 0.46, T - 0.13, 0.51), Q(D - 0.46, T - 0.13, -0.51), fn, KIND.screen[1]);
+          for (const e of [-0.47, 0.47]) M.steel.beam(Q(0.06, h - 0.05, e), Q(D - 0.57, h + s * (D - 0.63) - 0.05, e), 0.03, KIND.rail[1]);
+          return;
+        }
         const dA = band.d[0] + r0 * dep, dB = dA + (HB / rise) * dep, yA = band.y[0] + r0 * rise, top = yA + HB, H = 0.62, col = KIND.box[1];
         M.conc.flat(P(dA, yA, -H), P(dA, yA, H), P(dA, top, H), P(dA, top, -H), fn, col);
         M.conc.flat(P(dA - 0.2, top, -H), P(dA - 0.2, top, H), P(dB, top, H), P(dB, top, -H), up, KIND.cap[1]);
@@ -2021,7 +2042,7 @@ $2`);
   const truss = solid(M.truss.geometry(), steel, false);
   truss.name = 'truss';
   if (girders.length) group.add(...girders);
-  if (kit) group.add(kitRails(kit, g, kitMats));
+  if (kit) group.add(kitRails(kit, g, kitMats, jamsil));
   if (real) group.add(kitFront(kit, g, lowest, kitMats), kitBullpen(kit, kitMats));
   // 통로 계단은 전체 보기에서 스스로 빛나 그릇의 방사형 짜임이 흰 선으로 읽힌다(update 가 좌석 발광과 같이 올리고 내린다)
   // 좌석·통로 셰이더가 같은 탑 자리·겨냥으로 빛 받는 만큼을 셈한다(towerKey). 세기는 합이 1 이 되게 나눠 탑 수가 달라도 같은 눈금이고(돔은 모든 면이 천장 등을 마주 봐 값이 커서 0.85 로 맞춘다), 빈 칸은 0. 돔 블록이 탑 자리를 옮길 수 있어 그 뒤(재질을 짓기 직전)에 읽는다

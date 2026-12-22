@@ -130,10 +130,19 @@ export function kitSeats(kit, model, chairs, mats) {
 
 // 통로 손잡이(mats = { steel_dark }): 1층 기울기(21도 · 줄 깊이 0.85)에 맞춘 모형이라 그런 층에만 놓는다. 다섯 줄에 세 줄 길이, 챌판에서 0.24 뒤(기둥 셋이 디딤판에 선다)
 export const railFits = (tier) => tier.curve === 'infield' && Math.abs(tier.rise - 0.3263) < 0.002 && Math.abs(tier.rowDepth - 0.85) < 0.002;
-export function kitRails(kit, g, mats) {
+// n 줄 밴드에서 출입구가 서는 첫 줄(없으면 -1) — 줄이 8 넘는 밴드의 세로 통로 하나 걸러 하나
+export const vomitoryRow = (n, rise, aisle) => {
+  const r0 = Math.min(Math.floor(n * 0.42), n - Math.ceil(0.9 / rise) - 1);
+  return n < 8 || aisle % 2 || r0 < 1 ? -1 : r0;
+};
+// r 줄에서 시작하는 통로 손잡이(네 줄에 걸친다)가 r0 줄에서 세 줄을 오르는 잠실 출입구를 가로지르는가
+export const railCuts = (r, r0) => r0 > 0 && r <= r0 + 2 && r + 3 >= r0;
+export function kitRails(kit, g, mats, vomitory) {
   const group = new THREE.Group(), list = [];
-  for (const tier of g.tiers.filter(railFits)) for (const b of tier.bands) for (const t of b.aisles) {
-    for (let r = 1; r + 3 < b.rowTo - b.rowFrom + 1; r += 5) {
+  for (const tier of g.tiers.filter(railFits)) for (const b of tier.bands) for (const [ai, t] of b.aisles.entries()) {
+    const n = b.rowTo - b.rowFrom + 1;
+    for (let r = 1; r + 3 < n; r += 5) {
+      if (vomitory && railCuts(r, vomitoryRow(n, tier.rise, ai))) continue;
       const p = g.pointAt(tier.curve, t, b.d[0] + r * tier.rowDepth + 0.24);
       list.push(at(p.x, b.y[0] + r * tier.rise, p.z, Math.atan2(-p.nx, -p.nz)));
     }

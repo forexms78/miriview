@@ -328,7 +328,7 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
   const old = await jamsil();
   t.mock.restoreAll();
   const names = ['rail_aisle.steel_dark', 'rail_front_low.steel_dark', 'bullpen_fence.steel_dark', 'net_mast.steel_dark', 'roof_girder.steel', 'tower_head.steel', 'tower_head_outfield.steel', 'floodlight_far.lamp'];
-  const g = real.m.geo, L = g.tiers.find((x) => x.id === 'L'), U = g.tiers.find((x) => x.canopy), fw = L.bands[0].d[0] - 0.3, top = L.bands[0].y[0] + 0.75, roofY = U.canopy.y + 2.5, [b] = L.bands, q = g.pointAt(L.curve, b.aisles[0], b.d[0] + 1.5 * L.rowDepth), l = g.lights[2];
+  const g = real.m.geo, L = g.tiers.find((x) => x.id === 'L'), U = g.tiers.find((x) => x.canopy), fw = L.bands[0].d[0] - 0.3, top = L.bands[0].y[0] + 0.75, roofY = U.canopy.y + 2.5, [b] = L.bands, q = g.pointAt(L.curve, b.aisles[1], b.d[0] + 1.5 * L.rowDepth), l = g.lights[2];
   const ring = (d) => { const P = Array.from({ length: 6001 }, (_, k) => g.pointAt('infield', k / 6000, d)); return (x, z) => P.some((p) => Math.hypot(p.x - x, p.z - z) < 0.08); };
   // 옛 모양의 꼭짓점이 놓이던 자리 [메시, 높이, 자리]
   const before = {

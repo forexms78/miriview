@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { buildVenueModel } from '../src/model/index.js';
 import { BALLPARKS } from '../src/data/ballparks.js';
-import { readKit, loadKit, kitSeats, kitRails, kitTowers, kitGirders, kitFront, kitNet, kitBullpen, railFits } from '../src/three/kit.js';
+import { readKit, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitGirders, kitFront, kitNet, kitBullpen, railFits } from '../src/three/kit.js';
 import { disposeTree } from '../src/three/util.js';
 
 const file = readFileSync(new URL('../src/three/kit.bin', import.meta.url));
@@ -106,6 +106,10 @@ test('손잡이 · 조명탑 · 지붕보', () => {
   assert.equal(kitRails(kit, buildVenueModel(BALLPARKS.find((p) => p.id === 'gocheok')).geo, mats).children.length, 0, '기울기가 다른 구장은 지금 손잡이를 둔다');
   const rails = kitRails(kit, g, mats).children[0];
   assert.equal(rails.count, low.bands.reduce((n, b) => n + b.aisles.length * Math.floor((b.rowTo - b.rowFrom - 3 + 4) / 5), 0));
+  // 잠실 출입구(한 통로 걸러 하나, 세 줄)에 걸리는 손잡이만 빠진다
+  const cut = low.bands.reduce((k, b) => { const n = b.rowTo - b.rowFrom + 1; return k + b.aisles.reduce((c, _, ai) => c + [1, 6, 11].filter((r) => r + 3 < n && railCuts(r, vomitoryRow(n, low.rise, ai))).length, 0); }, 0);
+  assert.ok(cut > 0);
+  assert.equal(kitRails(kit, g, mats, true).children[0].count, rails.count - cut);
   // 기둥 셋(0 · 가운데 · 끝)의 발이 그 자리 디딤판 높이에 선다
   const box = new THREE.Box3().setFromBufferAttribute(kit.rail_aisle.steel_dark.attributes.position);
   assert.ok(Math.abs(box.min.y) < 0.01 && Math.abs(-box.min.z - 2.55) < 0.12, `${box.min.toArray()}`);
