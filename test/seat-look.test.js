@@ -321,6 +321,34 @@ test('둘레의 의자 모형은 날아가는 도중에 놓고 치운다', async
   assert.ok(count() > 100);
 });
 
+test('구역 보기에서 고른 구역의 좌석은 그림자 지도 안에 든다', async () => {
+  for (const [venue, ids] of [['jamsil', ['214', '112', '116']], ['munhak', ['11B']]]) {
+    const m = buildVenueModel(BALLPARKS.find((b) => b.id === venue));
+    const sc = await buildScene(m, { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+    const keys = []; sc.group.traverse((o) => { if (o.isSpotLight && o.castShadow && o.userData.p) keys.push(o); });
+    const enter = (mode, payload) => { if (payload) sc.view(mode, payload, 1.6); sc.look(mode, true); sc.update(1 / 60, 0); sc.group.updateMatrixWorld(true); for (const l of keys) l.shadow.updateMatrices(l); };
+    for (const sectionId of ids) {
+      enter('section', { sectionId });
+      const s = m.sectionById[sectionId];
+      // 빛이 닿는 좌석(원뿔 · 거리 안)은 두 지도에 다 든다. 첫째 지도는 의자 그늘이 읽히게 한 칸이 5cm 안쪽이다
+      const lost = keys.map((l) => {
+        const cam = l.shadow.camera, axis = l.target.position.clone().sub(l.position);
+        let n = 0;
+        s.rows.forEach((count, row) => { for (let k = 0; k < count; k++) {
+          const p = new THREE.Vector3(...m.seatPosition(sectionId, row, k)), d = p.clone().sub(l.position);
+          if (d.length() < l.distance && axis.angleTo(d) < l.angle && p.project(cam).toArray().some((v) => Math.abs(v) > 1)) n++;
+        } });
+        return n;
+      });
+      assert.deepEqual(lost, [0, 0], `${venue} ${sectionId}: 지도 밖 좌석`);
+      const [l] = keys, cell = (2 * Math.tan(l.shadow.camera.fov * Math.PI / 360) * l.position.distanceTo(new THREE.Vector3(...s.center))) / l.shadow.mapSize.x;
+      assert.ok(cell < 0.05, `${venue} ${sectionId}: 지도 한 칸 ${cell}m`);
+    }
+    enter('overview');
+    for (const l of keys) assert.ok(Math.abs(l.shadow.camera.fov - 54) < 0.01, '전체 보기의 지도는 좁은 원뿔 그대로다');
+  }
+});
+
 test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) => {
   const real = await jamsil();
   t.mock.method(console, 'warn', () => {});

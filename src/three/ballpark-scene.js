@@ -748,7 +748,7 @@ export async function buildScene(model, { quality, signage, step }) {
     l.shadow.normalBias = 0.2;
   }
   for (const l of towers) l.userData.p.key = +l.castShadow; // 탑이 그림자를 드리우는 몫 — 등이 아니라 탑에 붙여 update 가 서서히 옮긴다(등에 붙이면 바꿔 꽂는 프레임에 같은 탑의 밝기가 2.5배 뛴다)
-  // 좌석 시야: 첫째 등의 그림자 지도를 내 자리 둘레(반지름 SEAT_SHADOW)로 좁힌다 — 원뿔 전체를 담으면 한 칸이 20cm 라 의자가 의자에 드리우는 그늘이 사라진다(좁히면 4cm). 둘째 등은 구장 전체의 그늘을 맡는다
+  // 가까이 보는 두 보기: 첫째 등의 그림자 지도를 내 자리 · 고른 구역 둘레(반지름 SEAT_SHADOW)로 좁힌다 — 원뿔 전체를 담으면 한 칸이 20cm 라 의자가 의자에 드리우는 그늘이 사라진다(좁히면 4cm). 둘째 등은 구장 전체의 그늘을 맡는다
   // 언제 바꿀지(cur.narrow)는 aim 이 탑을 바꿔 꽂을 때 함께 정하고, 지도가 담는 각도는 원뿔이 다 바뀐 뒤의 값으로 잡아 도착한 다음 다시 굽지 않는다
   const SEAT_SHADOW = 40, seatAim = new THREE.Object3D(), coneAngle = (g.dome ? 33 : TOWER.angle) * D2R;
   towers.slice(0, 2).forEach(({ shadow }, i) => {
@@ -2555,11 +2555,11 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
     return posts.map((p, i) => [cur.mode === 'seat' ? reach(p) : P ? p.w * Math.max(0.05, ((p.x - P[0]) * f[0] + (p.z - P[2]) * f[1]) / Math.hypot(p.x - P[0], p.z - P[2])) : p.w, i]).sort((a, b) => b[0] - a[0]).map((r) => r[1]);
   };
   const aim = (spotsOnly) => {
-    const near = cur.mode === 'section' || cur.mode === 'seat', P = near ? cur.viewP : null, f = cur.viewF, rank = rankNow(), narrow = cur.mode === 'seat';
-    if (!spotsOnly && (narrow || cur.narrow || rank.slice(0, 2).join() !== cur.rank)) {
+    const near = cur.mode === 'section' || cur.mode === 'seat', P = near ? cur.viewP : null, f = cur.viewF, rank = rankNow();
+    if (!spotsOnly && (near || cur.narrow || rank.slice(0, 2).join() !== cur.rank)) {
       cur.rank = rank.slice(0, 2).join();
-      cur.narrow = narrow;
-      if (narrow) seatAim.position.set(...P);
+      cur.narrow = near && cur.mode; // 좁힌 지도를 어느 보기에서 구웠는지 — 사람 그늘은 좌석 시야에만 있어 구역과 오갈 때도 풀었다 건다
+      if (near) seatAim.position.set(...P);
       seatAim.updateMatrixWorld();
       rank.forEach((pi, li) => place(towers[li], posts[pi]));
       handle.shadowDirty = true;
@@ -2752,8 +2752,8 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       cur.mode = mode;
       if (first || instant) { cur.swapIn = 0; cur.lit = false; cur.away = Infinity; U.uGate.value = +(mode === 'section' || mode === 'seat'); if (U.uGate.value) U.uDim.value = +(mode === 'seat'); domeOpen.value = +(mode === 'overview' || mode === 'preview'); aim(); cur.snap = true; cur.seatT = +(mode === 'seat'); cur.toneT = +(mode === 'seat' || mode === 'section'); cur.shade = 1; for (const l of towers) l.userData.p.key = +l.castShadow; } else { // 날지 않고 바로 옮겨질 때는 거리 문턱(uGate · uDim)도 바로 그 모드 값으로
         cur.swapIn = mode === 'section' || mode === 'seat' ? 0.4 : 0.55; // 카메라가 가장 빠를 무렵(FLY 의 가운데쯤)
-        const two = (r) => (cur.narrow ? r.slice(0, 2) : r.slice(0, 2).sort()).join(); // 앉아 있을 때는 순서도 본다 — 좁힌 그림자 지도는 첫째 등에만 있다
-        cur.dip = two(rankNow()) !== two(cur.rank.split(',').map(Number)) || (mode === 'seat') !== cur.narrow || (cur.narrow && seatAim.position.distanceTo(new THREE.Vector3(...cur.viewP)) > 10); // 옆자리로 옮길 때는 그림자가 그대로라 풀지 않는다
+        const two = (r) => (cur.narrow ? r.slice(0, 2) : r.slice(0, 2).sort()).join(); // 가까이 볼 때는 순서도 본다 — 좁힌 그림자 지도는 첫째 등에만 있다
+        cur.dip = two(rankNow()) !== two(cur.rank.split(',').map(Number)) || ((mode === 'section' || mode === 'seat') && mode) !== cur.narrow || (cur.narrow && seatAim.position.distanceTo(new THREE.Vector3(...cur.viewP)) > 10); // 옆자리로 옮길 때는 그림자가 그대로라 풀지 않는다
         if (cur.lit && (mode === 'section' || mode === 'seat')) { cur.slide = 0; aim(true); } // 가까이 보는 자리끼리: 구역 빛은 지금부터 옮기고 탑 바꿔 꽂기만 0.4초 뒤에
       }
       const look = LOOKS[mode] ?? LOOKS.overview;
