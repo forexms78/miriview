@@ -1979,8 +1979,15 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
           M.steel.beam(leg(i + (k % 2), y0), leg(i + 1 - (k % 2), y1), 0.1, col);
         }
       }
-      const head = new THREE.BoxGeometry(hw * 2, hh * 2, 0.5).rotateX(0.36).translate(0, H, 0);
-      const front = new THREE.PlaneGeometry(hw * 2 - 0.6, hh * 2 - 0.6).translate(0, 0, 0.3).rotateX(0.36).translate(0, H, 0);
+      // 탑 머리: 철골 틀에 램프 그림과 같은 자리(가로 10 × 세로 6)로 등갓을 매단다 — 통짜 판이면 뒤에서 볼 때(전체 보기의 1루 쪽 탑) 새까만 판이 좌석을 가린다
+      const w = hw * 2 - 0.6, h = hh * 2 - 0.6, box = (a, b, c, u, v, d) => new THREE.BoxGeometry(a, b, c).translate(u, v, d);
+      const rows = Array.from({ length: 6 }, (_, j) => ((j + 0.5) / 6 - 0.5) * h), cols = Array.from({ length: 10 }, (_, i) => ((i + 0.5) / 10 - 0.5) * w);
+      const head = mergeGeometries([
+        ...[-1, 1].flatMap((k) => [box(0.3, hh * 2, 0.5, k * (hw - 0.15), 0, 0), box(hw * 2, 0.3, 0.5, 0, k * (hh - 0.15), 0)]),
+        ...[-0.25, 0.25].map((k) => box(0.2, hh * 2, 0.2, k * w, 0, -0.35)),
+        ...rows.flatMap((v) => [box(w, 0.1, 0.1, 0, v, -0.2), ...cols.map((u) => box(w / 17, h / 11, 0.4, u, v, 0.05))]),
+      ]).translate(0, 0, -0.9).rotateX(0.36).translate(0, H, 0); // 광원(탑 자리)보다 뒤로 — 틀 안에 두면 틀 안쪽이 코앞의 빛에 하얗게 탄다
+      const front = new THREE.PlaneGeometry(hw * 2 - 0.6, hh * 2 - 0.6).translate(0, 0, -0.6).rotateX(0.36).translate(0, H, 0);
       for (const geo of [head, front]) geo.rotateY(l.yaw).translate(x, 0, z);
       if (!real) { heads.push(head); fronts.push(front); }
       glows.push(x + Math.sin(l.yaw) * 1.2, H - 0.3, z + Math.cos(l.yaw) * 1.2);
@@ -2002,7 +2009,7 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
       }));
       if (boards.length) group.add(Object.assign(new THREE.Mesh(mergeGeometries(boards), basic({ map: towerAds(), color: gray(0.5) })), { name: 'tower_board' }));
     } else {
-      solid(mergeGeometries(heads), dark);
+      solid(mergeGeometries(heads), standard({ color: gray(0.4), roughness: 0.6 })).name = 'lamp_rack'; // 아연 도금한 철
       group.add(Object.assign(new THREE.Mesh(mergeGeometries(fronts), basic({ map: lampTexture(), color: LAMP })), { name: 'lamp_panel' }));
     }
     const facing = (pts, size, c) => {

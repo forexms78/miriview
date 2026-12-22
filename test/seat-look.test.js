@@ -424,6 +424,15 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
     assert.equal(old.all(re).length, 0);
   }
   assert.deepEqual([real, old].map((x) => x.all(/^lamp_panel$/).length), [0, 1]);
+  // 격자 탑의 머리를 뒤에서 보면 등갓 사이가 비친다(통짜 판이면 전체 보기에서 새까만 판이 좌석을 가린다)
+  const [rack] = old.all(/^lamp_rack$/), dir = new THREE.Vector3(Math.sin(l.yaw), -Math.tan(0.36), Math.cos(l.yaw)).normalize();
+  let hit = 0;
+  for (let i = 0; i < 400; i++) {
+    const u = ((i % 20) - 9.5) * 0.5, v = (Math.floor(i / 20) - 9.5) * 0.29;
+    const from = new THREE.Vector3(l.x + u * Math.cos(l.yaw), l.height + v, l.z - u * Math.sin(l.yaw)).addScaledVector(dir, -8);
+    hit += new THREE.Raycaster(from, dir, 0, 16).intersectObject(rack).length > 0;
+  }
+  assert.ok(hit > 100 && hit < 300, `탑 머리가 가리는 몫 ${hit / 400}`);
   // 조명탑 여섯: 지붕 위 넷, 외야 기둥 탑 둘과 그 광고판 넷. 전체 보기의 그늘은 외야 탑이 맡는다(지붕 위 탑이 맡으면 제 지붕 그늘이 내야를 가른다)
   assert.deepEqual([/^tower_head\.steel$/, /^tower_head_outfield\.steel$/].map((re) => real.all(re)[0].count), [4, 2]);
   assert.equal(real.all(/^tower_board$/)[0].geometry.attributes.position.count, 4 * 4);
