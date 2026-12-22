@@ -1,5 +1,4 @@
-// 좌석 시야의 색 · 빛(좌석 몫 uSeatV · cur.seat)이 전체 보기 · 구역 보기를 건드리지 않는지 — 몫이 0 일 때 좌석 시야 색을 넣기 전의 식과 값이 같아야 한다.
-// 몫으로 섞지 않고 바꾼 것(재질 값 · 지운 빛)은 여기서 가리지 못한다. 그것은 같은 자리 화면을 견준다.
+// 좌석 시야의 빛과 모형 — 가림이 등 반복문에 끼워지는지, 세 보기의 빛 색이 같은지, 드나드는 비행이 끊기지 않는지.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -25,68 +24,22 @@ const kitFile = readFileSync(new URL('../src/three/kit.bin', import.meta.url));
 globalThis.fetch = async () => new Response(kitFile); // 장면이 읽는 것은 모형 묶음뿐이다
 const { buildScene } = await import('../src/three/ballpark-scene.js');
 
-// 셰이더 식을 색 한 칸(i)씩 숫자로 셈한다
-const smoothstep = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
-const run = (expr, i, vars) => {
-  const scope = {
-    vec3: (...a) => a[a.length > 1 ? i : 0], mix: (a, b, t) => (t === 0 ? a : a * (1 - t) + b * t), clamp: (x, a, b) => Math.min(Math.max(x, a), b), step: (e, x) => (x < e ? 0 : 1),
-    max: Math.max, min: Math.min, sqrt: Math.sqrt, length: Math.abs, distance: (a, b) => Math.abs(a - b), dot: (a, b) => a * b, smoothstep, mat3: (a) => a, normalize: (a) => a, inverseTransformDirection: () => ({ y: 0.9 }),
-    position: { y: 0.4 }, aLit: { x: 0.3 }, color: { r: 0.5 }, ...vars, uSeatV: 0,
-  };
-  return new Function('s', `with (s) return (${expr});`)(new Proxy(scope, { has: (_, k) => k !== 's', get: (o, k) => (k in o ? o[k] : k === Symbol.unscopables ? undefined : 0.37) }));
-};
-// 좌석 몫이 든 문장마다: 왼쪽 이름 · 알아보는 말 · 좌석 시야 색을 넣기 전의 값
-const BEFORE = [
-  ['vRow', '', (i) => [0.4, 0, 1][i], { uFocus: 0 }],
-  ['shirt', '', () => 0.21, { shirt: 0.21 }],
-  ['c', 'mix(c', () => 0.21, { c: 0.21 }],
-  ['c', 'bank', (i) => (0.21 + [0.13, 0.36, 1.08][i] * 0.6) * 0.8, { c: 0.21, bank: 0.6, uSky: 0.8 }],
-  ['diffuseColor.rgb', 'mix(g0', () => 0.21, { g0: 0.21 }],
-  ['diffuseColor.rgb', 'mix(diffuseColor', () => 0.21, { diffuseColor: { rgb: 0.21, g: 0.3 } }], // 통로 계단
-  ['diffuseColor.rgb', 'mix(c0', () => 0.21, { c0: 0.21 }],
-  ['openK', '', () => 1, {}],
-  ['metalnessFactor *', '', () => 1, {}],
-  ['vThick', '', () => 1, {}],
-  ['lit', 'open', () => 0.5 * 0.3 + 0.2 * (1 + 1.9 * 0.6 * (1 - 0.7 * (1 - 0.4))), { towerKey: () => 0.5, aLit: { x: 0.3, y: 0.2 }, uFocus: 0.6, open: 0.7, sold: 0.4 }],
-  ['lit', '', () => 0.5 * 0.3 + 0.2 * (1 + 1.9 * 0.6), { towerKey: () => 0.5, aLit: { x: 0.3, y: 0.2 }, uFocus: 0.6 }],
-  ['gloss', '', () => 0.35, { vRow: { x: 0.9 } }],
-];
-
 for (const id of ['jamsil', 'gocheok']) {
-  test(`좌석 몫 0 이면 예전 값 ${id}`, async () => {
+  test(`가림이 끼워지고 세 보기의 빛 색이 같다 ${id}`, async () => {
     const m = buildVenueModel(BALLPARKS.find((p) => p.id === id));
     const sc = await buildScene(m, { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
 
-    const seen = new Set(), done = new Set(), frags = [];
+    const frags = [];
+    let net;
     sc.group.traverse((o) => {
       for (const mat of [o.material ?? []].flat()) {
         const lib = mat.isMeshStandardMaterial ? THREE.ShaderLib.physical : THREE.ShaderLib.basic;
         const sh = mat.isShaderMaterial ? mat : { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
         if (sh !== mat) mat.onBeforeCompile(sh);
         frags.push([o, sh.fragmentShader]);
-        for (const src of [sh.vertexShader, sh.fragmentShader]) {
-          for (const s of src.replace(/\/\/.*|^\s*#.*/gm, '').split(/[;{}]/)) if (/\buSeatV\b/.test(s) && !/\buniform\b/.test(s)) seen.add(s.replace(/\s+/g, ' ').trim());
-        }
+        net ??= sh.uniforms.uNet;
       }
     });
-    // 모형 재질: 재질 색에 곱한 값이 지금 철골 색(탑 · 난간 · 지붕 밑면)이나 더그아웃 의자 색 가운데 하나여야 한다
-    const iron = ['#4a5670', '#4a546c', '#2a3448', '#151b27'].map((c) => new THREE.Color(c).toArray());
-    for (const [o, src] of frags) {
-      const [s] = src.match(/mix\(vec3\([^)]*\), vec3\(1\.0\), uSeatV\)/) ?? [];
-      if (!s) continue;
-      seen.delete(`diffuseColor.rgb *= ${s}`);
-      const rgb = o.material.color.toArray().map((v, i) => v * run(s, i, {}));
-      assert.ok(iron.some((c) => c.every((v, i) => Math.abs(v - rgb[i]) < 1e-3)), `모형 재질의 전체 보기 색 ${rgb}`);
-    }
-    for (const s of seen) {
-      const [, left, right] = s.match(/^(?:float |vec3 )?([\w.]+(?: \*)?) ?= (.*)$/) ?? [];
-      const k = BEFORE.findIndex(([l, word]) => l === left && (!word || word.split('|').some((w) => right.includes(w))));
-      assert.ok(k >= 0, `예전 값을 적지 않은 식: ${s}`);
-      for (let i = 0; i < 3; i++) assert.ok(Math.abs(run(right, i, BEFORE[k][3]) - BEFORE[k][2](i)) < 1e-9, `${s} [${i}] = ${run(right, i, BEFORE[k][3])}`);
-      done.add(k);
-    }
-    assert.equal(done.size, BEFORE.length, `찾지 못한 식: ${BEFORE.filter((_, k) => !done.has(k)).map((b) => b[0])}`);
-
     // 가림(그림자 없는 탑)은 three 셰이더의 글자를 찾아 끼운다 — three 판이 바뀌어 그 글자가 없어지면 소리 없이 빠지므로, 끼워졌는지 본다
     const shut = frags.filter(([, s]) => s.includes('float openK')), roofed = frags.filter(([, s]) => /varying vec3 vRow/.test(s));
     assert.ok(shut.length >= 2 && roofed.length >= 3, `가림을 쓰는 재질을 찾지 못했다(${shut.length} · ${roofed.length})`);
@@ -109,8 +62,9 @@ for (const id of ['jamsil', 'gocheok']) {
     assert.equal(lights.length, 7);
     settle('overview'); const all = look();
     settle('seat', { sectionId: s.id, row: 0, seat: 0 }); assert.deepEqual(look(), all);
+    assert.ok(Math.abs(net.value - (m.data.lights.at ? 1 / 1.8 : 1)) < 1e-6, '홈 뒤 그물은 좌석 시야에서 올린 탑 세기만큼 낮춘다');
     settle('section', { sectionId: s.id }); assert.deepEqual(look(), all);
-    settle('overview');
+    settle('overview'); assert.equal(net.value, 1);
     for (const l of lights.filter((x) => x.isSpotLight)) assert.ok(Math.abs(l.intensity - 5 * 0.75 * l.userData.w * 100 ** l.decay) < 1e-3, '전체 보기의 등 세기');
   });
 }
