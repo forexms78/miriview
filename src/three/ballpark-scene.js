@@ -1085,14 +1085,16 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
       { a: [out - 0.5 - deep, deck + 0.03], b: [w - 3.6, deck + 0.03], kind: 'strip', col: new THREE.Color(0.055, 0.042, 0.028) }, { a: [w - 3.6, deck + 0.03], b: [w - 0.2, deck + 0.03], kind: 'strip', col: new THREE.Color(0.026, 0.021, 0.016) },
       { a: [out - 0.5 - deep + 0.04, deck + 2.8], b: [out - 0.5 - deep + 0.04, deck + 0.4], kind: 'strip', on: (k) => (k % 4 ? SHOP[Math.floor(k / 4) % 7] : null) },
     ]);
-    const RIDGE = roof.clone().multiplyScalar(1.6);
+    const RIDGE = new THREE.Color(0.075, 0.12, 0.2); // 빛을 받지 않는다 — 조명탑 바로 앞의 이음 하나가 하얗게 뜬다
     for (let k = 0; k < ts.length; k += 4) {
       const q = g.pointAt(curve, ts[k], 0), Q = (d, y, side) => [q.x + q.nx * d + q.nz * side, y, q.z + q.nz * d - q.nx * side], W = (P) => P.map(([d, y]) => [w + d, top + y]);
       M.face.prism(Q, W([[-0.4, 0.5], [0.3, 0.5], [1.1, -lower - 0.05], [-4.2, -8.6], [-4.2, -7.3], [-0.4, -lower]]), -0.3, 0.3, white);
       for (const e of [-0.95, 0.3]) M.face.prism(Q, W([[-0.2, 0.02], [0.22, 0.02], [0.22, -2.15], [-0.2, -2.15]]), e, e + 0.65, white);
       M.face.prism(Q, [[w - 5.05, deck], [w - 5.05, top - 7.6], [w - 4.15, top - 7.6], [w - 4.15, deck]], -0.35, 0.35, white);
-      M.face.prism(Q, [[d0, top - 0.02], [d0, top + 0.3], [w - 0.4, top + 0.3], [w - 0.4, top - 0.02]], -0.35, 0.35, RIDGE);
+      M.glow.prism(Q, [[d0, top - 0.02], [d0, top + 0.3], [w - 0.4, top + 0.3], [w - 0.4, top - 0.02]], -0.35, 0.35, RIDGE);
     }
+    // 복도 양 끝을 막는 벽
+    for (const t of [t0, t1]) { const q = g.pointAt(curve, t, 0); M.face.prism((d, y, side) => [q.x + q.nx * d + q.nz * side, y, q.z + q.nz * d - q.nx * side], [[w - 0.1, deck], [w - 0.1, top - lower], [w - deep, top - lower - (deep - 0.1) * slope], [w - deep, deck]], -0.15, 0.15, white); }
     // 글자판: 홈 뒤 가운데 세 칸. 흰 판은 외벽과 같은 빛을 받고 글자는 그 위에 얹는다(밖에서 읽는 방향 — readSign 은 안에서 볼 때의 방향)
     const mid = ts.reduce((m, t, k) => (Math.abs(t - 0.5) < Math.abs(ts[m] - 0.5) ? k : m), 0), k0 = Math.round((mid - 6) / 4) * 4, S = ts.slice(k0, k0 + 13), y1 = top - 8.4, y0 = y1 - 4.2, f = w + 0.45;
     sweep(M, g, curve, S, [wall([w - 0.05, y1], [f, y1]), wall([f, y1], [f, y0]), wall([f, y0], [w - 0.05, y0]), wall([w - 0.05, y0], [w - 0.05, y1])]);
@@ -1262,7 +1264,10 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
       quad(M.steel, P(a, -over(a), top(a) - 0.3), P(b, -over(b), top(b) - 0.3), P(b, RIM, top(b) - 0.3), P(a, RIM, top(a) - 0.3), down, 'roofUnder');
       quad(M.conc, P(a, -over(a), top(a)), P(b, -over(b), top(b)), P(b, RIM, top(b)), P(a, RIM, top(a)), up, 'rimtop');
       quad(M.steel, P(a, -over(a), top(a) - 0.45), P(b, -over(b), top(b) - 0.45), P(b, -over(b), top(b) + 0.15), P(a, -over(a), top(a) + 0.15), inn, 'beam');
-      quad(M.face, P(a, RIM + 0.05, yO), P(b, RIM + 0.05, yO), P(b, RIM + 0.05, top(b)), P(a, RIM + 0.05, top(a)), out, 'facade');
+      // 외벽의 흰 띠 둘이 낮아지는 벽을 따라 외야까지 이어진다(항공 사진). 벽과 틈은 띠보다 0.35 안쪽이고, 외벽 꼭대기(yO)에 닿으면 아래 띠부터 사라진다
+      const { upper, gap, lower, white } = JAM, W = RIM + 0.05, V = W - 0.35, lv = (t, h) => Math.max(yO, top(t) - h);
+      for (const [h0, h1, d, col] of [[0, upper, W, white], [upper, gap, V, KIND.facade[1]], [gap, lower, W, white], [lower, 99, V, KIND.facade[1]]]) if (lv(a, h0) > yO) M.face.flat(P(a, d, lv(a, h1)), P(b, d, lv(b, h1)), P(b, d, lv(b, h0)), P(a, d, lv(a, h0)), out, col);
+      for (const [h, nrm] of [[upper, down], [gap, up], [lower, down], [99, up]]) M.face.flat(P(a, V, lv(a, h)), P(b, V, lv(b, h)), P(b, W, lv(b, h)), P(a, W, lv(a, h)), nrm, white);
       // 콘코스 바닥: 아래층 뒷벽을 따라가다(0.45 까지) 계단 위를 건너(0.6 까지) 외야 뒷벽을 따라간다
       const edge = (t) => (t < 0.45 ? F('infield', mix(j.upper, j.lower, t / 0.45), lowest.back.d + 0.4, floor(t)) : t < 0.6 ? [0, 1, 2].map((i) => mix(A(lowest.back.d + 0.4, floor(t))[i], B(O.back.d, floor(t))[i], (t - 0.45) / 0.15)) : F('outfield', mix(j.outfield, j.merge, (t - 0.6) / 0.4), O.back.d, floor(t)));
       quad(M.conc, edge(a), edge(b), P(b, 0, floor(b)), P(a, 0, floor(a)), up, 'walk');
