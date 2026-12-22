@@ -7,6 +7,10 @@ export const NUM = '"Barlow Condensed", "Arial Narrow", ' + FONT;
 
 // ---- 그라운드 그림 ----
 
+// 잠실의 붉은 우레탄 길: 색 지도 색과 좌석 시야의 반사율(사진에서 잔디 · 흙과 견줘 잰 값), 길이 끝나는 내야 곡선 t. 파란 칠은 잔디 위 광고 바탕
+const RED = '#7d2a19', PAINT_BLUE = '#2a4a96', RED_T = 0.41;
+export const TRACK_SEAT = [0.26, 0.085, 0.03];
+
 export function drawGround(model, size) {
   const g = model.geo, field = model.data.field;
   const io = g.curves.infield, oo = g.curves.outfield;
@@ -36,6 +40,8 @@ export function drawGround(model, size) {
 
   // 초록(인조 잔디는 조금 더 푸르다), 탁한 붉은 갈색 흙, 또렷한 흰 선 — 조명이 밝기를 만든다
   const GRASS = field.turf === 'artificial' ? '#0a885c' : '#0a8856', DIRT = '#43291f', TRACK = '#38241b', LINE = '#f3f6f1';
+  // 잠실: 파울 지역 관중석 앞은 붉은 우레탄 길, 외야 담장 밑은 폭 2m 의 옅은 모래 띠, 홈 뒤는 잔디 그대로(Commons 야간 경기 사진 셋). 길은 폴 밑 담장 모서리에서 더그아웃 앞까지다
+  const jamsil = model.id === 'jamsil', span = (c, a, b) => { ctx.beginPath(); if (!a) ctx.lineTo(oo.x[0], oo.z[0]); c.t.forEach((t, i) => { if (t >= a && t <= b) ctx.lineTo(c.x[i], c.z[i]); }); if (a) ctx.lineTo(oo.x.at(-1), oo.z.at(-1)); ctx.stroke(); };
 
   // 깎은 결: 3루 선에 나란한 줄무늬(폭 2.7m)와 1루 선 쪽 줄이 아주 옅게(밝기 차 3~5%) 겹친다 — 밝고 어두움은 조명이 만든다
   const stripes = (rot, rgb, alpha, w) => {
@@ -75,14 +81,21 @@ export function drawGround(model, size) {
   ctx.globalCompositeOperation = 'source-over';
 
   // 워닝 트랙(담장 안쪽 흙 띠)과 관중석 앞 흙 띠
-  ctx.strokeStyle = TRACK;
+  ctx.strokeStyle = jamsil ? '#6b4a35' : TRACK;
   ctx.lineJoin = 'round';
-  ctx.lineWidth = 9.4;
+  ctx.lineWidth = jamsil ? 4.4 : 9.4;
   polyline(oo);
   ctx.stroke();
-  ctx.lineWidth = 4.4;
-  polyline(io);
-  ctx.stroke();
+  if (jamsil) {
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 9;
+    span(io, 0, RED_T);
+    span(io, 1 - RED_T, 1);
+  } else {
+    ctx.lineWidth = 4.4;
+    polyline(io);
+    ctx.stroke();
+  }
 
   // 흙의 결: 원 안을 깔고 0.3~1.6m 얼룩(밝고 어두운)과 잔 알갱이를 얹는다. 밟힌 자국은 wear 가 뒤에 덮는다
   const rd = random(31);
@@ -140,12 +153,14 @@ export function drawGround(model, size) {
   // 워닝 트랙·관중석 앞 흙 띠에도 같은 알갱이
   ctx.globalCompositeOperation = 'overlay';
   ctx.strokeStyle = grit;
-  ctx.lineWidth = 9.4;
+  ctx.lineWidth = jamsil ? 4.4 : 9.4;
   polyline(oo);
   ctx.stroke();
-  ctx.lineWidth = 4.4;
-  polyline(io);
-  ctx.stroke();
+  if (!jamsil) {
+    ctx.lineWidth = 4.4;
+    polyline(io);
+    ctx.stroke();
+  }
   ctx.globalCompositeOperation = 'source-over';
 
   // 내야 흙: 투수판 중심 반지름 28.96m 호(파울라인 조금 바깥까지)
@@ -215,6 +230,21 @@ export function drawGround(model, size) {
       ctx.arc(x + k * 3.2 * Math.SQRT1_2, z + 3.2 * Math.SQRT1_2, 1.6, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  // 잔디에 칠한 광고 둘(지어낸 상호): 베이스 라인 옆 파울 지역, 글자 위가 내야 쪽 — 관중석에서 바로 읽힌다
+  if (jamsil) for (const [deg, name, bg] of [[-45, 'VIOLINK', PAINT_BLUE], [45, 'RUNNA', null]]) {
+    const [x, z] = dir(deg, 20), k = Math.sign(deg);
+    ctx.save();
+    ctx.translate(x + k * 6.4 * Math.SQRT1_2, z + 6.4 * Math.SQRT1_2);
+    ctx.rotate(-deg * D2R);
+    if (bg) { ctx.fillStyle = bg; ctx.fillRect(-5, -1.9, 10, 3.8); }
+    ctx.fillStyle = LINE;
+    ctx.font = `800 2.6px ${NUM}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(name, 0, 0.1, 8.6);
+    ctx.restore();
   }
 
   // 선: 파울라인, 타석, 포수석, 코치 박스, 대기 타석

@@ -21,7 +21,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAP, loadKit, kitSeats, kitRails, kitTowers, kitGirders, kitFront, kitNet, kitBullpen, railFits, towerY } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
-import { drawGround, drawBoard, drawRibbon, drawWord, paint, padTexture, adAtlas, AD_COUNT, roomTexture, lampTexture, NUM, NAVY } from './ballpark-paint.js';
+import { drawGround, drawBoard, drawRibbon, drawWord, paint, padTexture, adAtlas, AD_COUNT, roomTexture, lampTexture, NUM, NAVY, TRACK_SEAT } from './ballpark-paint.js';
 
 const D2R = Math.PI / 180;
 const color = (hex) => new THREE.Color(hex);
@@ -900,6 +900,7 @@ export async function buildScene(model, { quality, signage, step }) {
       sh.uniforms.uShade = { value: shadeTex };
       sh.uniforms.uGrainRep = { value: rect.side / 2.4 };
       sh.uniforms.uMow = mow;
+      sh.uniforms.uPaint = { value: +jamsil };
       if (surf) Object.assign(sh.uniforms, surf.u);
       sh.uniforms.uSeatV = seatV;
       // 깎은 결(5.4m 줄무늬 두 방향): 색 지도에는 3~5% 만 들어 있고, 낮게 보는 좌석 시야에서만 uMow 로 8~10% 까지 올린다(uMow 0.2 = 밝은 줄과 어두운 줄의 차 — 겹친 두 방향 가운데 굵은 쪽 기준. 멀어 줄이 화소보다 가늘어지면 사라진다)
@@ -910,13 +911,14 @@ export async function buildScene(model, { quality, signage, step }) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vMowW;
 uniform sampler2D uGrain, uShade;
-uniform float uGrainRep, uMow, uSeatV;${surf ? '\nuniform sampler2D tMacro;\nuniform float uSurf;' : ''}
+uniform float uGrainRep, uMow, uSeatV, uPaint;${surf ? '\nuniform sampler2D tMacro;\nuniform float uSurf;' : ''}
 float mowStripe(float v) { float w = fwidth(v) * 1.5, f = abs(fract(v) - 0.5); return (smoothstep(0.25 - w, 0.25 + w, f) - 0.5) * (1.0 - smoothstep(0.2, 0.5, w)); }`)
-        // 좌석 시야의 잔디 · 흙 색: 색 지도는 전체 보기의 남색 빛에 맞춘 짙은 색이라, 지도의 결(밝기 차)만 남기고 색을 옮긴다. 흙은 붉은 몫, 잔디는 초록 몫으로 가르고 흰 선은 번지지 않게 누른다
+        // 좌석 시야의 잔디 · 흙 색: 색 지도는 전체 보기의 남색 빛에 맞춘 짙은 색이라, 지도의 결(밝기 차)만 남기고 색을 옮긴다. 흙은 붉은 몫, 잔디는 초록 몫으로 가르고 흰 선은 번지지 않게 누른다.
+        // uPaint 1(잠실): 흙보다 r/g 가 훨씬 큰 자리는 붉은 우레탄 길이고, 1 안팎은 그 길이 잔디와 섞인 가장자리다(0.625 는 뒤에 곱하는 밝기의 위 끝 1.6 을 되돌리는 값), b 가 앞서는 자리는 파란 칠이다
         .replace('#include <map_fragment>', `#include <map_fragment>
 vec3 g0 = max(diffuseColor.rgb, vec3(0.0));
-float isGrass = smoothstep(0.2, 0.8, g0.g / max(g0.g + 4.4 * g0.r, 1e-4)), isLine = smoothstep(0.12, 0.5, g0.b);
-diffuseColor.rgb = mix(g0, mix(mix(${glsl3(REAL.dirt)}, ${glsl3(REAL.grass)}, isGrass) * clamp(mix(sqrt(g0.r / 0.056), g0.g / 0.246, isGrass) / mix(1.0, 0.65, 4.0 * isGrass * (1.0 - isGrass)), 0.6, 1.6), g0 * 0.45, isLine), uSeatV);
+float rg = g0.r / max(g0.g, 1e-4), isGrass = smoothstep(0.2, 0.8, g0.g / max(g0.g + 4.4 * g0.r, 1e-4)), isLine = max(smoothstep(0.12, 0.5, g0.b), uPaint * smoothstep(1.5, 2.5, g0.b / max(g0.g, 1e-4)));
+diffuseColor.rgb = mix(g0, mix(mix(mix(${glsl3(REAL.dirt)}, ${glsl3(TRACK_SEAT)} * 0.625, uPaint * max(smoothstep(4.0, 6.0, rg), 1.0 - smoothstep(1.0, 1.5, rg))), ${glsl3(REAL.grass)}, isGrass) * clamp(mix(sqrt(g0.r / 0.056), g0.g / 0.246, isGrass) / mix(1.0, 0.65, 4.0 * isGrass * (1.0 - isGrass)), 0.6, 1.6), g0 * 0.45, isLine), uSeatV);
 vec2 mw = vMapUv * uGrainRep * 2.4, toCam = normalize(cameraPosition.xz - vMowW.xz);
 float s1 = clamp(dot(toCam, vec2(0.7071, 0.7071)) * 2.0, -1.0, 1.0), s2 = clamp(dot(toCam, vec2(-0.7071, 0.7071)) * 2.0, -1.0, 1.0);
 diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1.0 + uMow * (s1 * mowStripe((mw.x + mw.y) / 7.64) + 0.7 * s2 * mowStripe((mw.x - mw.y) / 15.27)));${surf ? GROUND : ''}`)
