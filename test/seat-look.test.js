@@ -511,3 +511,25 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
   real.sc.look('overview', true); assert.equal(seen(), false);
   real.sc.view('section', { sectionId: '120' }, 1.6); real.sc.look('section', true); assert.equal(seen(), true);
 });
+
+test('잠실 내야 구역마다 번호판이 하나씩 벽과 난간 높이 안에 붙고, 글자가 바로 읽힌다', async () => {
+  const { m, sc } = await jamsil(), g = m.geo, plate = sc.group.getObjectByName('block_plate'), p = plate.geometry.attributes.position, n = plate.geometry.attributes.normal, uv = plate.geometry.attributes.uv;
+  const list = m.sections.filter((s) => s.kind === 'seats' && g.sections[s.id].curve === 'infield');
+  assert.equal(p.count, list.length * 12);
+  const V = (a, i) => new THREE.Vector3().fromBufferAttribute(a, i);
+  list.forEach((s, k) => {
+    const sh = g.sections[s.id], b = g.tiers.find((t) => t.id === sh.tier).bands[sh.band], P = Array.from({ length: 12 }, (_, i) => V(p, k * 12 + i)), box = new THREE.Box3().setFromPoints(P), c = box.getCenter(new THREE.Vector3());
+    assert.ok(box.min.y > b.y[0] && box.max.y < b.y[0] + (sh.band ? 0.95 : 0.76), `${s.id} 높이 ${box.min.y - b.y[0]}~${box.max.y - b.y[0]}`);
+    // 이 구역의 첫 줄 옆이고 다른 구역 좌석보다 가깝다. 어느 좌석과도 겹치지 않는다
+    const near = (id) => Math.min(...Array.from({ length: m.sectionById[id].rows[0] }, (_, q) => { const [x, , z] = m.seatPosition(id, 0, q); return Math.hypot(x - c.x, z - c.z); }));
+    const mine = near(s.id);
+    assert.ok(mine > 0.45 && mine < 1.6, `${s.id} 첫 줄에서 ${mine}m`);
+    for (const o of list) if (o !== s && g.sections[o.id].tier === sh.tier && g.sections[o.id].band === sh.band) assert.ok(near(o.id) > mine, `${s.id} 판이 ${o.id} 에 더 가깝다`);
+    // 유리에 붙는 판은 통로 자리(유리가 없는 칸)를 피한다
+    if (sh.band) for (const a of b.aisles) { const q = g.pointAt(sh.curve, a, b.d[0]); assert.ok(Math.hypot(q.x - c.x, q.z - c.z) > 1.4, `${s.id} 통로에서 ${Math.hypot(q.x - c.x, q.z - c.z)}`); }
+    // 앞면: 1층 앞 · 2층은 좌석을 보고, 유리는 그라운드 쪽을 본다. 보는 이의 오른쪽으로 u 가 커진다
+    const N = V(n, k * 12), q = g.pointAt(sh.curve, sh.t[+(sh.t[0] + sh.t[1] < 1)], 0), right = new THREE.Vector3(N.z, 0, -N.x);
+    assert.ok((N.x * q.nx + N.z * q.nz) * (sh.band ? -1 : 1) > 0.9, `${s.id} 보는 쪽 ${(N.x * q.nx + N.z * q.nz).toFixed(2)}`);
+    for (let i = 1; i < 6; i++) { const du = uv.getX(k * 12 + i) - uv.getX(k * 12), dr = V(p, k * 12 + i).sub(P[0]).dot(right); assert.ok(du * dr >= 0 && (Math.abs(dr) < 0.1) === (Math.abs(du) < 0.01), `${s.id} 글자가 뒤집혔다`); }
+  });
+});

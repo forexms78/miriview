@@ -440,6 +440,33 @@ export const towerAds = () => paint(1024, 330, (x) => {
   });
 });
 
+// 잠실 구역 번호판: 한 칸 128 × 160 을 8열로. 레드석은 붉은 판, 나머지는 남색 판에 왼쪽 위 '블록 Block'(밑줄), 아래 큰 숫자(2023 · 2018 사진). 마지막 칸은 글자 없는 뒷면이다
+// uv(k) 는 k 번 칸의 [왼쪽, 아래, 오른쪽, 위]
+export function blockPlates(list) {
+  const rows = Math.ceil((list.length + 1) / 8), H = rows * 160;
+  const draw = (x) => [...list, null].forEach((s, k) => {
+    x.save();
+    x.translate((k % 8) * 128, Math.floor(k / 8) * 160);
+    x.fillStyle = s?.zoneId === 'red' ? '#a3122c' : NAVY;
+    x.fillRect(0, 0, 128, 160);
+    if (s) {
+      x.fillStyle = '#d9d8d6';
+      x.textBaseline = 'alphabetic';
+      x.textAlign = 'left';
+      x.font = `700 17px ${FONT}`;
+      x.fillText('블록 Block', 12, 34);
+      x.fillRect(12, 40, 80, 1.5);
+      x.textAlign = 'center';
+      x.font = `700 92px ${FONT}`;
+      x.fillText(s.label, 64, 140, 110);
+    }
+    x.restore();
+  });
+  const map = paint(1024, H, draw, false);
+  if (document.fonts?.status !== 'loaded') document.fonts?.ready.then(() => { draw(map.image.getContext('2d')); map.needsUpdate = true; }); // 글꼴이 늦게 실리면 다시 그린다
+  return { map, uv: (k) => [(k % 8) / 8, 1 - (Math.floor(k / 8) + 1) / rows, (k % 8 + 1) / 8, 1 - Math.floor(k / 8) / rows] };
+}
+
 // 층 사이 방의 안쪽 벽(발광 면): 천장 등이 위에서 비춘다 — 위가 밝고 아래로 가라앉는다. 길게 보면 밝기가 조금씩 다르고 꺼진 칸이 섞인다
 export const roomTexture = () => paint(512, 64, (x) => {
   const rnd = random(5);

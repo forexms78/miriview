@@ -21,7 +21,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAP, loadKit, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, railFits, towerY } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
-import { drawGround, drawBoard, drawRibbon, drawWord, paint, padTexture, adAtlas, towerAds, AD_COUNT, roomTexture, lampTexture, NUM, NAVY, TRACK_SEAT } from './ballpark-paint.js';
+import { drawGround, drawBoard, drawRibbon, drawWord, paint, padTexture, adAtlas, towerAds, AD_COUNT, roomTexture, lampTexture, blockPlates, NUM, NAVY, TRACK_SEAT } from './ballpark-paint.js';
 
 const D2R = Math.PI / 180;
 const color = (hex) => new THREE.Color(hex);
@@ -2167,6 +2167,27 @@ $2`);
     pole.customProgramCacheKey = () => 'pole';
     for (const fp of g.foulPoles) solid(new THREE.CylinderGeometry(0.14, 0.14, fp.height, 16).translate(fp.x, fp.height / 2, fp.z), pole);
   }
+  // 잠실 구역 번호판(0.56 × 0.72m): 앞 밴드는 앞벽 안쪽에 좌석을 보고, 가로 통로 뒤 밴드는 유리 난간에 통로를 보고 붙는다. 벽과 난간보다 낮아 앞을 더 가리지 않는다.
+  // 외야(4xx)는 근거 사진이 없어 달지 않는다. 자리는 구역마다 홈에 가까운 쪽 통로 옆 — 폴 쪽 끝은 벽이 둥글게 말린다(유리는 통로 자리가 비어 2m 떨어진다)
+  let blockMat = null;
+  if (jamsil && !low) { // low 는 글자 그림(1024 × 1600)과 그리기 한 번을 아낀다
+    const list = model.sections.filter((s) => s.kind === 'seats' && g.sections[s.id].curve === 'infield'), { map, uv } = blockPlates(list), B = mesher();
+    list.forEach((s, k) => {
+      const sh = g.sections[s.id], band = tierById[sh.tier].bands[sh.band], glass = sh.band > 0, d = band.d[0] + (glass ? -0.06 : 0.02), y = band.y[0] + (glass ? 0.18 : 0.03);
+      const off = glass ? 2 : 0.35, e = +(sh.t[0] + sh.t[1] < 1), a = g.pointAt(sh.curve, sh.t[e], d);
+      let dt = (e ? -off : off) / g.curves[sh.curve].length, q;
+      for (let i = 0; i < 3; i++) { q = g.pointAt(sh.curve, sh.t[e] + dt, d); dt *= off / Math.hypot(q.x - a.x, q.z - a.z); } // 홈 뒤 부채꼴에서는 t 가 거리에 비례하지 않는다
+      const f = glass ? -1 : 1, N = [q.nx * f, 0, q.nz * f];
+      const face = (n, off, cell) => { // n 쪽에서 보아 글자가 바로 읽힌다
+        const P = (r, h) => [q.x + n[2] * r + n[0] * off, y + h, q.z - n[0] * r + n[2] * off], [u0, v0, u1, v1] = uv(cell);
+        B.flat(P(-0.28, 0), P(0.28, 0), P(0.28, 0.72), P(-0.28, 0.72), n, gray(1), [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+      };
+      face(N, 0.01, k);
+      face([-N[0], 0, -N[2]], 0.01, list.length);
+    });
+    blockMat = standard({ map, roughness: 0.6 });
+    solid(B.geometry(), blockMat, false).name = 'block_plate';
+  }
   if (M.sign.count) solid(M.sign.geometry(), standard({ map: adAtlas(), roughness: 0.6 }), false);
   group.add(new THREE.Mesh(M.glow.geometry(), basic({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })));
   const ribbonMat = basic({ map: ribbonTex, color: gray(1.5) });
@@ -2899,7 +2920,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       // 구역 보기에서는 스탠드 너머 도시가 좌석보다 튀지 않게 가라앉힌다. low 는 불빛을 가려 줄 건물 상자가 없어 좌석 시야의 지평선이 불빛 띠가 되므로 더 낮춘다
       city.gain.value += ((mode === 'section' ? 0.3 : mode === 'seat' ? (low ? 0.2 : 0.4) : 1) - city.gain.value) * k;
       city.dots.opacity = 1 - 0.85 * cur.seat; // 옥상 불빛 점: 낮은 눈높이에서는 건물 윗변의 끊긴 푸른 선으로 읽힌다
-      adMat?.color.setScalar(1 - 0.55 * cur.focus); // 구역 보기: 담장 광고가 빈 좌석보다 먼저 보이지 않게
+      for (const m of [adMat, blockMat]) m?.color.setScalar(1 - 0.55 * cur.focus); // 구역 보기: 담장 광고와 번호판이 빈 좌석보다 먼저 보이지 않게
       city.near.value = cur.focus;
       city.points.visible = !(g.dome && cur.seat > 0.97); // 돔 안에 앉으면 바깥 건물이 반투명한 벽에 얼룩으로 비친다
       city.single.opacity = city.gain.value;
