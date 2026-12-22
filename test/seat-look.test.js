@@ -707,7 +707,7 @@ test('잠실 외야는 폴 쪽으로 갈수록 끝 줄이 높고, 좌석 · 통�
   assert.deepEqual([ids.length, ids.reduce((n, id) => n + m.sectionById[id].seatCount, 0)], [22, 5668]);
   assert.ok(last('401') > 12.2 && last('422') > 12.2, `폴 옆 끝 줄 ${last('401')} ${last('422')}`);
   for (const id of ['408', '411', '412', '415']) assert.ok(Math.abs(last(id) - of.back.y) < 1e-4, `${id}: 가운데는 그대로`);
-  for (const id of ids) assert.ok(Math.abs(m.seatPosition(id, 0, 0)[1] - 3.2) < 1e-4, `${id}: 첫 줄은 그대로`);
+  for (const id of ids) assert.ok(Math.abs(m.seatPosition(id, 0, 0)[1] - of.bands[0].y[0]) < 1e-4, `${id}: 첫 줄은 그대로`);
   // 좌석마다 바로 밑 바닥까지
   sc.group.updateMatrixWorld(true);
   const solid = []; sc.group.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && o.visible && o.geometry.attributes.position.count > 3000 && o.material.side !== undefined && !o.material.transparent) solid.push(o); });
