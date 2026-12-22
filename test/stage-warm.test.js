@@ -146,23 +146,27 @@ test('같은 구역이라도 12m 넘게 옮기는 비행은 짧게 하지 않는
   stage.dispose();
 });
 
-test('전체 보기에서 구역 · 좌석으로 처음 날아가는 동안 처음 그려지는 셰이더가 없다', async () => {
+// rest: 전체 보기에서 멈춰 다듬기까지 돈 뒤 / false 는 첫 장을 보자마자 날아간다. 뒤엣것은 장마다 깨워 다듬기를 막는다 — 도착해 멈춘 뒤의 다듬기는 비행을 멈칫하게 하지 않는다
+for (const rest of [true, false]) test(`전체 보기에서 ${rest ? '멈췄다가' : '멈추지 않고 바로'} 구역 · 좌석으로 처음 날아가는 동안 처음 그려지는 셰이더가 없다`, async () => {
   for (const [m, id] of [[jamsil, '120'], [gocheok, '119']]) { // 외야 — 전체 보기의 그림자 범위 밖에 있던 것이 드러나는 자리
-    const { stage, st } = open(), wait = (ms) => new Promise((res) => setTimeout(res, ms));
-    await stage.setVenue(m, { signage: { title: 'LG 트윈스 vs 두산 베어스', lines: [] } });
-    for (const s of m.sections) if (s.kind === 'seats') stage.setSeatStates(s.id, new Uint8Array(s.seatCount).map((_, k) => k % 3));
-    const first = st.linked, end = performance.now() + 20000;
-    stage.setMode('overview');
-    for (let n = -1; n !== st.draws;) { assert.ok(performance.now() < end, '멈추지 않는다'); n = st.draws; await wait(600); } // 전체 보기에서 멈춘 뒤의 다듬기까지 한 번 돌게 둔다
-    assert.equal(st.linked, first, '다듬기가 셰이더를 새로 짓는다');
-    const was = new Set(st.used.keys()), linked = st.linked;
-    for (const [mode, p] of [['section', { sectionId: id }], ['seat', { sectionId: id, row: 4, seat: 5 }]]) {
-      stage.setMode(mode, p);
-      await wait(1300);
-      assert.deepEqual([...st.used].filter(([k]) => !was.has(k)).map(([, name]) => name), [], `${m.data.name} ${mode}`);
-    }
-    assert.equal(st.linked, linked);
-    stage.dispose();
+    const { stage, st } = open(), wait = (ms) => new Promise((res) => setTimeout(res, ms)), raf = globalThis.requestAnimationFrame;
+    if (!rest) globalThis.requestAnimationFrame = (f) => raf((now) => { stage.wake(); f(now); });
+    try {
+      await stage.setVenue(m, { signage: { title: 'LG 트윈스 vs 두산 베어스', lines: [] } });
+      for (const s of m.sections) if (s.kind === 'seats') stage.setSeatStates(s.id, new Uint8Array(s.seatCount).map((_, k) => k % 3));
+      const first = st.linked, end = performance.now() + 20000;
+      stage.setMode('overview');
+      if (rest) for (let n = -1; n !== st.draws;) { assert.ok(performance.now() < end, '멈추지 않는다'); n = st.draws; await wait(600); }
+      else await new Promise((res) => { const off = stage.on('frame', () => { off(); res(); }); });
+      assert.equal(st.linked, first, '다듬기가 셰이더를 새로 짓는다');
+      const was = new Set(st.used.keys()), linked = st.linked;
+      for (const [mode, p] of [['section', { sectionId: id }], ['seat', { sectionId: id, row: 4, seat: 5 }]]) {
+        stage.setMode(mode, p);
+        await wait(1300);
+        assert.deepEqual([...st.used].filter(([k]) => !was.has(k)).map(([, name]) => name), [], `${m.data.name} ${mode}`);
+      }
+      assert.equal(st.linked, linked);
+    } finally { globalThis.requestAnimationFrame = raf; stage.dispose(); }
   }
 });
 
