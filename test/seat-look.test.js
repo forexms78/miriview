@@ -96,7 +96,7 @@ test('좌석 시야를 드나드는 비행은 끊기지 않는다', async () => 
   const bright = () => new Map(towers.map((l) => [l.userData.p, l.intensity / 100 ** l.decay])); // 거리 감쇠를 뺀 탑별 세기
   const seats = m.sections.filter((s) => s.kind === 'seats').sort((a, b) => a.center[0] - b.center[0]), left = seats[0], right = seats.at(-1);
   let swaps = 0;
-  const go = (mode, payload, name) => {
+  const go = (mode, payload, name, step = false) => { // step: 앞뒤 줄 한 칸 — 탑이 그대로면 걸린 채 다시 구워도 된다(그늘이 거의 같다)
     if (payload) sc.view(mode, payload, 1.6);
     sc.look(mode);
     sc.shadowDirty = false;
@@ -106,8 +106,9 @@ test('좌석 시야를 드나드는 비행은 끊기지 않는다', async () => 
       sc.update(1 / 60, i / 60);
       const now = bright();
       for (const [p, v] of now) assert.ok(Math.abs(v / before.get(p) - 1) < 0.15, `${name} ${i}프레임: 탑 밝기 ${(v / before.get(p)).toFixed(2)}배`);
-      if (towers.some((l, k) => l.userData.p !== posts[k])) swaps++;
-      if (sc.shadowDirty) assert.ok(towers[0].shadow.intensity <= 0.1, `${name} ${i}프레임: 그림자가 걸린 채 다시 구웠다(${towers[0].shadow.intensity})`);
+      const swapped = towers.some((l, k) => l.userData.p !== posts[k]);
+      if (swapped) swaps++;
+      if (sc.shadowDirty && (swapped || !step)) assert.ok(towers[0].shadow.intensity <= 0.1, `${name} ${i}프레임: 그림자가 걸린 채 다시 구웠다(${towers[0].shadow.intensity})`);
       sc.shadowDirty = false;
       before = now;
     }
@@ -119,6 +120,9 @@ test('좌석 시야를 드나드는 비행은 끊기지 않는다', async () => 
   go('seat', { sectionId: right.id, row: 0, seat: 0 }, '좌석→맞은편 좌석');
   go('section', { sectionId: right.id }, '좌석→구역');
   go('seat', { sectionId: left.id, row: 0, seat: 0 }, '구역→좌석');
+  // 앞뒤 줄로 옮길 때 첫 두 탑이 순서만 뒤바뀌는 자리 — 좁힌 그림자 지도는 첫째 등에만 있어 이때도 풀었다 다시 건다
+  const near = m.sections.find((s) => s.id === '120');
+  near.rows.forEach((n, row) => go('seat', { sectionId: near.id, row, seat: Math.floor(n / 2) }, `120구역 ${row}번째 줄`, true));
   const arr = new Uint8Array(left.seatCount);
   sc.setSeatStates(left.id, arr); // 모두 빈자리
   sc.update(1 / 60, 0); sc.shadowDirty = false;

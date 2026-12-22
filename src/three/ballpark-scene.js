@@ -2481,7 +2481,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       cur.mode = mode;
       if (first || instant) { cur.swapIn = 0; cur.lit = false; cur.away = Infinity; U.uGate.value = +(mode === 'section' || mode === 'seat'); if (U.uGate.value) U.uDim.value = +(mode === 'seat'); domeOpen.value = +(mode === 'overview' || mode === 'preview'); aim(); cur.snap = true; cur.seatT = +(mode === 'seat'); cur.shade = 1; for (const l of towers) l.userData.p.key = +l.castShadow; } else { // 날지 않고 바로 옮겨질 때는 거리 문턱(uGate · uDim)도 바로 그 모드 값으로
         cur.swapIn = mode === 'section' || mode === 'seat' ? 0.3 : 0.55;
-        const two = (r) => r.slice(0, 2).sort().join();
+        const two = (r) => (cur.narrow ? r.slice(0, 2) : r.slice(0, 2).sort()).join(); // 앉아 있을 때는 순서도 본다 — 좁힌 그림자 지도는 첫째 등에만 있다
         cur.dip = two(rankNow()) !== two(cur.rank.split(',').map(Number)) || (mode === 'seat') !== cur.narrow || (cur.narrow && seatAim.position.distanceTo(new THREE.Vector3(...cur.viewP)) > 10); // 옆자리로 옮길 때는 그림자가 그대로라 풀지 않는다
         if (cur.lit && (mode === 'section' || mode === 'seat')) { cur.slide = 0; aim(true); } // 가까이 보는 자리끼리: 구역 빛은 지금부터 옮기고 탑 바꿔 꽂기만 0.3초 뒤에
       }
