@@ -479,6 +479,9 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
       assert.ok(v.length > 5 && v.every((r) => Math.abs(r - 0.26) < 1e-3), `${x}, ${z}: ${v.length} · ${Math.max(...v)}`);
     }
   }
+  // 탑의 빛 원뿔은 지붕 윗면보다 아래로 내려오지 않는다
+  let cone; real.sc.group.traverse((o) => { if (o.material?.isShaderMaterial && o.material.uniforms.uLid) cone = o.material; });
+  assert.ok(Math.abs(cone.uniforms.uLid.value - (U.canopy.y + 2.8)) < 1e-6);
   // 지붕보는 지붕 밑 뼈대처럼 가까이 볼 때만
   const girder = real.all(/^roof_girder\.steel$/)[0], seen = () => { let o = girder; while (o) { if (!o.visible) return false; o = o.parent; } return true; };
   real.sc.look('overview', true); assert.equal(seen(), false);

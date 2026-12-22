@@ -809,7 +809,8 @@ export async function buildScene(model, { quality, signage, step }) {
     concrete: kitMat([0.36, 0.36, 0.35]), rubber: kitMat([0.035, 0.038, 0.045], { roughness: 0.85 }), plate: kitMat([0.52, 0.5, 0.42]), wood: kitMat([0.36, 0.17, 0.06], { roughness: 0.7 }), trim: kitMat([0.08, 0.08, 0.083]), lamp: basic({ vertexColors: true }),
   };
   if (kitMats) kitMats.trim.onBeforeCompile = matte;
-  // 지붕 밑 모형은 지붕보다 위에 있는 등(바로 위 탑)의 빛을 받지 않는다 — 그림자는 등 둘만 드리워서 나머지 탑이 지붕을 뚫고 도리 옆면을 하얗게 태운다. 맞은편 탑의 낮은 빛은 처마 밑으로 들어온다
+  // 지붕 밑 모형은 지붕보다 위에 있는 등(바로 위 탑)의 빛을 받지 않는다 — 그림자는 등 둘만 드리워서 나머지 탑이 지붕을 뚫고 도리 옆면을 하얗게 태운다. 맞은편 탑의 낮은 빛은 처마 밑으로 들어온다.
+  // 탑만이 아니라 스포트 전부에 건다: 지붕 기구 몫(wallSpot)은 빛 웅덩이 크기 때문에 보이는 기구보다 2.6m 위, 지붕 속에서 비춘다 — 풀면 기구 옆 도리가 탑이 뚫던 만큼(19) 받는다. 실제 기구는 아래만 비춘다
   if (kitMats) {
     const mat = kitMats.roof, paint = mat.onBeforeCompile;
     mat.onBeforeCompile = (sh) => {
@@ -1230,7 +1231,7 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
       jamsil ? { a: [back.d + 0.9, under(back.d + 0.9)], b: [d0, roofY], kind: 'roofUnder' } : { a: [d1, roofY], b: [d0, roofY], kind: 'roofUnder' },
       { a: [d0, roofY + 0.3], b: [d1, roofY + 0.3], kind: 'roofTop' },
       { a: [d1, roofY + 0.3], b: [d1, roofY - 0.3], kind: 'beam' },
-      ...rect(d0 - 0.12, roofY + 0.05, 0.3, 0.6, 'beam'),
+      ...rect(d0 - 0.12, roofY + 0.05, 0.3, 0.6, 'beam').map((f, k) => (jamsil && (k === 1 || k === 2) ? { ...f, kind: 'purlin' } : f)), // 잠실: 지붕 밑에서 보이는 뒷면 · 아랫면은 지붕 위 탑의 빛을 받지 않는 뼈대 쪽으로
       ...(real ? [] : [0.04, 0.36, 0.68].flatMap((f) => rect(d0 + depth * f + 0.3, under(d0 + depth * f + 0.3) - 0.14, 0.16, 0.26, 'purlin'))),
       // 뒷벽 위쪽(지붕 밑까지): 기구의 빛 웅덩이가 떨어지는 밝은 판. 잠실은 낮은 벽 위가 트인 틈이라 0.9m 안쪽이 어둡고, 기둥 머리를 크림색 보가 잇는다
       ...(jamsil ? [{ a: [back.d + 0.9, wallY], b: [back.d + 0.9, under(back.d + 0.9)], kind: 'screen' }, ...rect(back.d + 0.35, pierY - 0.15, 0.4, 0.3, 'cream')] : [{ a: [back.d, wallY], b: [back.d, roofY], kind: 'panel' }]),
@@ -2117,16 +2118,18 @@ gl_PointSize = max(gl_PointSize * (2.0 - vNear), 40.0 * uPx);`);
     group.add(facing(glows, 16, new THREE.Color(1.0, 1.05, 1.2)), big);
     // 빛 원뿔: 근원이 밝고 끝으로 사라지며, 원뿔 면을 비스듬히 보는 윤곽 쪽이 옅다(마주 볼 때는 거의 사라지고 머리의 둥근 번짐이 그 몫을 한다 — 가장자리를 덜 죽이면 가까운 원뿔이 곧은 띠로 선다). 좌석 시야(skyK 1)에서만 보인다 — 전체 보기(0.4)·구역 보기(0.25)에서는 위에서 내려다본 원뿔이 빛이 아니라 반투명 갓으로 읽힌다
     const beam = new THREE.Mesh(mergeGeometries(cones), new THREE.ShaderMaterial({
-      uniforms: { uHaze: skyK }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
-      vertexShader: `varying float vAlong; varying float vEdge;
+      // uLid: 잠실은 탑이 지붕 위라 원뿔이 지붕을 지난다 — 지붕 윗면에서 3m 위부터 사라져, 지붕 밑에서 볼 때 밑면 앞에 찢어진 조각처럼 겹치지 않는다. 다른 구장은 0(자르지 않는다)
+      uniforms: { uHaze: skyK, uLid: { value: jamsil ? g.tiers.find((t) => t.canopy).canopy.y + ROOF_LIFT + 0.3 : 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+      vertexShader: `varying float vAlong; varying float vEdge; varying float vY;
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vY = (modelMatrix * vec4(position, 1.0)).y;
           vAlong = 1.0 - uv.y;
           vEdge = abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz)));
           gl_Position = projectionMatrix * mv;
         }`,
-      fragmentShader: `uniform float uHaze; varying float vAlong; varying float vEdge;
-        void main() { float a = clamp(1.0 - vAlong, 0.0, 1.0); gl_FragColor = vec4(vec3(0.86, 0.93, 1.0) * 0.3 * smoothstep(0.5, 1.0, uHaze) * a * a * smoothstep(0.15, 0.75, vEdge), 1.0); }`, // pow 는 음수 밑에서 NaN 이 되고 번짐이 그것을 화면 전체로 키운다 — 보간 끝에서 1 - vAlong 이 -0 아래로 샌다
+      fragmentShader: `uniform float uHaze, uLid; varying float vAlong; varying float vEdge; varying float vY;
+        void main() { float a = clamp(1.0 - vAlong, 0.0, 1.0), lid = uLid > 0.0 ? smoothstep(uLid, uLid + 3.0, vY) : 1.0; gl_FragColor = vec4(vec3(0.86, 0.93, 1.0) * 0.3 * smoothstep(0.5, 1.0, uHaze) * a * a * lid * smoothstep(0.15, 0.75, vEdge), 1.0); }`, // pow 는 음수 밑에서 NaN 이 되고 번짐이 그것을 화면 전체로 키운다 — 보간 끝에서 1 - vAlong 이 -0 아래로 샌다
     }));
     beam.userData.noAO = true;
     group.add(beam);
@@ -2245,7 +2248,15 @@ $2`);
     solid(B.geometry(), blockMat, false).name = 'block_plate';
   }
   if (M.sign.count) solid(M.sign.geometry(), standard({ map: adAtlas(), roughness: 0.6 }), false);
-  group.add(new THREE.Mesh(M.glow.geometry(), basic({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })));
+  const glowMat = basic({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  if (jamsil) { // 앉은 자리에서는 머리 위 지붕 기구의 렌즈(이 메시에서 1.5 를 넘는 색은 렌즈뿐)를 절반 밝기로 — 번짐이 그라운드보다 먼저 보이지 않게. 구역 보기는 그대로다
+    glowMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uAll = U.uAll;
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uAll;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - 0.5 * uAll * step(1.5, vColor.g);');
+    };
+    glowMat.customProgramCacheKey = () => 'lens';
+  }
+  group.add(new THREE.Mesh(M.glow.geometry(), glowMat));
   const ribbonMat = basic({ map: ribbonTex, color: gray(1.5) });
   // 띠 높이가 13화소 아래로 내려가면(화소 하나에 그림 5점, 8.5점에서 온전히) 글자를 낱말 크기의 흐린 빛으로 뭉갠다 — 바탕은 어두운 채 대비만 낮아, 깨진 흰 조각도 흰 띠도 되지 않는다
   ribbonMat.onBeforeCompile = (sh) => {
