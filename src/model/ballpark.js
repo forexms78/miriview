@@ -10,7 +10,7 @@
 // model.geo — 3D 장면 담당이 이것만으로 그린다. 화면(UI)은 쓰지 않는다.
 //   pointAt(curve, t, d=0) → {x, z, nx, nz}   곡선 위 t 에서 d 만큼 바깥으로 민 점과 그 자리 바깥 단위 법선. 계단·벽·지붕을 곡선 따라 쓸 때 쓴다
 //   curves.infield     내야 관중석 앞선(= d 0). 3루 쪽 끝 t=0 → 홈 뒤 호 → 1루 쪽 끝 t=1. {x,z,nx,nz,t: Float64Array, length(m)}
-//   curves.outfield    외야 담장 선(= d 0). 좌측 폴 t=0 → 우측 폴 t=1. 모양은 infield 와 같다
+//   curves.outfield    외야 담장 선(= d 0). 좌측 폴 t=0 → 우측 폴 t=1. 모양은 infield 와 같다(field.wrap 이 있으면 양 끝에 폴을 축으로 한 부채꼴이 붙는다)
 //   fence.h            외야 담장 높이 — curves.outfield 표본마다(Float64Array, 같은 번호). 높은 벽 구간이 반영돼 있다
 //   fence.style        'smooth' | 'angular'
 //   foulPoles[]        {x, z, height}  [좌측, 우측]
@@ -31,8 +31,8 @@
 //   scoreboard         {x, z, y, width, height, yaw}  전광판 아래 가운데 자리, y 는 아래 가장자리 높이
 //   lights[]           {x, z, height, yaw}  조명탑 밑동 자리와 꼭대기 높이, yaw 는 그라운드 쪽
 //   dugouts[]          {base:'1B'|'3B', home, t:[t0,t1], d:[앞, 뒤], y:[바닥, 지붕]}  infield 곡선 기준. 바닥은 그라운드보다 낮다
-//   joins[]            {curve, upper, lower, outfield}  폴 옆 이음(data.join) — curve 는 위층 뒷벽 선의 끝(t=0)에서 외야 뒷벽 선의 끝(t=1)까지 이은 곡선 이름(curves 에 있다).
-//                      upper·lower 는 위층·아래층이 끝나는 infield t, outfield 는 외야가 시작하는 outfield t
+//   joins[]            {curve, upper, lower, outfield, merge}  폴 옆 이음(data.join) — curve 는 위층 뒷벽 선의 끝(t=0)에서 아래층 모서리 바깥을 돌아 외야 뒷벽 선(t=1)까지 이은 곡선 이름(curves 에 있다).
+//                      upper·lower 는 위층·아래층이 끝나는 infield t, outfield 는 외야가 끝나는 outfield t, merge 는 곡선이 외야 뒷벽에 붙는 outfield t(끝에 바로 붙이면 아래층 뒷줄을 가로지른다)
 //   dome               {rim:[[x,z]], rimY, apexY} | null  돔 테두리(위에서 본 볼록 다각형)와 높이
 
 const D2R = Math.PI / 180;
@@ -172,18 +172,25 @@ function outfieldCurve(f) {
     const t = unit(sub(pts[Math.min(i + 1, pts.length - 1)], pts[Math.max(i - 1, 0)]));
     s.push([...pts[i], t[1], -t[0]]);
   }
+  // field.wrap(도): 외야 스탠드가 폴을 지나 내야 끝까지 돌아 들어간다 — 양 끝에 폴을 축으로 한 부채꼴(foul.wrap 과 같은 식)
+  if (f.wrap) {
+    const w = f.wrap * D2R, turn = ([x, z], a) => [x * Math.cos(a) - z * Math.sin(a), x * Math.sin(a) + z * Math.cos(a)], n0 = s[0].slice(2), head = [[...pts[0], ...turn(n0, -w)]];
+    pushFan(head, n0);
+    s.unshift(...head.slice(0, -1));
+    pushFan(s, turn(s[s.length - 1].slice(2), w));
+  }
   return curveFrom(s);
 }
 
 // 두 끝점(자리와 바깥 법선)을 매끈하게 잇는 곡선 — 양 끝에서 이웃 스탠드의 뒷벽 선과 꺾임 없이 만난다
 function joinCurve(a, b) {
-  const len = Math.hypot(b.x - a.x, b.z - a.z), side = Math.sign((b.x - a.x) * -a.nz + (b.z - a.z) * a.nx) * 0.7; // 부호: 진행 방향이 법선의 어느 쪽인지. 0.7: 양 끝에서 법선에 직각으로 뻗는 세기(크면 가운데가 안으로 휜다)
+  const len = Math.hypot(b.x - a.x, b.z - a.z), side = Math.sign((b.x - a.x) * -a.nz + (b.z - a.z) * a.nx); // 진행 방향이 법선의 어느 쪽인지(양 끝에서 법선에 직각으로 뻗는다)
   const ta = [-a.nz * side * len, a.nx * side * len], tb = [-b.nz * side * len, b.nx * side * len], n = Math.ceil(len / STEP), s = [];
   for (let i = 0; i <= n; i++) {
     const u = i / n, h = (p, q, r, w) => p * (1 + 2 * u) * (1 - u) ** 2 + r * u * (1 - u) ** 2 + q * u * u * (3 - 2 * u) + w * u * u * (u - 1);
     const d = (p, q, r, w) => (q - p) * 6 * u * (1 - u) + r * (1 - u) * (1 - 3 * u) + w * u * (3 * u - 2);
     const t = unit([d(a.x, b.x, ta[0], tb[0]), d(a.z, b.z, ta[1], tb[1])]);
-    s.push([h(a.x, b.x, ta[0], tb[0]), h(a.z, b.z, ta[1], tb[1]), t[1] * Math.sign(side), -t[0] * Math.sign(side)]);
+    s.push([h(a.x, b.x, ta[0], tb[0]), h(a.z, b.z, ta[1], tb[1]), t[1] * side, -t[0] * side]);
   }
   return curveFrom(s);
 }
@@ -522,9 +529,9 @@ export function buildBallpark(data) {
   if (data.join) {
     const inner = lay.tiers.filter((x) => x.curve === 'infield').sort((a, b) => a.back.d - b.back.d), up = inner[inner.length - 1], of = lay.tiers.find((x) => x.curve === 'outfield');
     geo.joins = [0, 1].map((e) => {
-      const end = (t) => (e ? t.spans[t.spans.length - 1][1] : t.spans[0][0]), curve = `join${e}`;
-      curves[curve] = joinCurve(pointAt('infield', end(up), up.back.d), pointAt('outfield', end(of), of.back.d));
-      return { curve, upper: end(up), lower: end(inner[0]), outfield: end(of) };
+      const end = (t) => (e ? t.spans[t.spans.length - 1][1] : t.spans[0][0]), curve = `join${e}`, merge = end(of) + (e ? -0.1 : 0.1);
+      curves[curve] = joinCurve(pointAt('infield', end(up), up.back.d), pointAt('outfield', merge, of.back.d));
+      return { curve, upper: end(up), lower: end(inner[0]), outfield: end(of), merge };
     });
   }
 

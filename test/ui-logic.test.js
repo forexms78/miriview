@@ -44,9 +44,12 @@ test('저장 판 — 구역 번호가 바뀌기 전 예매는 페스티벌 표�
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k) => box[k] ?? null } });
   t.after(() => (before ? Object.defineProperty(globalThis, 'localStorage', before) : delete globalThis.localStorage));
   assert.deepEqual(loadOrders(), [fest]);
-  box['miriview.orders.v2'] = JSON.stringify([park]);
-  assert.deepEqual(loadOrders(), [park]);
-  box['miriview.orders.v2'] = '[]'; // 새 판에서 다 취소했으면 옛 예매가 되살아나지 않는다
+  const outfield = { ...park, id: 'MR-3', items: [{ ...seat, sectionId: '401' }] };
+  box['miriview.orders.v2'] = JSON.stringify([park, fest, outfield]); // 잠실 외야만 자리가 바뀌었다
+  assert.deepEqual(loadOrders(), [park, fest]);
+  box['miriview.orders.v3'] = JSON.stringify([outfield]);
+  assert.deepEqual(loadOrders(), [outfield]);
+  box['miriview.orders.v3'] = '[]'; // 새 판에서 다 취소했으면 옛 예매가 되살아나지 않는다
   assert.deepEqual(loadOrders(), []);
 });
 

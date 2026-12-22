@@ -83,13 +83,17 @@ for (const park of BALLPARKS) {
     });
 
     await t.test('내야 스탠드는 파울 지역, 외야 스탠드는 파울라인 안쪽 — 서로 겹치지 않는다', () => {
+      const near = { true: [], false: [] }; // 폴 둘레(파울라인 45° 앞뒤) 좌석
       for (const s of m.sections) {
         const infield = tierCurve[tierOf(s)] === 'infield';
         for (let i = s.firstSeatIndex; i < s.firstSeatIndex + s.seatCount; i++) {
           const a = Math.abs(deg(buf[i * 4], buf[i * 4 + 2]));
-          assert.ok(infield ? a > 45 : a < 45, `${s.id} 각도 ${a}`);
+          assert.ok(infield ? a > 45 : a < 45 || park.field.wrap, `${s.id} 각도 ${a}`);
+          if (Math.abs(a - 45) < 8) near[infield].push([buf[i * 4], buf[i * 4 + 2]]);
         }
       }
+      // 외야가 폴을 지나 돌아 들어가는 구장은 각도 대신 내야 좌석과의 거리로 본다(사이에 계단이 있다)
+      if (park.field.wrap) for (const [x, z] of near.false) for (const [u, v] of near.true) assert.ok(Math.hypot(x - u, z - v) > 3, `외야 ${x},${z} 내야 ${u},${v}`);
     });
 
     await t.test('같은 곡선의 층은 위에서 볼 때 겹치지 않는다', () => {
@@ -116,7 +120,7 @@ for (const park of BALLPARKS) {
 
 // 구역 번호와 등급(구단 배치도 기준, docs/seatmap-check.md 1절·3절). 층·밴드마다 [1루 끝, 홈 뒤, 3루 끝], 외야는 [우측 폴, 좌측 폴] 의 '번호 등급'
 const NUMBERS = {
-  jamsil: { L0: ['101 red', '110 premium', '120 red'], L1: ['201 red', '212 table', '224 red'], U0: ['301 navy', '315 navy', '330 navy'], OF0: ['401 green', '416 green'] },
+  jamsil: { L0: ['101 red', '110 premium', '120 red'], L1: ['201 red', '212 table', '224 red'], U0: ['301 navy', '315 navy', '330 navy'], OF0: ['401 green', '422 green'] },
   gocheok: { L0: ['101 burg', '110 club', '119 burg'], L1: ['201 burg', '211 naver', '222 burg'], U0: ['301 f3', '312 f3', '324 f3'], T0: ['401 f4', '413 f4', '425 f4'], OF0: ['132 of', '121 of'] },
   munhak: { L0: ['1B cheer', '9B live', '18B away'], L1: ['201B field', '210B nobrand', '220B field'], U0: ['401B sky', '413B sky', '425B sky'], OF0: ['104B of', '116B of'] },
   suwon: { L0: ['101 infield', '109 center', '118 infield'], L1: ['201 infield', '210 table', '220 infield'], U0: ['401 sky', '413 sky', '425 sky'], OF0: ['507 of', 'LF-1 of'] },
@@ -132,6 +136,7 @@ const ZONE_RUNS = {
     L0: 'red 101-105, blue 106-108, table 109, premium 110-111, table 112, blue 113-115, red 116-120',
     L1: 'red 201-203, orange 204-207, blue 208-210, table 211-214, blue 215-217, orange 218-221, red 222-224',
     U0: 'navy 301-330',
+    OF0: 'green 401-404, cheer 405-408, green 409-422',
   },
   suwon: { L0: 'infield 101-103, cheer 104-106, table 107, center 108-111, table 112, cheer 113-115, infield 116-118' },
   daejeon: { L0: 'infield 101-102, cheer 103-105, table 106, ctable 107-108, back 109-111, ctable 112-113, table 114, cheer 115-116, infield 117-119' },

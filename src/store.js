@@ -1,4 +1,4 @@
-// 앱 상태 하나와 구독. 내 예매는 localStorage 'miriview.orders.v2' 에 둔다(장바구니는 새로 고치면 비워진다).
+// 앱 상태 하나와 구독. 내 예매는 localStorage 'miriview.orders.v3' 에 둔다(장바구니는 새로 고치면 비워진다).
 //
 // route  {name:'home'|'venue'|'orders', venueId, sectionId, row, seat}
 // venue(데이터) · model(VenueModel) · eventId(경기, 페스티벌은 null) · previewId(홈에서 고른 곳)
@@ -12,8 +12,12 @@
 // panel  null|'sections'|'cart'|'tickets' — 결제·완료는 대화상자(checkout 단계로 따로 둔다)
 // stage  {loading:0~1|null, flat:boolean, failed:boolean, boot:boolean} 3D 화면 상태(boot: 첫 장면을 기다리는 중)
 
-const KEY = 'miriview.orders.v2';
-const OLD_KEY = 'miriview.orders'; // 야구장 구역 번호를 실제 배치도로 바꾸기 전 — 같은 번호가 다른 자리라 표(페스티벌) 예매만 옮겨 온다
+const KEY = 'miriview.orders.v3';
+// 옛 판(새것부터)과 옮겨 올 항목 — 구역 번호가 다른 자리를 가리키게 된 예매는 버린다
+const OLD = [
+  ['miriview.orders.v2', (it) => !(it.venueId === 'jamsil' && it.sectionId.startsWith('4'))], // 잠실 외야 구역을 16개에서 22개로 나누기 전
+  ['miriview.orders', (it) => it.type === 'pass'], // 야구장 구역 번호를 실제 배치도로 바꾸기 전 — 표(페스티벌)만
+];
 
 // 저장값은 손댈 수 있으므로 모양이 온전한 주문만 남긴다(깨진 항목 하나가 화면 전체를 멈추지 않게)
 const isStr = (x) => typeof x === 'string';
@@ -30,7 +34,8 @@ export function loadOrders() {
   try {
     const saved = localStorage.getItem(KEY);
     if (saved != null) return cleanOrders(JSON.parse(saved));
-    return cleanOrders(JSON.parse(localStorage.getItem(OLD_KEY) ?? '[]')).filter((o) => o.items.every((it) => it.type === 'pass'));
+    const [key, keep] = OLD.find(([k]) => localStorage.getItem(k) != null) ?? OLD[0];
+    return cleanOrders(JSON.parse(localStorage.getItem(key) ?? '[]')).filter((o) => o.items.every(keep));
   } catch {
     return [];
   }

@@ -1188,21 +1188,21 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
       }
     }
   }
-  // 폴 옆 이음(잠실): 위층 지붕이 끝나는 자리에서 외야 뒷벽까지 크림색 벽과 테가 낮아지며 이어지고, 그 앞 — 아래층 끝과 외야 첫 줄 사이는 넓은 콘크리트 계단이다.
+  // 폴 옆 이음(잠실): 위층 지붕이 끝나는 자리에서 외야 뒷벽까지 크림색 벽과 테가 낮아지며 이어지고, 그 앞 — 아래층 끝과 외야 첫 줄 사이는 폭 4m 안팎의 콘크리트 계단이다.
   // Commons 'Doosan Bears vs LG Twins (1)' · 'Jamsil Baseball Stadium Seoul'(하늘) 에서 본 짜임. 치수는 양쪽 스탠드 끝에 맞춘 값
   for (const j of g.joins ?? []) {
     const U = g.tiers.find((t) => t.canopy), O = g.tiers.find((t) => t.curve === 'outfield'), ts = tSamples(g, j.curve, 0, 1, 0, 2), n = ts.length - 1, mix = THREE.MathUtils.lerp;
-    const deck = lowest.back.y + WALL, yO = O.back.y + WALL, top = (t) => mix(U.canopy.y + ROOF_LIFT + 0.3, yO, t * (2 - t)), over = (t) => mix(U.back.d - U.canopy.d[0], 0.8, t);
+    const deck = lowest.back.y + WALL, yO = O.back.y + WALL, top = (t) => mix(U.canopy.y + ROOF_LIFT + 0.3, yO, t * t * (3 - 2 * t)), over = (t) => 0.3 + (U.back.d - U.canopy.d[0]) * (1 - t) ** 2;
     const quad = (mesh, a, b, c, d, nrm, kind) => mesh.flat(a, b, c, d, nrm, KIND[kind][1]);
     for (let k = 0; k < n; k++) {
-      const [a, b] = [ts[k], ts[k + 1]], q = g.pointAt(j.curve, (a + b) / 2, 0), P = (t, d, y) => F(j.curve, t, d, y), out = [q.nx, 0, q.nz], inn = [-q.nx, 0, -q.nz], floor = (t) => mix(deck, O.back.y, t);
+      const [a, b] = [ts[k], ts[k + 1]], q = g.pointAt(j.curve, (a + b) / 2, 0), P = (t, d, y) => F(j.curve, t, d, y), out = [q.nx, 0, q.nz], inn = [-q.nx, 0, -q.nz], floor = (t) => mix(deck, O.back.y, THREE.MathUtils.clamp((t - 0.45) / 0.15, 0, 1));
       quad(M.conc, P(a, 0, floor(a)), P(b, 0, floor(b)), P(b, 0, top(b) - 0.3), P(a, 0, top(a) - 0.3), inn, 'cream');
       quad(M.steel, P(a, -over(a), top(a) - 0.3), P(b, -over(b), top(b) - 0.3), P(b, RIM, top(b) - 0.3), P(a, RIM, top(a) - 0.3), down, 'roofUnder');
       quad(M.conc, P(a, -over(a), top(a)), P(b, -over(b), top(b)), P(b, RIM, top(b)), P(a, RIM, top(a)), up, 'rimtop');
       quad(M.steel, P(a, -over(a), top(a) - 0.45), P(b, -over(b), top(b) - 0.45), P(b, -over(b), top(b) + 0.15), P(a, -over(a), top(a) + 0.15), inn, 'beam');
       quad(M.face, P(a, RIM + 0.05, yO), P(b, RIM + 0.05, yO), P(b, RIM + 0.05, top(b)), P(a, RIM + 0.05, top(a)), out, 'facade');
-      // 콘코스 바닥: 앞반은 아래층 뒷벽을 따라, 뒷반은 아래층 끝에서 외야 끝까지 곧게
-      const edge = (t) => (t < 0.5 ? F('infield', mix(j.upper, j.lower, t * 2), lowest.back.d + 0.4, floor(t)) : [0, 1, 2].map((i) => mix(A(lowest.back.d + 0.4, floor(t))[i], B(O.back.d, floor(t))[i], t * 2 - 1)));
+      // 콘코스 바닥: 아래층 뒷벽을 따라가다(0.45 까지) 계단 위를 건너(0.6 까지) 외야 뒷벽을 따라간다
+      const edge = (t) => (t < 0.45 ? F('infield', mix(j.upper, j.lower, t / 0.45), lowest.back.d + 0.4, floor(t)) : t < 0.6 ? [0, 1, 2].map((i) => mix(A(lowest.back.d + 0.4, floor(t))[i], B(O.back.d, floor(t))[i], (t - 0.45) / 0.15)) : F('outfield', mix(j.outfield, j.merge, (t - 0.6) / 0.4), O.back.d, floor(t)));
       quad(M.conc, edge(a), edge(b), P(b, 0, floor(b)), P(a, 0, floor(a)), up, 'walk');
     }
     facade(j.curve, 0, 1, RIM + 0.5, yO, false, false);
@@ -1218,13 +1218,11 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
     quad(M.conc, A(da(R), y(R - 1)), B(db(R), y(R - 1)), B(db(R), O.back.y), A(da(R), deck), face, 'cream');
     // 아래층 끝을 막는 크림색 옆벽(계단보다 0.6m 높다 — 앉은 눈높이 1.2m 밑)
     for (const s of [1, -1]) quad(M.conc, A(a0, 0), A(da(R), 0), A(da(R), y(R - 1) + 0.6), A(a0, y(0) + 0.6), wall.map((v) => v * s), 'cream');
-    // 계단 손잡이 둘
-    for (const f of [0.33, 0.67]) {
-      const at = (r) => A(da(r), y(r)).map((v, i) => mix(v, B(db(r), y(r))[i], f) + (i === 1 ? 0.95 : 0)), e = [0, R / 2, R - 1].map((r) => at(Math.floor(r)));
-      M.steel.beam(e[0], e[2], 0.05, KIND.rail[1]);
-      for (const p of e) M.steel.beam([p[0], p[1] - 0.95, p[2]], p, 0.05, KIND.rail[1]);
-    }
-    for (const [t, y, k] of [[0.26, 5.4, 2], [0.5, 1.1, 5]]) signBoard(j.curve, t, 0, deck + y, 7.2, k);
+    // 계단 가운데 손잡이
+    const rail = [0, R / 2, R - 1].map(Math.floor).map((r) => A(da(r), y(r)).map((v, i) => mix(v, B(db(r), y(r))[i], 0.5) + (i === 1 ? 0.95 : 0)));
+    M.steel.beam(rail[0], rail[2], 0.05, KIND.rail[1]);
+    for (const p of rail) M.steel.beam([p[0], p[1] - 0.95, p[2]], p, 0.05, KIND.rail[1]);
+    for (const [t, y, k] of [[0.27, 4.4, 2], [0.43, 1.2, 5]]) signBoard(j.curve, t, 0, deck + y, 7.2, k);
   }
   // ---- 구장마다 실물에서 가장 눈에 띄는 구조물(평가서 7). 실물 사진으로 확인한 것만 ----
   let roofRet = null; // 고유 지붕을 전체 보기에서 걷는 정도(0 덮음 ~ 1 걷음) — update 가 domeK 를 따라 움직인다
@@ -1813,8 +1811,8 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
       segs.push([ax, az, ah, nn, len - l, l]);
       M.conc.flat([ax, ah - 0.14, az], [bx, bh - 0.14, bz], [bx, bh, bz], [ax, ah, az], nn, yellow);
     }
-    // 거리 숫자 자리 — 잠실은 폴 앞의 것을 폴에 가리지 않게 안쪽으로 2.5m 옮긴다
-    const marks = g.distanceMarkers.map((mk) => { const e = 2.5 / oo.length, t = jamsil ? THREE.MathUtils.clamp(mk.t, e, 1 - e) : mk.t; return t === mk.t ? mk : { ...g.pointAt('outfield', t, 0), t, label: mk.label }; });
+    // 거리 숫자 자리 — 잠실은 폴 앞의 것을 폴에 가리지 않게 안쪽으로 2.5m 옮긴다(나머지 2m 는 폴 부채꼴이 t 에서 차지하는 몫)
+    const marks = g.distanceMarkers.map((mk) => { const e = 4.5 / oo.length, t = jamsil ? THREE.MathUtils.clamp(mk.t, e, 1 - e) : mk.t; return t === mk.t ? mk : { ...g.pointAt('outfield', t, 0), t, label: mk.label }; });
     // 광고판: 7.25m 마다(판 사이 1.25m) 6m × 1.5m 판(지어낸 광고 8종을 돌려 가며), 패드 앞 4cm. 판 가운데가 거리 숫자에서 4.6m 안이면 비우고, 폴 쪽 끝은 1.5m 만 비운다(폴 옆 담장이 빈 검은 면으로 남지 않게). 판은 조명을 받는 면이라 탑을 등지면 어둡다
     const at = (sl) => { const sg = segs.find((q) => sl <= q[4] + q[5]) ?? segs[segs.length - 1], f = THREE.MathUtils.clamp((sl - sg[4]) / sg[5], 0, 1), nx = segs[segs.indexOf(sg) + 1] ?? sg; return [sg[0] + (nx[0] - sg[0]) * f, sg[1] + (nx[1] - sg[1]) * f, sg[2] + (nx[2] - sg[2]) * f, sg[3]]; };
     for (let s0 = 1.5, i = 0; s0 + 6 <= len - 1.5; s0 += 7.25) {
@@ -1826,7 +1824,7 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
         M.ad.flat(P(a, yc - 0.75), P(b, yc - 0.75), P(b, yc + 0.75), P(a, yc + 0.75), a[3], gray(1), [[u0 + j / 12, v0], [u0 + (j + 1) / 12, v0], [u0 + (j + 1) / 12, v0 + 0.25], [u0 + j / 12, v0 + 0.25]]);
       }
     }
-    for (const fp of g.foulPoles) M.steel.beam([fp.x, 0, fp.z], [fp.x, fp.height, fp.z], 0.28, color('#e8c33a'));
+    if (!jamsil) for (const fp of g.foulPoles) M.steel.beam([fp.x, 0, fp.z], [fp.x, fp.height, fp.z], 0.28, color('#e8c33a'));
     // 거리 숫자: 담장 높이에 맞춰 크게(높이의 70%, 최대 2.8m)
     for (const mk of marks) {
       const [c, x] = canvas2d(256, 128);
@@ -2043,6 +2041,16 @@ $2`);
   solid(M.pad.geometry(), standard({ map: padTexture(false, jamsil), roughness: 0.7, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }));
   solid(M.fence.geometry(), standard({ map: padTexture(true, jamsil), roughness: 0.7, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }));
   if (M.ad.count) solid(M.ad.geometry(), standard({ map: adAtlas(jamsil), roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), false);
+  // 잠실 파울 폴: 바로 뒤에 좌석이 있어 둥근 기둥으로 세우고, 좌석 시야에서는 노란 칠을 가라앉혀 탑 빛에 하얗게 타서 번지지 않게 한다
+  if (jamsil) {
+    const pole = standard({ color: color('#e8c33a'), roughness: 0.5 });
+    pole.onBeforeCompile = (sh) => {
+      sh.uniforms.uSeatV = seatV;
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSeatV;').replace('#include <color_fragment>', '#include <color_fragment>\nvec3 c0 = diffuseColor.rgb;\ndiffuseColor.rgb = mix(c0, c0 * 0.3, uSeatV);');
+    };
+    pole.customProgramCacheKey = () => 'pole';
+    for (const fp of g.foulPoles) solid(new THREE.CylinderGeometry(0.14, 0.14, fp.height, 16).translate(fp.x, fp.height / 2, fp.z), pole);
+  }
   if (M.sign.count) solid(M.sign.geometry(), standard({ map: adAtlas(), roughness: 0.6 }), false);
   group.add(new THREE.Mesh(M.glow.geometry(), basic({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })));
   const ribbonMat = basic({ map: ribbonTex, color: gray(1.5) });
@@ -2133,9 +2141,9 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
     for (const sp of t.spans) if (!wordT || score(sp) > score(wordT)) { wordTier = t; wordT = sp; }
   }
   if (wordT) {
-    // 글자 한 자에 13m 안팎이 되게 구간 가운데를 잘라 쓴다. [글자 왼쪽 끝 t, 오른쪽 끝 t] — 그라운드에서 볼 때 왼쪽→오른쪽
+    // 글자 한 자에 13m 안팎(잠실은 구간 끝까지)이 되게 구간 가운데를 잘라 쓴다. [글자 왼쪽 끝 t, 오른쪽 끝 t] — 그라운드에서 볼 때 왼쪽→오른쪽
     const c = g.curves[wordTier.curve], mid = (wordT[0] + wordT[1]) / 2;
-    const half = Math.min((wordT[1] - wordT[0]) / 2 - 0.012, (wordText.length * 13) / c.length / 2);
+    const half = Math.min((wordT[1] - wordT[0]) / 2 - 0.012, (wordText.length * (jamsil ? 14 : 13)) / c.length / 2);
     wordT = readSign(g, wordTier.curve, mid) > 0 ? [mid - half, mid + half] : [mid + half, mid - half];
   }
   const wordPx = drawWord(wordText).getContext('2d').getImageData(0, 0, 512, 64).data;

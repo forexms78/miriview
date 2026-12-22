@@ -13,6 +13,7 @@
 //              fenceStyle 'smooth'(매끄럽게) | 'angular'(다섯 점을 직선으로), turf 'grass' | 'artificial'
 //   domeApex   돔 꼭대기 높이(m). dome:true 일 때만
 //              corners [[각도, 거리]] — 'angular' 담장의 꺾이는 점을 다섯 점 대신 직접 준다(거리 표지는 left~right 값 그대로)
+//              wrap(도) 외야 스탠드가 폴을 지나 내야 스탠드 끝까지 돌아 들어가는 각('smooth' 만)
 //   foul       내야 관중석 앞선 — 홈 옆 파울 지역 폭(wHome), 폴 옆 폭(wPole), 홈 뒤 모서리 둥글림 반지름(fillet)
 //              wrap(도) 폴 옆 끝에서 스탠드가 외야 쪽으로 돌아 들어가는 각 — 외야 스탠드와 이어져 한 바퀴 도는 구장(그만큼 곡선이 길어져 t 기준 자리가 가운데로 조금 모인다)
 //              shape 'octagon' 이면 둥글리지 않고 팔각 구장의 내야 쪽 다섯 변으로(fillet 은 홈 뒤 변의 반 폭 × √2)
@@ -56,7 +57,7 @@ export const BALLPARKS = [
     homeDugout: '1B',
     field: {
       left: 100, leftCenter: 120, center: 125, rightCenter: 120, right: 100,
-      fenceHeight: 2.6, fenceStyle: 'smooth', highWalls: [], turf: 'grass',
+      fenceHeight: 2.6, fenceStyle: 'smooth', highWalls: [], turf: 'grass', wrap: 11,
     },
     foul: { wHome: 17, wPole: 5, fillet: 15, wrap: 90 },
     tiers: [
@@ -72,9 +73,9 @@ export const BALLPARKS = [
         canopy: { depth: 11 },
       },
       {
-        id: 'OF', tierLabel: '외야', curve: 'outfield', span: [0.04, 0.96], gaps: [[0.455, 0.545]],
+        id: 'OF', tierLabel: '외야', curve: 'outfield', span: [0, 1], gaps: [[0.455, 0.545]],
         offset: 1.6, baseY: 3.2, rows: 19, rowDepth: 0.85, rake: 24,
-        rowBands: [], levels: [[{ id: '4##', desc: true }]], sectionWidth: 10, defaultZone: 'green',
+        rowBands: [], levels: [[{ id: '4##', desc: true }]], sectionWidth: 8, defaultZone: 'green',
       },
     ],
     zones: [
@@ -95,7 +96,7 @@ export const BALLPARKS = [
       { zoneId: 'table', tier: 'L', band: 1, from: 0.45, to: 0.55 },
       { zoneId: 'blue', tier: 'L', band: 1, from: 0.325, to: 0.675 },
       { zoneId: 'orange', tier: 'L', band: 1, from: 0.145, to: 0.855 },
-      { zoneId: 'cheer', tier: 'OF', from: 0.57, to: 0.78 },
+      { zoneId: 'cheer', tier: 'OF', from: 0.67, to: 0.83 }, // 배치도의 주황 테두리 405~408
     ],
     // 의자 색: 등급 이름이 의자 색이다(2014 옐로우 의자 → 네이비 교체, 2019 레드석 일부를 오렌지 의자로 — 나무위키 잠실야구장 연혁). 블록 배치는 LG 좌석 배치도(2026)·티켓 안내(오렌지 205~208·219~222)
     // 실제 블록 수를 우리 구역 수에 비례로 옮겨 경계를 이웃 구역 가운데 t 사이에 둔다. 1xx(L band 0): 레드 6 · 블루 3 · 테이블 4 · 블루 3 · 레드 6 블록 → 우리 20구역 5·3·4·3·5
