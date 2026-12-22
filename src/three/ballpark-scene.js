@@ -2343,26 +2343,29 @@ gl_PointSize = max(gl_PointSize * (2.0 - vNear), 40.0 * uPx);`);
   // 잠실 좌석 시야에서 카메라 20~45m 안: 그림자 탑의 빛이 6 에 못 미치는 자리는 거기까지(많아야 5.5배) 올린다 — 폴 옆(101 · 120)은 주광이 150m 밖에서 와 1.7 뿐이라 앞쪽이 고르게 어둡고 그늘이 읽히지 않았다. 104 는 4.4 · 411 은 11.
   // 그늘을 셈하기 전의 양으로 정하니 그늘은 그늘로 남고, 이미 밝은 자리는 그대로다. 반사광(directSpecular)은 올리지 않는다 — 팔걸이가 하얗게 번진다. own 은 재질마다 더 올려 받는 몫, take 는 그 뒤에 덜어 내는 몫(밝은 콘크리트는 그냥 두면 흰 벽 · 흰 계단이 된다 — 104 · 118)
   // 거는 만큼(uKey)은 그림자 세기가 아니라 탑의 p.key 를 따른다 — 다른 자리로 날며 그림자를 풀었다 거는 동안 앞 의자와 벽이 번쩍이지 않는다. 그림자 자리에서 밀려난 탑도 0.35초에 걸쳐 내려놓으므로 여섯 탑 모두에 건다
+  // 빛이 닿지 않는 등(세기 0 · 원뿔 밖 · 등진 면)은 통째로 건너뛴다 — RE_Direct_Physical 은 확산과 반사 모두에 dotNL × 빛색을 곱하므로 결과가 같다(clearcoat 를 쓰면 제 법선이 따로라 같지 않다)
   const leak = (k, own = '1.0', take = '1.0') => THREE.ShaderChunk.lights_fragment_begin.replace(/(getSpotLightInfo[^;]*;)([\s\S]*?)(RE_Direct\([^;]*;)/, `$1
-keyK = clamp( 6.0 / max( directLight.color.g, 0.01 ), 1.0, 5.5 );
+if ( directLight.visible && dot( geometryNormal, directLight.direction ) > 0.0 ) {
+#if ( UNROLLED_LOOP_INDEX < ${towers.length} )
+keyK = 1.0;
+if ( uKey[ i ] > 0.0 ) keyK = mix( 1.0, mix( 1.0, clamp( 6.0 / max( directLight.color.g, 0.01 ), 1.0, 5.5 ), ${own} ) * ${take}, uKey[ i ] * (1.0 - smoothstep( 20.0, 45.0, length( geometryPosition ) )) );
 keySpec = reflectedLight.directSpecular;
+#endif
 $2#if ( UNROLLED_LOOP_INDEX < ${towers.length} )
 directLight.color *= pow( min( 1.0, length( spotLight.position - geometryPosition ) / 60.0 ), spotLight.decay );
-directLight.color *= underEave( inverseTransformDirection( directLight.direction, viewMatrix ), length( spotLight.position - geometryPosition ), length( geometryPosition ), uEave[ i ] );
-#endif
-#if ( UNROLLED_LOOP_INDEX < ${towers.length} )
-keyK = mix( 1.0, mix( 1.0, keyK, ${own} ) * ${take}, uKey[ i ] * (1.0 - smoothstep( 20.0, 45.0, length( geometryPosition ) )) );
 directLight.color *= keyK;
+if ( uEaveOn > 0.0 ) directLight.color *= underEave( inverseTransformDirection( directLight.direction, viewMatrix ), length( spotLight.position - geometryPosition ), length( geometryPosition ), uEave[ i ] );
 #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS )
 directLight.color *= mix(${k}, 1.0, spotLightShadows[ i ].shadowIntensity);
 #else
 directLight.color *= ${k};
 #endif
-#else
-keyK = 1.0;
 #endif
 $3
-reflectedLight.directSpecular = keySpec + (reflectedLight.directSpecular - keySpec) / max( keyK, 1.0 );`);
+#if ( UNROLLED_LOOP_INDEX < ${towers.length} )
+if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.directSpecular - keySpec) / keyK;
+#endif
+}`);
   // 지붕 그늘(처마에서 들어간 깊이)은 머리 위에서 오는 빛에만 — 맞은편 탑의 낮은 빛(높이각 17° 아래)은 처마 밑으로 그대로 들어오고 30° 를 넘으면 다 가린다
   const roofK = (v) => `mix(1.0, ${v}, smoothstep(0.3, 0.5, inverseTransformDirection(directLight.direction, viewMatrix).y))`;
   // 좌석 줄 사이 바닥(위를 보는 짙은 디딤판)은 앞뒤 의자에 가려 낮은 각의 탑 빛을 거의 못 받는다(여섯 등이 다 그림자를 드리울 때의 밝기에 맞춘 값)
