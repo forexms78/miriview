@@ -527,6 +527,12 @@ test('잠실 전광판은 외야 조명탑 광고판과 겹쳐 보이지 않고,
     const f = frame.map(az), lo = Math.min(...f), hi = Math.max(...f);
     for (let i = 0; i < ads.length; i += 4) { const a = ads.slice(i, i + 4).map(az); assert.ok(Math.max(...a) < lo - 0.03 || Math.min(...a) > hi + 0.03, `${id}: 광고판 ${i / 4} 이 전광판에 겹친다`); }
   }
+  // 백스크린의 검은 면은 마지막 열 뒤에서야 선다 — 비탈 중간에 서면 411 · 412 구역 뒷줄의 옆을 막는다
+  const b = m.geo.backscreen, black = sc.group.getObjectByName('board_frame');
+  for (const t of [b.t[0] + 0.002, 0.5, b.t[1] - 0.002]) {
+    const p = m.geo.pointAt('outfield', t, 0.7), hit = new THREE.Raycaster(new THREE.Vector3(p.x, b.y + 0.7, p.z), new THREE.Vector3(p.nx, 0, p.nz).normalize()).intersectObject(black)[0];
+    assert.ok(hit && Math.abs(hit.distance + 0.7 - b.d[1]) < 0.1, `t ${t}: 검은 면까지 ${hit?.distance + 0.7}m`);
+  }
   const box = new THREE.Box3().setFromPoints(frame).expandByScalar(0.3);
   for (const o of m.sections) if (m.geo.sections[o.id].curve === 'outfield') o.rows.forEach((n, r) => { for (let q = 0; q < n; q++) { const [x, y, z] = m.seatPosition(o.id, r, q); assert.ok(!box.containsPoint(new THREE.Vector3(x, y + 1.7, z)), `${o.id} ${r + 1}열`); } });
 });

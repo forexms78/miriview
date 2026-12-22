@@ -1400,8 +1400,8 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     to(l.d[0], yFront, 'cap');
     to(l.d[0], l.y[0], 'riser');
     to(l.d[1], l.y[1], kind);
-    to(l.d[1], l.y[1] + 1.3, 'wall');
-    to(l.d[1] + 0.5, l.y[1] + 1.3, 'cap');
+    to(l.d[1], l.y[1] + 1.3, into === M ? 'wall' : 'screen'); // 잠실 백스크린: 마지막 열 뒤에서 전광판 틀 밑까지 검게 선다
+    to(l.d[1] + 0.5, l.y[1] + 1.3, into === M ? 'cap' : 'screen');
     to(l.d[1] + 0.5, 0, 'wall');
     sweep(into, g, l.curve, tSamples(g, l.curve, l.t[0], l.t[1], l.d[1], 2), segs);
     endCap(into, g, l.curve, l.t[0], -1, segs, into === M ? undefined : KIND.screen[1]);
@@ -1412,11 +1412,6 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
   if (g.backscreen) {
     const b = g.backscreen;
     plainSlope({ curve: 'outfield', t: b.t, d: [b.d[0] + 0.3, b.d[1]], y: [3, b.y] }, 'screen', 3, jamsil ? { ...M, conc: BK, face: BK } : M);
-    if (jamsil) { // 전광판 틀 밑에 매달린 검은 판(높이 3.3m): 비탈에서 틀 밑까지 곧게 선다
-      const d = 11, top = g.scoreboard.y - 1.7, segs = [{ a: [d, 3 + ((d - b.d[0] - 0.3) / (b.d[1] - b.d[0] - 0.3)) * (b.y - 3)], b: [d, top], kind: 'screen' }, { a: [d, top], b: [b.d[1] + 0.5, top], kind: 'screen' }], dark = { conc: BK, face: BK };
-      sweep(dark, g, 'outfield', tSamples(g, 'outfield', b.t[0], b.t[1], d, 2), segs);
-      for (const [i, s] of [[0, -1], [1, 1]]) endCap(dark, g, 'outfield', b.t[i], s, segs, KIND.screen[1]);
-    }
   }
   // 더그아웃: 모델 자리(앞선 아래)에서 지붕을 그라운드 쪽으로 1.9m 내민 열린 칸 — 지붕 판(윗면 · 앞 띠 · 밑면), 안쪽의 어두운 바닥과 뒷벽, 긴 벤치,
   // 앞쪽 기댐 난간(0.92m)과 2.5m 마다 지붕 기둥. 앞을 막지 않아 낮은 자리에서는 지붕 밑 안이 들여다보인다(실제는 바닥이 그라운드보다 1m 낮다 — 그라운드 판을 뚫지 않고 어두운 바닥으로 대신한다)
