@@ -7,9 +7,9 @@ export const NUM = '"Barlow Condensed", "Arial Narrow", ' + FONT;
 
 // ---- 그라운드 그림 ----
 
-// 잠실의 붉은 우레탄 길: 색 지도 색과 좌석 시야의 반사율(사진에서 잔디 · 흙과 견줘 잰 값), 길이 끝나는 내야 곡선 t. 파란 칠은 잔디 위 광고 바탕
-const RED = '#7d2a19', PAINT_BLUE = '#2a4a96', RED_T = 0.41;
-export const TRACK_SEAT = [0.26, 0.085, 0.03];
+// 잠실의 붉은 우레탄 길: 색 지도 색과 좌석 시야의 반사율(사진에서 잔디 · 흙과 견줘 잰 값), 길이 끝나는 내야 곡선 t.
+const RED = '#7d2a19', RED_T = 0.41;
+export const TRACK_SEAT = [0.2, 0.06, 0.026];
 
 export function drawGround(model, size) {
   const g = model.geo, field = model.data.field;
@@ -230,21 +230,6 @@ export function drawGround(model, size) {
       ctx.arc(x + k * 3.2 * Math.SQRT1_2, z + 3.2 * Math.SQRT1_2, 1.6, 0, Math.PI * 2);
       ctx.fill();
     }
-  }
-
-  // 잔디에 칠한 광고 둘(지어낸 상호): 베이스 라인 옆 파울 지역, 글자 위가 내야 쪽 — 관중석에서 바로 읽힌다
-  if (jamsil) for (const [deg, name, bg] of [[-45, 'VIOLINK', PAINT_BLUE], [45, 'RUNNA', null]]) {
-    const [x, z] = dir(deg, 20), k = Math.sign(deg);
-    ctx.save();
-    ctx.translate(x + k * 6.4 * Math.SQRT1_2, z + 6.4 * Math.SQRT1_2);
-    ctx.rotate(-deg * D2R);
-    if (bg) { ctx.fillStyle = bg; ctx.fillRect(-5, -1.9, 10, 3.8); }
-    ctx.fillStyle = LINE;
-    ctx.font = `800 2.6px ${NUM}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(name, 0, 0.1, 8.6);
-    ctx.restore();
   }
 
   // 선: 파울라인, 타석, 포수석, 코치 박스, 대기 타석
