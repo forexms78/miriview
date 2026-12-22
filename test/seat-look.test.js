@@ -455,6 +455,17 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
   const post = depth.map((d) => Math.abs(d + 0.04) < 0.02), n = post.filter((x, k) => x && !post[k - 1]).length;
   assert.ok(n >= 11 && n <= 13, `기둥 ${n}`);
   assert.ok(depth.filter((d) => Math.abs(d - 0.9) < 0.05).length > 240, '기둥 사이가 틈이 아니다');
+  // 기둥 줄에서 바닥부터 밑면(3.3m)까지 빈 높이가 없다 — 보 모형이 있으면 보가 기둥에 꽂히고, 없으면 기둥이 밑면에 닿는다
+  const mid = post.indexOf(true, 60) + 1;
+  for (const [name, sc] of [['모형', real], ['옛 모양', old]]) {
+    const solid = [...sc.all(/^roof_/), ...sc.all(/^(truss|conc|steel)$/)];
+    sc.sc.group.updateMatrixWorld(true);
+    for (let y = 1.2; y < 3.3; y += 0.1) {
+      const [a, b] = [-2, 0.8].map((d) => { const p = g.pointAt('infield', 0.07 + mid * 0.00125, U.back.d + d); return new THREE.Vector3(p.x, U.back.y + y, p.z); });
+      ray.set(a, b.clone().sub(a).normalize()); ray.far = a.distanceTo(b);
+      assert.ok(ray.intersectObjects(solid, false).length, `${name}: 기둥 자리 ${y.toFixed(1)}m 높이가 비었다`);
+    }
+  }
   for (const s of upper) for (const row of [s.rows.length - 2, s.rows.length - 1]) for (const seat of [0, s.rows[row] - 1]) {
     const eye = new THREE.Vector3(...real.m.seatPosition(s.id, row, seat));
     eye.y += 1.15;

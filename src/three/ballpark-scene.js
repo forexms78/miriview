@@ -1227,7 +1227,8 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
       const t = ts[k], P = (d, y) => F(tier.curve, t, d, y), col = KIND.beam[1], q = g.pointAt(tier.curve, t, 0), yaw = Math.atan2(q.nx, q.nz);
       const T = (f) => P(d0 + 0.5 + (back.d - 0.2 - d0 - 0.5) * f, roofY - 0.28), B = (f) => P(d0 + 0.5 + (back.d - 0.2 - d0 - 0.5) * f, roofY - 0.5 - 1.9 * f);
       if (!jamsil) M.steel.beam(P(d0, roofY + 0.33), P(d1, roofY + 0.33), 0.14, KIND.mast[1]); // 유리 판 이음(위에서 보이는 가는 살)
-      if (jamsil) M.conc.prism((d, y, side) => [q.x + q.nx * d + q.nz * side, y, q.z + q.nz * d - q.nx * side], [[back.d - 0.04, back.y], [back.d - 0.04, pierY], [back.d + 0.74, pierY], [back.d + 0.74, back.y]], -0.4, 0.4, KIND.cream[1]); // 보를 받는 콘크리트 기둥
+      const head = real ? pierY : under(back.d) + 0.05;
+      if (jamsil) M.conc.prism((d, y, side) => [q.x + q.nx * d + q.nz * side, y, q.z + q.nz * d - q.nx * side], [[back.d - 0.04, back.y], [back.d - 0.04, head], [back.d + 0.74, head], [back.d + 0.74, back.y]], -0.4, 0.4, KIND.cream[1]); // 보를 받는 콘크리트 기둥. 보 모형이 없는 화면에서는 밑면까지 올린다
       else {
         M.truss.beam(T(0), P(d1 - 0.2, roofY - 0.28), 0.16, col);
         M.truss.beam(B(0), B(1), 0.16, col);
