@@ -715,8 +715,8 @@ function applyInsets() {
   for (const k in ins) ins[k] = Math.round(ins[k]);
   if (nameInWay(state, innerHeight, narrow.matches)) {
     const at = (sel) => { const b = box(sel); return b && [b.left, b.top, b.right, b.bottom].map(Math.round); };
-    const name = at('#info .info-block'), game = at('#top .game-btn');
-    if (name && game) ins.avoid = { name, game };
+    const name = at('#info .info-block'), game = at('#top .game-btn'), acts = at('#actions'), first = at('#actions button');
+    if (name && game && first) ins.avoid = { name, game, acts: [first[0], ...acts.slice(1)] }; // 단추 줄은 첫 단추부터 — 그 왼쪽 안내 글은 누름이 지나간다
   }
   document.body.style.setProperty('--top-h', `${ins.top}px`); // 좁은 화면의 #notice 는 날짜·장소 줄 아래에 둔다
   const key = JSON.stringify(ins);

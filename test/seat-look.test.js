@@ -883,10 +883,15 @@ test('도시 건물: 잠실은 바닥이 길에 걸치지 않고, 다른 구장�
 
 test('휴대폰 좌석 시야: 바로 앞 몇 줄만 두께 있는 의자로 바꾸고, 나오면 되돌린다', async () => {
   const m = buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil')), sc = await buildScene(m, { quality: 'low', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
-  const near = sc.group.getObjectByName('near'), at = { sectionId: '101', row: 4, seat: 11 };
+  const near = sc.group.getObjectByName('near'), at = { sectionId: '101', row: 4, seat: 11 }, all = m.sections.reduce((a, s) => a + s.rows.reduce((x, n) => x + n, 0), 0), mat = new THREE.Matrix4();
+  let chairs; sc.group.traverse((o) => { if (o.isInstancedMesh && o.count === all) chairs = o; });
+  const hidden = () => { let n = 0; for (let i = 0; i < all; i++) { chairs.getMatrixAt(i, mat); n += mat.determinant() === 0; } return n; }; // 납작한 의자 가운데 숨긴 것
+  assert.equal(hidden(), 0);
   sc.view('seat', at, 0.46); sc.look('seat', true); sc.update(1 / 60, 0);
   assert.ok(near.visible && near.count > 40 && near.count < 300, `가까운 의자 ${near.count}개`); // 하나에 64삼각형 — 휴대폰에서는 몇 줄을 넘기지 않는다
+  assert.equal(hidden(), near.count, '두께 있는 의자가 선 자리의 납작한 의자는 숨는다');
   sc.view('section', { sectionId: '101' }, 0.46); sc.look('section', true); sc.update(1 / 60, 0);
   assert.equal(near.count, 0);
+  assert.equal(hidden(), 0, '나오면 다 되돌아온다');
   sc.dispose();
 });

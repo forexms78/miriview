@@ -68,7 +68,7 @@
 //   경기장(좌석 면 윤곽)을 남은 네모 안에 맞추고 그 가운데에 놓는다(카메라 view offset — 집기·project() 도 같이 따라간다).
 //   구역 보기는 가로만 (left - right)/2 옮겨 구역을 남은 폭의 가운데에 둔다(구도는 그대로). 좌석 시야는 옮기지 않는다.
 //   전부 0 이면 전과 같은 구도. 모드가 바뀌면 옮기는 양은 부드럽게 새 값으로 간다.
-//   avoid({name, game}, 저마다 [왼쪽, 위, 오른쪽, 아래] px)는 구역 보기에서만 쓴다 — 고른 구역이 글자에 걸리지 않게 가로로만 민다(거리와 전체 보기 구도는 그대로).
+//   avoid({name, game, acts}, 저마다 [왼쪽, 위, 오른쪽, 아래] px)는 구역 보기에서만 쓴다 — 고른 구역이 글자 · 단추 줄(acts)에 걸리지 않게 가로로만 민다(거리와 전체 보기 구도는 그대로).
 //
 // setShown(false) — 화면에서 이 캔버스가 한 점도 안 보일 때. 그리기를 쉬고(깨워도 안 그린다. 구장 짓기와 상태 기억은 그대로 한다) true 가 오면 바로 다음 프레임부터 다시 그린다.
 //
@@ -249,14 +249,14 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   // ---- 카메라 자리 ----
   const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 
-  // 구역 보기에서 고른 구역의 의자가 왼쪽 아래 이름을 벗어나는 데까지 오른쪽으로 미는 양(px). 오른쪽 위 대진 글자와 화면 끝을 넘지 않는 데까지만 민다 — 좁아서 둘 다 못 지키면 이름에 조금 걸린다
+  // 구역 보기에서 고른 구역의 의자가 왼쪽 아래 이름을 벗어나는 데까지 오른쪽으로 미는 양(px). 오른쪽 위 대진 글자와 화면 끝을 넘지 않고, 오른쪽 아래 단추 줄에 새로 걸리지 않는 데까지만 민다 — 좁아서 다 못 지키면 이름에 조금 걸린다(이름은 누름이 3D 로 지나간다)
   const dodge = { avoid: null, view: null, px: 0 };
   function dodgePx() {
     const s = model?.sectionById[payload?.sectionId];
     if (!dodge.avoid || !view || look || !s) return 0;
     if (dodge.view === view) return dodge.px;
     dodge.view = view;
-    const { name, game } = dodge.avoid, GAP = 8, cam = new THREE.PerspectiveCamera(view.fov, camera.aspect, 0.1, 2000), p = new THREE.Vector3();
+    const { name, game, acts } = dodge.avoid, GAP = 8, cam = new THREE.PerspectiveCamera(view.fov, camera.aspect, 0.1, 2000), p = new THREE.Vector3();
     cam.position.set(...view.position);
     cam.lookAt(...view.target);
     cam.updateMatrixWorld();
@@ -271,6 +271,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       }
       if (b > name[1] && t < name[3]) need = Math.max(need, name[2] + GAP - l);
       room = Math.min(room, (t < game[3] ? game[0] : width) - GAP - r);
+      if (b > acts[1] && t < acts[3] && l < acts[2]) room = Math.min(room, acts[0] - GAP - r);
     } });
     return (dodge.px = Math.max(0, Math.min(need, room)));
   }
@@ -630,6 +631,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     computeFit();
+    if (reducedMotion) shift.snap = true; // 앱이 글자 자리를 먼저 알리고(setInsets) 크기는 한 프레임 뒤에 온다 — 옛 크기로 옮긴 데서 미끄러지지 않게
     hoverAt ??= lastAt;
     // 구역 보기는 화면 폭에 맞춰 거리를 정하므로 다시 구한다
     if (sc && mode === 'section' && view && !look) {
