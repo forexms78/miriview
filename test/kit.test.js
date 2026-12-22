@@ -127,6 +127,15 @@ test('손잡이 · 조명탑 · 지붕보', () => {
   assert.equal(beams.count, 36);
   assert.equal(purlins.count, 36 * 7);
   for (const o of roof.children) for (let k = 0; k < o.count; k++) { o.getMatrixAt(k, m4); assert.ok(m4.determinant() > 0, `${o.name} ${k} 의 앞뒷면이 뒤집혔다`); }
+  // 셋 다 행렬의 두 축이 기운 밑면(3.2 / 11)에 누워 있다 — 셰이더가 그 축으로 지붕 위 등의 빛을 막는다
+  const [ax, ay, az, o3] = Array.from({ length: 4 }, () => new THREE.Vector3());
+  for (const o of roof.children) for (let k = 0; k < o.count; k++) {
+    o.getMatrixAt(k, m4); m4.extractBasis(ax, ay, az); o3.setFromMatrixPosition(m4);
+    const lid = az.cross(ax).normalize();
+    if (lid.y > 0) lid.negate();
+    assert.ok(Math.abs(Math.hypot(lid.x, lid.z) / -lid.y - 3.2 / (up.back.d - d0)) < 0.03, `${o.name} ${k} 기울기 ${Math.hypot(lid.x, lid.z) / -lid.y}`);
+    assert.ok(lid.x * (0 - o3.x) + lid.z * (-40 - o3.z) > 0, `${o.name} ${k} 의 밑면이 그라운드를 등진다`);
+  }
   // 골판: 밑면 바로 아래(6cm 안)에 깔리고, 이웃한 두 장 사이가 앞뒤 모두 벌어지지 않는다
   const edge = (k, x, z) => { decks.getMatrixAt(k, m4); return new THREE.Vector3(x, 0, z).applyMatrix4(m4); };
   for (let k = 0; k + 1 < decks.count; k++) for (const [z, d] of [[0, d0], [-11, up.back.d + 0.9]]) {

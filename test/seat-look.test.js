@@ -476,6 +476,13 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
       assert.ok(!hit || hit.point.y < U.back.y, `${s.id} ${row + 1}열에서 ${to} 가 ${hit?.object.name} 에 가린다(${hit?.distance.toFixed(1)}m)`);
     }
   }
+  // 지붕 밑 것들의 셰이더는 스포트마다 빛을 더하기 전에 지붕 위에서 오는 몫을 뺀다(잠실의 탑은 지붕 바로 위다)
+  for (const o of [real.all(/^roof_deck\.steel$/)[0], real.all(/^truss$/)[0], old.all(/^truss$/)[0]]) {
+    const lib = THREE.ShaderLib.physical, sh = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
+    o.material.onBeforeCompile(sh);
+    assert.match(sh.fragmentShader, /getSpotLightInfo[^}]*directLight\.color \*= [^;]*(vUnder|viewMatrix\)\.y)[^}]*RE_Direct\(/, o.name);
+    assert.ok(!/roof_/.test(o.name) || /vUnder = /.test(sh.vertexShader));
+  }
   // 지붕보는 지붕 밑 뼈대처럼 가까이 볼 때만
   const girder = real.all(/^roof_girder\.steel$/)[0], seen = () => { let o = girder; while (o) { if (!o.visible) return false; o = o.parent; } return true; };
   real.sc.look('overview', true); assert.equal(seen(), false);

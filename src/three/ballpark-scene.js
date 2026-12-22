@@ -809,6 +809,16 @@ export async function buildScene(model, { quality, signage, step }) {
     steel: kitSteel(), roof: kitMat([0.085, 0.1, 0.13], KIND.roofUnder[1], { roughness: 0.6 }), steel_dark: kitMat([0.016, 0.021, 0.034], KIND.rail[1], { roughness: 0.75 }),
     concrete: kitMat([0.36, 0.36, 0.35], KIND.mast[1]), rubber: kitMat([0.035, 0.038, 0.045], KIND.rail[1], { roughness: 0.85 }), plate: kitMat([0.52, 0.5, 0.42], KIND.mast[1]), lamp: basic({ vertexColors: true }),
   };
+  // 지붕 밑 모형은 지붕보다 위에 있는 등(바로 위 탑)의 빛을 받지 않는다 — 그림자는 등 둘만 드리워서 나머지 탑이 지붕을 뚫고 도리 옆면을 하얗게 태운다. 맞은편 탑의 낮은 빛은 처마 밑으로 들어온다
+  if (kitMats) {
+    const mat = kitMats.roof, paint = mat.onBeforeCompile;
+    mat.onBeforeCompile = (sh) => {
+      paint(sh);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vUnder;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 lid = cross(instanceMatrix[2].xyz, instanceMatrix[0].xyz);\nvUnder = (modelViewMatrix * vec4(lid * -sign(lid.y), 0.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vUnder;').replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/(getSpotLightInfo[\s\S]*?)(RE_Direct\()/, '$1directLight.color *= smoothstep(0.0, 0.03, dot(directLight.direction, normalize(vUnder)));\n$2'));
+    };
+    mat.customProgramCacheKey = () => 'kitUnder';
+  }
   if (kitMats) owned.push(...Object.values(kitMats)); // 구장에 따라 쓰지 않는 재질도 있다
 
   // ---- 하늘: 거의 검은 남색. 지평선 바로 위에만 조명을 받은 연무 띠가 낮게 깔린다(스탠드 위로 보인다). 내려다보는 전체 보기에는 들어오지 않는다 ----
@@ -2067,13 +2077,13 @@ $2`);
   // 좌석 줄 사이 바닥(위를 보는 짙은 디딤판)은 앞뒤 의자에 가려 낮은 각의 탑 빛을 거의 못 받는다(여섯 등이 다 그림자를 드리울 때의 밝기에 맞춘 값)
   const TREAD = KIND.tread[1].r * 0.2126 + KIND.tread[1].g * 0.7152 + KIND.tread[1].b * 0.0722; // 디딤판 색의 밝기 — 이보다 어두운 바닥만 고른다
   const SHUT = `float openK = 1.0 - ${low ? '0.4' : '0.62'} * uSeatV * (1.0 - smoothstep(${(TREAD * 1.03).toFixed(5)}, ${(TREAD * 1.08).toFixed(5)}, cl)) * step(0.7, inverseTransformDirection(normal, viewMatrix).y);\n` + leak('openK');
-  const seatPaint = (mat, key, body) => {
+  const seatPaint = (mat, key, body, light = SHUT) => {
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uSeatV = seatV;
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSeatV;')
         .replace('#include <color_fragment>', `#include <color_fragment>\nvec3 c0 = max(diffuseColor.rgb, vec3(0.0));\nfloat cl = dot(c0, vec3(0.2126, 0.7152, 0.0722));\ndiffuseColor.rgb = mix(c0, ${body}, uSeatV * (1.0 - smoothstep(0.2, 0.4, cl)));`)
         .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - uSeatV;')
-        .replace('#include <lights_fragment_begin>', SHUT);
+        .replace('#include <lights_fragment_begin>', light);
     };
     mat.customProgramCacheKey = () => key;
     return mat;
@@ -2105,9 +2115,10 @@ $2`);
     [...'야구장'].forEach((c, i) => x.fillText(c, (i * 2 + 1) * 170.7, 68));
     x.font = '700 24px Arial, sans-serif'; x.fillText('BASEBALL  STADIUM', 512, 152);
   }) })));
-  const steel = seatPaint(standard({ vertexColors: true, roughness: 0.5, metalness: 0.3, shadowSide: THREE.DoubleSide }), 'steel', 'vec3(max(cl, 0.16))');
+  const iron = (key, light) => seatPaint(standard({ vertexColors: true, roughness: 0.5, metalness: 0.3, shadowSide: THREE.DoubleSide }), key, 'vec3(max(cl, 0.16))', light), steel = iron('steel');
   solid(M.steel.geometry(), steel).name = 'steel';
-  const truss = solid(M.truss.geometry(), steel, false);
+  // 잠실은 탑이 지붕 바로 위에 있다 — 그림자를 드리우지 않는 탑의 빛이 지붕을 뚫지 않게, 8~13도보다 높은 데서 오는 탑 빛을 뺀다(맞은편과 외야의 탑은 그보다 낮아 그대로 받는다). 모형(kitMats.roof)은 밑면의 기울기로 더 곧게 가른다
+  const truss = solid(M.truss.geometry(), jamsil ? iron('under', leak('(1.0 - smoothstep(0.14, 0.22, inverseTransformDirection(directLight.direction, viewMatrix).y))')) : steel, false);
   truss.name = 'truss';
   if (girders.length) group.add(...girders);
   if (kit) group.add(kitRails(kit, g, kitMats, jamsil));

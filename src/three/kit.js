@@ -177,7 +177,7 @@ export function kitSoffit(kit, g, tier, ts, under, mats) {
   const posts = ts.filter((_, k) => k % 4 === 0), beams = posts.map((t) => { const o = P(t, d0), z = o.clone().sub(P(t, d1 + 0.35)).divideScalar(10.8), n = level(z.clone()); return put(o, new THREE.Vector3(n.z, 0, -n.x), 0.55, z); });
   const mid = (a, b) => a.clone().add(b).multiplyScalar(0.5), purlins = [], decks = [];
   [...posts.slice(1), ts.at(-1)].forEach((t, k) => { // 끝 보에서 지붕 끝까지는 도리만
-    for (let d = d0 + 0.5; d < d1 + 0.4; d += 1.6) { const a = P(t, d, 0.08), b = P(posts[k], d, 0.08), x = a.clone().sub(b), n = level(x.clone()); purlins.push(put(mid(a, b), x, 1, new THREE.Vector3(-n.z, 0, n.x))); }
+    for (let d = d0 + 0.5; d < d1 + 0.4; d += 1.6) { const a = P(t, d, 0.08), b = P(posts[k], d, 0.08), o = mid(a, b), z = mid(P(t, d - 1, 0.08), P(posts[k], d - 1, 0.08)).sub(o), x = a.sub(b); purlins.push(put(o, x.multiplyScalar(Math.sign(x.x * z.z - x.z * z.x)), 1, z)); }
   });
   // 골판은 폭 1m 안팎: 앞뒤 가운데 넓은 쪽에 맞추고, 좁은 쪽에서는 한 장 걸러 1cm 낮춰 겹친다
   ts.slice(1).forEach((t, k) => [[ts[k], (ts[k] + t) / 2], [(ts[k] + t) / 2, t]].forEach((pair, i) => {
