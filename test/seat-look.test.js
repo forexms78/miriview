@@ -962,12 +962,25 @@ test('잠실 그라운드의 열한 사람: 좌석에 들어갈 때 한 번 받�
   await go('seat');
   assert.ok(!team.visible && !sc.busy && times() === 1, '못 받으면 빈 그라운드');
   ok = true;
-  await go('seat');
+  const step = (n) => { for (let k = 0; k < n; k++) sc.update(1 / 30); };
+  sc.view('seat', seat, 1.6); sc.look('seat', true); step(60);
+  assert.ok(sc.busy && !team.visible, '받는 중인데 쉬는 줄 안다 — 그리기가 꺼져 선수가 안 나타난다');
+  await new Promise((r) => setTimeout(r, 30)); step(1);
+  assert.ok(sc.busy && team.material.opacity > 0 && team.material.opacity < 1, '나타나는 중인데 쉬는 줄 안다 — 반쯤 비친 채 멈춘다');
+  step(60);
+  assert.equal(sc.busy, false, '다 나타났는데 아직 바쁘다 — 그리기가 꺼지지 않는다');
   assert.ok(team.visible && team.material.opacity === 1 && !team.castShadow);
   await go('seat');
   assert.equal(times(), 2, '받은 뒤에는 다시 받지 않는다');
-  sc.look('overview'); for (let k = 0; k < 60; k++) sc.update(1 / 30);
-  assert.ok(!team.visible);
+  // 좌석 시야에만 있다: 구역 · 전체 보기로 나가면 서서히 사라지고 돌아오면 서서히 나타난다. 그리기는 다 바뀐 뒤에 멈춘다(반쯤 비친 채 남지 않는다)
+  for (const [mode, end] of [['section', 0], ['seat', 1], ['overview', 0]]) {
+    sc.look(mode);
+    const seen = [];
+    do { sc.update(1 / 30); seen.push(team.material.opacity); } while (sc.busy && seen.length < 300);
+    assert.ok(seen.length < 300, `${mode}: 그리기가 멈춘다`);
+    assert.ok(seen.at(-1) === end && team.visible === !!end, `${mode} ${seen.at(-1)}`);
+    assert.ok(seen.filter((o) => o > 0 && o < 1).length > 15 && seen.every((o, i) => !i || Math.abs(o - seen[i - 1]) < 0.15), `${mode}: 서서히`);
+  }
 
   const { position: P, normal: N, color: C } = team.geometry.attributes, I = team.geometry.index.array, ray = new THREE.Raycaster(), floors = [];
   sc.group.updateMatrixWorld(true);
