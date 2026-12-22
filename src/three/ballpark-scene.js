@@ -1081,8 +1081,9 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
     box(-0.55, 0.95, 1.1, 2.4); // 포수석
   }
   // 잠실 그라운드의 열한 사람(타자 · 포수 · 주심 · 투수 · 야수 일곱): 좌석에 처음 들어갈 때 받아 메시 하나로 놓는다. 못 받으면 빈 그라운드 그대로.
-  // 투명 재질이라 비행과 같은 걸음으로 나타나고 사라진다(전체 보기에는 없다). 그라운드처럼 그림자 등에서 빼고, 접지는 모양에 든 얼룩이 맡는다. 색은 잠실의 센 탑 빛에서 흰 옷이 번지지 않게 낮춘다
-  const team = jamsil ? new THREE.Mesh(kitPlayers(null), standard({ color: gray(PLAYER_TONE), vertexColors: true, transparent: true, side: THREE.DoubleSide })) : null, teamAt = { state: '', k: 0 };
+  // 투명 재질이라 비행과 같은 걸음으로 나타나고 사라진다(좌석 시야에만 있다). 그라운드처럼 그림자 등에서 빼고, 접지는 모양에 든 얼룩이 맡는다. 색은 잠실의 센 탑 빛에서 흰 옷이 번지지 않게 낮춘다
+  // 앞면만 그린다 — 양면이면 three 가 투명 재질을 프레임마다 두 번 그리고, 한 번으로 묶으면(forceSinglePass) 반쯤 비칠 때 몸 안쪽이 얼룩져 보인다
+  const team = jamsil ? new THREE.Mesh(kitPlayers(null), standard({ color: gray(PLAYER_TONE), vertexColors: true, transparent: true })) : null, teamAt = { state: '', k: 0 };
   if (team) {
     team.name = 'players';
     team.renderOrder = -1; // 앞에 오는 그물 · 연무보다 먼저
@@ -3220,7 +3221,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       U.uSpeck.value = (low ? 0 : 1) * cur.tone; // 먼 관중의 옷 색 점도 같은 걸음으로 — 전체 보기로 나가는 길에 흰 점이 구장을 덮었다가 한꺼번에 꺼지지 않게
       if (team) {
         if (teamAt.state === 'ready') teamAt.k = Math.min(1, teamAt.k + dt / 0.5); // 늦게 온 것도 서서히
-        team.visible = (team.material.opacity = cur.tone * teamAt.k) > 0;
+        team.visible = (team.material.opacity = cur.seat * teamAt.k) > 0; // 좌석 시야에만 — 구역 보기의 카메라는 그라운드 안이라 선수가 좌석 앞을 가린다
       }
       cur.dim += ((DIM[mode] ?? 1) - cur.dim) * k;
       if (surf) {
