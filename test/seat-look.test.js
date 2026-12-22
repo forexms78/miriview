@@ -507,7 +507,7 @@ test('건너편 내야를 낮추고 외야를 올리는 몫은 잠실 좌석 시
       const on = sh.fragmentShader.includes('uKey[ i ]');
       boosted += on;
       if (/outgoingLight \/= [^;]*uEaveOn[^;]*;\n#include <opaque_fragment>/.test(sh.fragmentShader)) { dulled++; assert.equal(sh.uniforms.uEaveOn.value, 0, '구역 · 전체 보기의 반사는 그대로다'); }
-      if (on) assert.match(sh.fragmentShader, /if \( directLight\.visible && dot\( geometryNormal[\s\S]*keyK = [^;]*uKey\[ i \] \*[^;]*;\s*keySpec = reflectedLight[\s\S]*RE_Direct\([^;]*;[^;]*if \( keyK > 1\.0 \) reflectedLight\.directSpecular = keySpec/, '주광은 좌석 시야에만 올리고 반사광은 그대로다');
+      if (on) assert.match(sh.fragmentShader, /if \( directLight\.visible && dot\( geometryNormal[\s\S]*keyK = [^;]*uKey\[ i \] \*[^;]*;\s*keySpec = reflectedLight[\s\S]*RE_Direct\([^;]*;[^;]*if \( keyK > 1\.0 \) reflectedLight\.directSpecular = keySpec[^;]*;\n#endif\n\}/, '주광은 좌석 시야에만 올리고 반사광은 그대로다');
       if (sh.uniforms.uShadeOn) assert.ok(!on, '그라운드의 빛은 올리지 않는다');
     });
     assert.ok(boosted >= 3 && dulled >= 2, `주광 ${boosted} · 반사 ${dulled}`);
@@ -520,6 +520,7 @@ test('잠실에서 먼 좌석으로 나는 동안 탑마다 주광 몫이 이어
   const m = buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil')), sc = await buildScene(m, { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
   const lib = THREE.ShaderLib.physical, lamps = [], keys = new Set();
   let steel = 0;
+  assert.match(THREE.ShaderChunk.lights_fragment_begin, /getSpotLightInfo\([^;]*;\nif \( directLight\.visible && dot\( geometryNormal, directLight\.direction \) > 0\.0 \) \{[^}]*RE_Direct\([^;]*;\n\}/, '빛이 닿지 않는 등을 건너뛰는 조건이 three 의 조각에 끼워지지 않았다');
   sc.group.traverse((o) => {
     if (o.isSpotLight && o.userData.p) lamps.push(o);
     if (!o.material?.onBeforeCompile || o.material.isShaderMaterial) return;
