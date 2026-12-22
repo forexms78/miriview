@@ -1527,8 +1527,12 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     }
     if (!jamsil) continue;
     // 울타리의 굵은 위 덮개는 덮개 씌운 기둥에서 끝나고 꺾인다(2015 불펜 · 2022 더그아웃 사진) — 토막의 기둥은 끝에서 0.7m 안쪽이라 관 끝이 떠 보였다
-    if (real) for (const [a, o, b, e] of [[...gate, a0, off], [a0, off, a1, off]]) { const c = P(a, o, 0), n = P(b, e, 0), yaw = Math.atan2(-(n[2] - c[2]), n[0] - c[0]); BK.box(c[0], 0.47, c[2], 0.045, 0.47, 0.045, yaw, color('#1a2233')); BK.box(c[0], 1.285, c[2], 0.1, 0.345, 0.1, yaw, color('#343f5b')); }
-    if (real) for (const y of [0.1, 1.6]) M.steel.beam(P(a0, off + 4, y), P(a0, wall[0], y), 0.05, KIND.rail[1]); // 울타리와 벽 사이의 문
+    if (real) for (const [a, o, b, e] of [[...gate, a0, off], [a0, off, a1, off], [a0, off + 4, a0, wall[0]]]) { const c = P(a, o, 0), n = P(b, e, 0), yaw = Math.atan2(-(n[2] - c[2]), n[0] - c[0]); BK.box(c[0], 0.47, c[2], 0.045, 0.47, 0.045, yaw, color('#1a2233')); BK.box(c[0], 1.285, c[2], 0.1, 0.345, 0.1, yaw, color('#343f5b')); }
+    // 울타리와 벽 사이의 문(2015 불펜 사진: 남색 틀에 가림막): 위아래 가로대 · 아래 가림막 · 벽 쪽 틀. 울타리 쪽은 위의 덮개 씌운 기둥이 받친다
+    if (real) {
+      const mid = (off + 4 + wall[0]) / 2, half = (wall[0] - off - 4) / 2;
+      for (const [o, y, hx, hy, hz] of [[mid, 0.1, half, 0.025, 0.02], [mid, 0.59, half, 0.39, 0.004], [mid, 1.585, half, 0.03, 0.03], [wall[0] - 0.04, 0.8, 0.03, 0.8, 0.03]]) BK.box(...P(a0, o, y), hx, hy, hz, Math.atan2(-nz, nx), color('#1a2233'));
+    }
     const w = wall[1] - off, T = 0.12, uv = [[0, 0], [w / PERIOD.pad, 0], [w / PERIOD.pad, 1], [0, 1]];
     for (const [a, s] of [[a1 - T, -1], [a1 + T, 1]]) M.fence.flat(P(a, off, 0), P(a, wall[1], 0), P(a, wall[1], 1.62), P(a, off, 1.62), [s * ux, 0, s * uz], gray(1), uv);
     M.fence.flat(P(a1 - T, off, 1.62), P(a1 - T, wall[1], 1.62), P(a1 + T, wall[1], 1.62), P(a1 + T, off, 1.62), [0, 1, 0], gray(1), uv);
