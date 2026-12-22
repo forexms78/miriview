@@ -2237,7 +2237,7 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   }
   const wordPx = drawWord(wordText).getContext('2d').getImageData(0, 0, 512, 64).data;
 
-  const U = { uSecTex: { value: secTex }, uRest: { value: 0 }, uFocus: { value: 0 }, uSeat: { value: -1 }, uGlow: { value: GLOW.overview }, uDim: { value: 1 }, uGate: { value: 0 }, uSpeck: { value: low ? 0 : 1 }, uSeatV: seatV, uHome: { value: new THREE.Color() }, uAway: { value: new THREE.Color() }, ...towerU };
+  const U = { uSecTex: { value: secTex }, uRest: { value: 0 }, uFocus: { value: 0 }, uSeat: { value: -1 }, uGlow: { value: GLOW.overview }, uDim: { value: 1 }, uGate: { value: 0 }, uSpeck: { value: low ? 0 : 1 }, uSeatV: seatV, uAll: { value: 0 }, uHome: { value: new THREE.Color() }, uAway: { value: new THREE.Color() }, ...towerU };
   const seatMat = standard({ vertexColors: true, roughness: 0.55, side: low ? THREE.DoubleSide : THREE.FrontSide });
   seatMat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
@@ -2373,7 +2373,7 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   // 색 없는 부품의 그림자를 첫 그림자 굽기에서 한 번 그려 둔다(크기 0 하나) — 이런 그림자가 달리 없는 구장(수원 · 사직 등 여섯)에서는 첫 좌석 비행 도중에 처음 그려진다
   const bare = ks?.group.children.find((o) => !o.instanceColor);
   if (bare) { bare.setMatrixAt(0, new THREE.Matrix4().makeScale(0, 0, 0)); bare.count = 1; }
-  // 관중(구역 보기·좌석 시야, high): 팔린 좌석 중 카메라 120m 안(가까운 순 CROWD 명까지)에 앉힌다. 옷은 홈팀 색 45% · 원정 20% · 나머지는 짙은 회·검·남색(그 가운데 옅은 회·하늘색 8% · 베이지 10%, 흰 옷은 밤에 튀어 뺀다). 좌석 시야는 CLOTHES 비율로,
+  // 관중(구역 보기·좌석 시야, high): 팔린 좌석 중 카메라 120m 안(가까운 순 CROWD 명까지)에 앉힌다. 옷은 홈팀 색 15% · 원정 9% · 나머지는 CLOTHES 비율. 두 보기의 옷이 같아 오가도 튀지 않는다(구역 보기는 셰이더가 회색으로 누른다).
   // 머리 위·뒤는 검은 머리 70% · 팀 색 모자 30%, 앞 아래쪽은 살색 얼굴. 키(×0.92~1.06)와 앞으로 기운 정도를 사람마다 흔든다.
   // 좌석 시야는 '내 자리에서 그라운드가 어떻게 보이나'를 보는 화면이라 카메라 곁(CLEAR[0] 안)은 비우고 CLEAR[1] 까지 듬성듬성 늘린다 — 사람이 다각형 덩어리로 읽히는 거리다.
   // 바로 앞 세 줄 · 좌우 두 자리(앞뒤 줄 간격 0.8m 안팎 → 3m 안)는 CLEAR[0] 안에 들어가니 늘 비어 있다 — CLEAR[0] 을 3m 아래로 줄이지 않는다.
@@ -2384,14 +2384,17 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   crowdMat.onBeforeCompile = (sh) => { // 좌석 SEAT_VERT 의 lit 식과 같게 둔다(발광 몫은 조각에서 얼굴·옷 색을 가른 뒤에 곱한다)
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aLit;\nattribute float aSkin;\nuniform float uGlow, uDim, uGate, uFocus, uSeatV;\nvarying float vGlowK, vHead;\nvarying vec3 vSkin, vHP;\nvarying vec3 vRow;' + TOWER_GLSL)
+      .replace('#include <common>', '#include <common>\nattribute vec2 aLit;\nattribute float aSkin;\nuniform float uGlow, uDim, uGate, uFocus, uSeatV, uAll;\nvarying float vGlowK, vHead;\nvarying vec3 vSkin, vHP;\nvarying vec3 vRow;' + TOWER_GLSL)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed *= mix(step(who, ${SPARSE}), 1.0, uAll);`) // 구역 보기에서 뺄 사람은 크기를 접어 둔다 — 좌석으로 날아가는 동안 함께 커진다
       .replace('#include <color_vertex>', `#include <color_vertex>
+float who;
 {
 vec3 wp = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+who = fract(sin(dot(wp, vec3(12.9898, 78.233, 37.719))) * 43758.5453); // 사람마다 다른 값
 float shade = mix(0.6, 1.0, smoothstep(0.42, 1.25, position.y));
 vColor.rgb *= shade;
 // 얼굴 살색: 다섯 단계(밝은 베이지~짙은 갈색), 위에서 오는 빛이라 이마가 밝고 턱 아래가 어둡다(법선 y 로 ×0.7~1.0)
-vSkin = vec3(0.318, 0.227, 0.178) * (0.6 + 0.15 * floor(5.0 * fract(sin(dot(wp, vec3(12.9898, 78.233, 37.719))) * 43758.5453))) * mix(0.7, 1.0, normal.y * 0.5 + 0.5) * shade;
+vSkin = vec3(0.318, 0.227, 0.178) * (0.6 + 0.15 * floor(5.0 * who)) * mix(0.7, 1.0, normal.y * 0.5 + 0.5) * shade;
 vHead = aSkin;
 vSkin = mix(vSkin, vec3(0.05, 0.052, 0.056) * shade, uFocus * 0.9);
 vColor.rgb = mix(vColor.rgb, vec3(0.05, 0.052, 0.056) * shade, uFocus * 0.9);
@@ -2426,31 +2429,28 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
     const moved = !crowdAt.q || crowdAt.skip !== skip || q.some((v, i) => v !== crowdAt.q[i]);
     Object.assign(crowdAt, { q, skip, dirty: crowdAt.dirty || (moved && !low) });
   };
-  const OTHER = ['#55575d', '#3e4046', '#24262b', '#3a4354', '#27304a'].map(color), BEIGE = color('#6f6450');
-  const LIGHT = ['#6e7277', '#67727e'].map(color); // 옅은 회·회청색(명도 0.45 — 지붕 등 아래 위층에서 흰 점으로 튀지 않게)
-  const CLOTHES = [[0.25, color('#c6c4bf')], [0.5, color('#7f7d7a')], [0.62, color('#a3957c')], [1, color('#2c2d33')]]; // 좌석 시야의 팀 색 아닌 옷(누적 몫): 흰 · 회 · 베이지 · 검정
+  const CLOTHES = [[0.25, color('#c6c4bf')], [0.5, color('#7f7d7a')], [0.62, color('#a3957c')], [1, color('#2c2d33')]]; // 팀 색 아닌 옷(누적 몫): 흰 · 회 · 베이지 · 검정
   const fillCrowd = () => {
-    const q = crowdAt.q, m4 = new THREE.Matrix4(), c = new THREE.Color(), rc = random(91), e = new THREE.Euler(), qt = new THREE.Quaternion(), sc = new THREE.Vector3(), at = new THREE.Vector3();
+    const q = crowdAt.q, m4 = new THREE.Matrix4(), c = new THREE.Color(), e = new THREE.Euler(), qt = new THREE.Quaternion(), sc = new THREE.Vector3(), at = new THREE.Vector3();
     const [home, away] = (signage?.title ?? '').split(' vs ').map(clubOf), hair = color('#17130f');
     U.uHome.value.copy(home).multiplyScalar(0.85); U.uAway.value.copy(away).multiplyScalar(0.85); // 먼 스탠드 옷 색 점도 같은 팀 색
     const d2 = (i) => (sb[i * 4] - q[0]) ** 2 + (sb[i * 4 + 1] - q[1]) ** 2 + (sb[i * 4 + 2] - q[2]) ** 2;
-    // 비우기: 좌석 번호로 정한 값(난수 흐름과 따로)으로 가른다. 좌석 시야는 CLEAR 띠 안의 거리 비율보다 크면, 구역 보기는 SPARSE 만 남기고 비운다(다 앉히면 의자가 가려 관중석이 무슨 색인지 읽히지 않는다)
-    const clear = (i) => { const d = Math.sqrt(d2(i)), h = Math.abs((Math.sin(i * 12.9898) * 43758.5453) % 1); return crowdAt.skip < 0 ? h > SPARSE : d < CLEAR[0] || (d < CLEAR[1] && h > (d - CLEAR[0]) / (CLEAR[1] - CLEAR[0])); };
+    // 좌석 시야의 비우기: 좌석 번호로 정한 값(난수 흐름과 따로)이 CLEAR 띠 안의 거리 비율보다 크면 비운다. 구역 보기는 다 앉혀 두고 셰이더가 SPARSE 만 남긴다(다 보이면 의자가 가려 관중석이 무슨 색인지 읽히지 않는다)
+    const clear = (i) => { if (crowdAt.skip < 0) return false; const d = Math.sqrt(d2(i)), h = Math.abs((Math.sin(i * 12.9898) * 43758.5453) % 1); return d < CLEAR[0] || (d < CLEAR[1] && h > (d - CLEAR[0]) / (CLEAR[1] - CLEAR[0])); };
     let idx = [];
     for (let i = 0; i < seatCount; i++) if (seatAttr.array[i * 4 + 1] === 1 && i !== crowdAt.skip && d2(i) < CROWD_R * CROWD_R && !clear(i)) idx.push(i);
     if (idx.length > CROWD) idx = idx.sort((a, b) => d2(a) - d2(b)).slice(0, CROWD);
     idx.forEach((i, k) => {
+      const rc = random(i * 7919); // 좌석마다 정해 둔다 — 비행 도중에 다시 앉혀도 같은 사람이다
       e.set(0.02 + 0.1 * rc(), sb[i * 4 + 3] + (rc() - 0.5) * 0.3, 0, 'YXZ');
       const h = 0.92 + 0.14 * rc();
       m4.compose(at.set(sb[i * 4], sb[i * 4 + 1], sb[i * 4 + 2]), qt.setFromEuler(e), sc.set(1, h, 1));
       crowd[0].setMatrixAt(k, m4);
       crowd[1].setMatrixAt(k, m4);
       crowdLit.array.set(litAttr.array.subarray(i * 2, i * 2 + 2), k * 2);
-      const seat = crowdAt.skip >= 0, r = rc(), team = r < (seat ? 0.15 : 0.45) ? home : r < (seat ? 0.24 : 0.65) ? away : null;
+      const r = rc(), team = r < 0.15 ? home : r < 0.24 ? away : null;
       // 팀 색도 한 덩어리로 뭉치지 않게 사람마다 색조 ±0.02 · 밝기 ±20%(진홍·적갈·분홍빛 빨강이 섞인다)
-      crowd[0].setColorAt(k, c.copy(team ?? (seat ? CLOTHES.find(([p], j) => j === 3 || r < 0.24 + 0.76 * p)[1] : rc() < 0.08 / 0.35 ? LIGHT[Math.floor(rc() * LIGHT.length)] : rc() < 0.1 ? BEIGE : OTHER[Math.floor(rc() * OTHER.length)])).offsetHSL((rc() - 0.5) * 0.04, 0, 0).multiplyScalar(0.8 + 0.4 * rc()));
-      const top = Math.max(c.r, c.g, c.b); // 밤빛 아래의 원색: 가장 센 색을 0.3 까지만(빨강·주황 옷이 회색 옷보다 스스로 빛나는 듯 뜬다)
-      if (top > 0.3 && !seat) crowd[0].setColorAt(k, c.multiplyScalar(0.3 / top));
+      crowd[0].setColorAt(k, c.copy(team ?? CLOTHES.find(([p], j) => j === 3 || r < 0.24 + 0.76 * p)[1]).offsetHSL((rc() - 0.5) * 0.04, 0, 0).multiplyScalar(0.8 + 0.4 * rc()));
       crowd[1].setColorAt(k, rc() < 0.3 && team ? team : c.copy(hair).multiplyScalar(0.8 + 0.6 * rc()));
     });
     crowdAt.next = idx.length;
@@ -2797,7 +2797,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       U.uRest.value += ((hl.rest && hl.hover >= 0 && mode === 'overview' ? 1 : 0) - U.uRest.value) * k;
       // 좌석 시야 몫: 비행(FLY)과 같은 걸음으로 — 앞질러 바뀌면 아직 자리에 앉은 채 그라운드 색이 뒤집힌다. uDim·uGate 는 도착할 때까지 붙들려 있어 쓰지 않는다
       cur.seatT = THREE.MathUtils.clamp(cur.seatT + (mode === 'seat' ? dt : -dt) / FLY, 0, 1);
-      cur.seat = ease(cur.seatT);
+      cur.seat = U.uAll.value = ease(cur.seatT);
       // 실제 야간 경기의 색 · 빛 몫: 가까이 보는 두 보기(구역 · 좌석)가 같은 값이라 구역에서 좌석으로 들어가도 색이 바뀌지 않는다
       cur.toneT = THREE.MathUtils.clamp(cur.toneT + (mode === 'seat' || mode === 'section' ? dt : -dt) / FLY, 0, 1);
       cur.tone = ease(cur.toneT);

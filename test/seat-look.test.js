@@ -237,6 +237,25 @@ const jamsil = async () => {
 };
 const spots = (mesh, m4 = new THREE.Matrix4()) => Array.from({ length: mesh.count }, (_, k) => (mesh.getMatrixAt(k, m4), m4.elements[0] || m4.elements[2] ? new THREE.Vector3().setFromMatrixPosition(m4) : null)).filter(Boolean); // 크기 0 으로 숨긴 것은 뺀다
 
+test('구역 보기와 좌석 시야의 같은 자리에는 같은 사람이 같은 옷으로 앉는다', async () => {
+  const { m, sc } = await jamsil(), people = [];
+  sc.group.traverse((o) => { if (o.userData.noAO && o.isInstancedMesh && o.instanceColor && o.count === 0 && !o.name) people.push(o); });
+  const s = m.sections.find((x) => x.kind === 'seats');
+  for (const x of m.sections) if (x.kind === 'seats') sc.setSeatStates(x.id, new Uint8Array(x.seatCount).fill(1));
+  const seen = (mode, p) => {
+    sc.view(mode, p, 1.6); sc.look(mode, true); sc.update(1 / 60, 0);
+    return people.map((o) => new Map(Array.from({ length: o.count }, (_, k) => { const a = o.instanceMatrix.array.slice(k * 16, k * 16 + 16); return [a.slice(12, 15).join(), [...a, ...o.instanceColor.array.slice(k * 3, k * 3 + 3)].join()]; })));
+  };
+  const far = seen('section', { sectionId: s.id }), near = seen('seat', { sectionId: s.id, row: 0, seat: 0 });
+  assert.equal(far.length, 2);
+  far.forEach((all, i) => {
+    const both = [...near[i]].filter(([at]) => all.has(at)); // 보는 자리에서 120m 안을 앉히니 끝자락은 서로 다르다
+    assert.ok(both.length > 1000, both.length);
+    for (const [at, who] of both) assert.equal(who, all.get(at));
+  });
+  sc.dispose();
+});
+
 test('둘레의 의자 모형은 날아가는 도중에 놓고 치운다', async () => {
   const { m, sc, all } = await jamsil();
   const plastic = all(/^seat_.*seat_plastic$/), near = all(/^near$/)[0], people = [];
