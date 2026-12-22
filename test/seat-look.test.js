@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { buildVenueModel } from '../src/model/index.js';
 import { BALLPARKS } from '../src/data/ballparks.js';
+import { surfaces } from '../src/three/surface.js';
 
 const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : any), apply: () => any, construct: () => any, set: () => true });
 const pixels = (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
@@ -113,6 +114,25 @@ for (const id of ['jamsil', 'gocheok']) {
     for (const l of lights.filter((x) => x.isSpotLight)) assert.ok(Math.abs(l.intensity - 5 * l.userData.w * 100 ** old[0][2]) < 1e-3, '전체 보기의 등 세기');
   });
 }
+
+test('표면 결은 그림이 다 온 뒤 좌석 시야에서만 드러나고, 못 받으면 결 없이 그린다', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const S = surfaces();
+  await S.load(); // Node 에는 createImageBitmap 이 없다 — 받기에 실패한 것과 같다
+  for (let i = 0; i < 60; i++) S.step(0.1, 1);
+  assert.equal(S.u.uSurf.value, 0, '못 받았는데 결이 켜졌다');
+  globalThis.createImageBitmap = async () => ({ close() {} });
+  t.after(() => { delete globalThis.createImageBitmap; });
+  await S.load();
+  const blank = S.u.tSeat.value, left = () => Object.values(S.u).filter((x) => x.value === blank).length, n = left();
+  S.step(0.1, 1);
+  assert.equal(left(), n - 1, '한 프레임에 한 장씩 올린다');
+  assert.equal(S.u.uSurf.value, 0, '다 오기 전에 드러났다');
+  for (let i = 0; i < 60; i++) S.step(0.1, 1);
+  assert.equal(left(), 0); assert.equal(S.u.uSurf.value, 1);
+  S.step(0.1, 0); assert.equal(S.u.uSurf.value, 0, '전체 보기 · 구역 보기에 결이 남았다');
+  S.dispose();
+});
 
 test('좌석 시야를 드나드는 비행은 끊기지 않는다', async () => {
   const m = buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil'));

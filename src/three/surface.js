@@ -1,0 +1,130 @@
+// 좌석 시야의 표면 결(콘크리트 · 의자 플라스틱 · 그라운드 얼룩 · 등받이 번호). 색과 밝기는 장면의 값이 정본이고, 그림은 제 평균으로 나눠 결만 얹는다.
+// 그림은 좌석 시야에 처음 들어갈 때 받는다. 오기 전 · 못 받았을 때는 uSurf 가 0 이라 결이 없는 지금 모습 그대로다
+import * as THREE from 'three';
+
+const FILES = { tSeat: 'seat', tGrain: 'grain', tFloor: 'floor', tMacro: 'macro', tPlate: 'plate', tConc: 'conc' };
+
+export function surfaces() {
+  const blank = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1), queue = [], owned = [blank]; // 셰이더를 다시 짓지 않게 처음부터 1x1 회색을 물려 둔다
+  blank.needsUpdate = true;
+  const u = Object.fromEntries(Object.keys(FILES).map((k) => [k, { value: blank }])), S = { u: { ...u, uSurf: { value: 0 } }, k: 0, load, step, dispose };
+  let state = 'none', dead = false;
+  async function load(base = 'surface') {
+    if (state !== 'none') return;
+    state = 'loading';
+    try {
+      queue.push(...await Promise.all(Object.entries(FILES).map(async ([key, name]) => {
+        const res = await fetch(`${base}/${name}.webp`, { signal: AbortSignal.timeout(15000) });
+        if (!res.ok) throw new Error(`${name} HTTP ${res.status}`);
+        return [key, await createImageBitmap(await res.blob(), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })]; // 화면 밖에서 푼다
+      })));
+      state = 'ready';
+    } catch (e) {
+      console.warn('표면 결을 못 받아 결 없이 그린다', e);
+      state = 'none'; // 다음에 앉을 때 다시 받아 본다
+    }
+  }
+  // 프레임마다: 온 그림을 한 장씩 올리고(한꺼번에 올리면 멈칫한다), 다 올리면 0.5초에 걸쳐 결을 드러낸다. seat = 좌석 시야의 몫(0~1)
+  function step(dt, seat) {
+    if (state === 'ready' && !dead) {
+      const [key, img] = queue.shift() ?? [];
+      if (key) {
+        const t = new THREE.Texture(img);
+        t.flipY = false; // 풀 때 이미 뒤집었다
+        t.wrapS = THREE.RepeatWrapping;
+        t.wrapT = key === 'tFloor' ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; // 바닥의 세로는 디딤판 한 칸 — 앞 모서리에 뒤쪽 때가 번지지 않게
+        if (key === 'tFloor' || key === 'tPlate') t.colorSpace = THREE.SRGBColorSpace; // 이 둘만 색, 나머지는 값
+        t.anisotropy = 8;
+        t.needsUpdate = true;
+        S.u[key].value = t;
+        owned.push(t);
+      } else S.k = Math.min(1, S.k + dt / 0.5);
+    }
+    S.u.uSurf.value = S.k * seat;
+  }
+  function dispose() { dead = true; for (const t of owned) { t.dispose(); t.image?.close?.(); } for (const [, img] of queue) img.close(); }
+  return S;
+}
+
+// 높이를 미터로 받는 요철. three 의 bumpMap 은 화면 간격을 1 로 보고 셈해 가까울수록 결이 약해지므로 쓰지 않는다
+const BUMP = `
+vec2 dH(sampler2D t, vec2 p) { float h = texture2D(t, p).g; return vec2(texture2D(t, p + dFdx(p)).g, texture2D(t, p + dFdy(p)).g) - h; }
+vec3 bumpM(vec3 P, vec3 N, vec2 d, float face) {
+  vec3 px = dFdx(P), py = dFdy(P), r1 = cross(py, N), r2 = cross(N, px);
+  float det = dot(px, r1) * face;
+  vec3 m = abs(det) * N - sign(det) * (d.x * r1 + d.y * r2);
+  return dot(m, m) > 0.0 ? normalize(m) : N; // 0 을 정규화하면 NaN 이 되고 번짐이 화면 전체로 키운다
+}
+`;
+// 전체 보기 · 구역 보기(uSurf 0)에서는 그림을 읽지 않고 건너뛴다
+const patch = (sh, u, { vars, vert, uses, color, rough = '', bump }) => {
+  Object.assign(sh.uniforms, u);
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + vars).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + vert);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D ${uses};\nuniform float uSurf;\n` + vars)
+    .replace('#include <normal_pars_fragment>', '#include <normal_pars_fragment>\n' + BUMP)
+    .replace('#include <roughnessmap_fragment>', color + '#include <roughnessmap_fragment>\n' + rough)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nif (uSurf > 0.0) normal = bumpM(-vViewPosition, normal, uSurf * (${bump}), faceDirection);`);
+};
+
+// 가까운 의자(둘레 40m): 의자마다 그림의 다른 자리를 쓰고(좌석 번호로 민다), 위를 보는 모서리만 볕에 옅게 바랜다
+export function wearSeat(sh, u) {
+  patch(sh, u, {
+    vars: 'varying vec3 vSp, vSn;\nvarying vec2 vSo;\nvarying float vUp;\n',
+    vert: 'vSp = position; vSn = normal; vSo = fract(aSeat.z * vec2(0.7549, 0.5698)); vUp = normalize(mat3(instanceMatrix) * normal).y;\n',
+    uses: 'tSeat, tGrain',
+    color: `vec2 su = (abs(vSn.x) > 0.7 ? vSp.zy : vec2(vSp.x, vSp.y - vSp.z)) + vSo;
+float wearR = 0.0;
+if (uSurf > 0.0) {
+  vec3 wear = texture2D(tSeat, su).rgb;
+  float fade = 0.24 * smoothstep(0.35, 1.0, vUp + 1.5 * (wear.b - 0.348)) * uSurf;
+  diffuseColor.rgb *= mix(1.0, wear.r + 0.5, uSurf);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.75 + 0.16 * dot(diffuseColor.rgb, vec3(1.0)), fade);
+  wearR = uSurf * (wear.b - 0.348 + 0.5 * fade);
+}
+`,
+    rough: 'roughnessFactor = clamp(roughnessFactor + wearR, 0.05, 1.0);\n',
+    bump: '0.0004 * dH(tGrain, su * 8.0) + 0.004 * dH(tSeat, su)',
+  });
+}
+
+// 콘크리트. what: 'sweep' = conc 메시(uv 가 있으면 좌석 줄 바닥, 색을 옮기기 전 바탕 c0 가 푸른 것만 콘크리트다 — 잔디 · 흰 선 · 더그아웃 속도 들어 있다), 'aisle' = 통로 계단(base: 좌석 시야의 바탕색 식)
+export function wearConc(sh, u, what, base) {
+  patch(sh, u, {
+    vars: 'varying vec3 vCp, vCn;\nvarying vec2 vCu;\n',
+    vert: 'vCp = (modelMatrix * vec4(position, 1.0)).xyz; vCn = normalize(mat3(modelMatrix) * normal); vCu = uv;\n',
+    uses: 'tFloor, tMacro, tConc',
+    color: `${what === 'sweep' ? 'float isConc = step(c0.g * 1.15, c0.b) * smoothstep(0.0045, 0.0065, c0.b), tread = float(vCu.x != 0.0 || vCu.y != 0.0);\nvec3 cb = diffuseColor.rgb;' : `float isConc = 1.0, tread = 0.0;\nvec3 cb = ${base};`}
+vec3 an = abs(vCn);
+vec2 cu = an.y > 0.5 ? vCp.xz : vec2(an.x > an.z ? vCp.z : vCp.x, vCp.y);
+if (uSurf > 0.0) { // 화소마다 갈리는 값으로 가르지 않는다 — 경계에서 그림의 축소 단계가 정해지지 않는다
+  float grit = texture2D(tConc, cu / 1.6).r;
+  vec3 mac = texture2D(tMacro, cu / 9.0).rgb - 0.5;
+  vec3 cFloor = texture2D(tFloor, vec2(vCu.x + vCp.y * 0.93, vCu.y)).rgb / 0.302 * (1.0 + 0.12 * (grit - 0.5)) * (1.0 + 0.35 * mac.r); // 줄마다 높이만큼 밀어 같은 얼룩이 앞뒤로 줄 서지 않게
+  vec3 cBare = (an.y > 0.5 ? vec3(1.05, 0.99, 0.95) : vec3(1.04, 0.99, 0.89) * (1.0 + 1.2 * mac.b)) * (grit + 0.5) * (1.0 + 0.7 * mac.r); // 옆면에는 물이 흘러내린 자국
+  diffuseColor.rgb = mix(diffuseColor.rgb, dot(cb, vec3(0.2126, 0.7152, 0.0722)) * mix(cBare, cFloor, tread), uSurf * isConc);
+}
+`,
+    rough: 'roughnessFactor = mix(roughnessFactor, mix(0.92, 0.62, tread), uSurf * isConc);\n',
+    bump: 'isConc * mix(0.0015, 0.0007, tread) * dH(tConc, cu / 1.6)',
+  });
+}
+
+// 그라운드(map_fragment 글 끝에 붙인다): 넓은 얼룩. 흰 선은 건드리지 않는다
+export const GROUND = `
+if (uSurf > 0.0) {
+  vec3 ga = texture2D(tMacro, vMowW.xz / 37.0).rgb - 0.5, gb = texture2D(tMacro, vMowW.xz / 11.3 + 0.37).rgb - 0.5;
+  float gd = smoothstep(1.05, 1.35, diffuseColor.r / max(diffuseColor.g, 0.001));
+  diffuseColor.rgb *= mix(1.0, 1.0 + mix(0.30, 0.34, gd) * ga.r + mix(0.22, 0.10, gd) * gb.g, uSurf * (1.0 - isLine));
+}
+`;
+
+// 등받이 번호 딱지(5.6 x 2.8cm, 모형 의자의 등에 맞춘 자리). aNo = 좌석 번호, 그림은 64칸이라 넘으면 1 부터 다시 센다
+export function plateGeometry(count) {
+  const g = new THREE.PlaneGeometry(0.056, 0.028).rotateY(Math.PI + 0.085).rotateX(-0.33).translate(-0.078, 0.814, -0.27);
+  g.setAttribute('aNo', new THREE.InstancedBufferAttribute(new Float32Array(count), 1));
+  return g;
+}
+export const plateVert = (sh) => {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aNo;')
+    .replace('#include <uv_vertex>', '#include <uv_vertex>\nfloat no = mod(aNo - 1.0, 64.0);\nvMapUv = (uv + vec2(mod(no, 8.0), 7.0 - floor(no / 8.0))) / 8.0;');
+};
