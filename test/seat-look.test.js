@@ -2,6 +2,7 @@
 // 몫으로 섞지 않고 바꾼 것(재질 값 · 지운 빛)은 여기서 가리지 못한다. 그것은 같은 자리 화면을 견준다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { buildVenueModel } from '../src/model/index.js';
 import { BALLPARKS } from '../src/data/ballparks.js';
@@ -18,6 +19,8 @@ globalThis.document = {
     return c;
   },
 };
+const kitFile = readFileSync(new URL('../public/kit/kit.bin', import.meta.url));
+globalThis.fetch = async () => new Response(kitFile); // 장면이 읽는 것은 모형 묶음뿐이다
 const { buildScene } = await import('../src/three/ballpark-scene.js');
 
 // 셰이더 식을 색 한 칸(i)씩 숫자로 셈한다
@@ -63,6 +66,15 @@ for (const id of ['jamsil', 'gocheok']) {
         }
       }
     });
+    // 모형 재질: 재질 색에 곱한 값이 지금 철골 색(탑 · 난간) 가운데 하나여야 한다
+    const iron = ['#4a5670', '#4a546c'].map((c) => new THREE.Color(c).toArray());
+    for (const [o, src] of frags) {
+      const [s] = src.match(/mix\(vec3\([^)]*\), vec3\(1\.0\), uSeatV\)/) ?? [];
+      if (!s) continue;
+      seen.delete(`diffuseColor.rgb *= ${s}`);
+      const rgb = o.material.color.toArray().map((v, i) => v * run(s, i, {}));
+      assert.ok(iron.some((c) => c.every((v, i) => Math.abs(v - rgb[i]) < 1e-3)), `모형 재질의 전체 보기 색 ${rgb}`);
+    }
     for (const s of seen) {
       const [, left, right] = s.match(/^(?:float |vec3 )?([\w.]+(?: \*)?) ?= (.*)$/) ?? [];
       const k = BEFORE.findIndex(([l, word]) => l === left && (!word || word.split('|').some((w) => right.includes(w))));
@@ -144,7 +156,21 @@ test('좌석 시야를 드나드는 비행은 끊기지 않는다', async () => 
   assert.equal(sc.shadowDirty, false, '담기만 했는데 그림자를 다시 구웠다');
   arr[1] = 1; sc.setSeatStates(left.id, arr); sc.update(1 / 60, 0);
   assert.equal(sc.shadowDirty, true, '사람이 앉으면 다시 굽는다');
+  // 앉은 채 맞은편 좌석으로 날 때: 떠나온 자리의 의자는 첫 프레임에 그대로 있고, 다 가면 새 자리에 있다
+  const kitAtX = () => { let x; sc.group.traverse((o) => { if (x === undefined && /^seat_.*seat_plastic$/.test(o.name) && o.count) x = o.instanceMatrix.array[12]; }); return x; };
+  const from = kitAtX(), other = Math.abs(from - left.center[0]) < Math.abs(from - right.center[0]) ? right : left;
+  sc.view('seat', { sectionId: other.id, row: 0, seat: 0 }, 1.6); sc.look('seat'); sc.update(1 / 60, 0);
+  assert.equal(kitAtX(), from, '떠나는 첫 프레임에 의자 모형이 옮겨 갔다');
+  for (let i = 0; i < 90; i++) sc.update(1 / 60, 0);
+  assert.ok(Math.abs(kitAtX() - other.center[0]) < 25, `새 자리에 의자 모형이 없다(${kitAtX()})`);
+  // 내 자리 둘레의 의자 모형: 앉으면 놓이고, 나오는 동안은 그대로였다가 다 나오면 치운다
+  const kitSeats = () => { let n = 0; sc.group.traverse((o) => { if (/^seat_.*seat_plastic$/.test(o.name)) n += o.count; }); return n; };
+  assert.ok(kitSeats() > 100, `모형 의자 ${kitSeats()}`);
+  sc.look('overview'); sc.update(1 / 60, 0);
+  assert.ok(kitSeats() > 100, '나오는 첫 프레임에 의자가 바뀐다');
+  sc.look('seat'); for (let i = 0; i < 90; i++) sc.update(1 / 60, 0);
   go('overview', null, '좌석→전체');
+  assert.equal(kitSeats(), 0, '전체 보기에 모형 의자가 남았다');
   assert.ok(swaps >= 2, `탑을 바꿔 꽂은 비행이 없다(${swaps})`);
 
   // 움직임 줄이기: 날지 않고 옮겨지면 첫 프레임부터 다 바뀌어 있다
