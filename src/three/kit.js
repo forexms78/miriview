@@ -1,0 +1,161 @@
+// 구장 모형 묶음(public/kit/kit.bin)을 읽어 좌석 시야에 놓는다. 부품의 원점 · 치수 · 색은 모형을 만들 때 정했다: 단위 m, Y 위, 의자는 +Z 를 본다.
+// 재질은 모두 부르는 쪽이 준다(vertexColors 를 켠 것 — 볼트 · 닳은 자리가 꼭짓점 색에 있다). 치우기는 util 의 disposeTree 가 맡는다
+import * as THREE from 'three';
+
+// 형식: 'MKIT' · 머리글 길이 · 머리글(JSON) · 부품마다 위치 int16×4(넷째는 색 번호) · 법선 int8×4(넷째는 uv 를 펴는 축) · 삼각형 uint16
+export function readKit(buf) {
+  const n = new DataView(buf).getUint32(4, true), text = (o, l) => new TextDecoder().decode(new Uint8Array(buf, o, l)), kit = {};
+  if (text(0, 4) !== 'MKIT') throw new Error('kit.bin 형식이 아니다');
+  for (const { n: name, m, v, i, c, s, k: pal, o } of JSON.parse(text(8, n))) {
+    const q = new Int16Array(buf, 8 + n + o[0], v * 4), r = new Int8Array(buf, 8 + n + o[1], v * 4), P = new Float32Array(v * 3), N = new Float32Array(v * 3), U = new Float32Array(v * 2), C = new Float32Array(v * 3), g = new THREE.BufferGeometry();
+    for (let k = 0; k < v; k++) {
+      for (let a = 0; a < 3; a++) { P[k * 3 + a] = (q[k * 4 + a] / 32767) * s + c[a]; N[k * 3 + a] = r[k * 4 + a] / 127; C[k * 3 + a] = pal[q[k * 4 + 3]][a]; }
+      const [x, y, z] = P.subarray(k * 3, k * 3 + 3), d = r[k * 4 + 3];
+      U[k * 2] = d ? x : z; U[k * 2 + 1] = d === 1 ? -z : y;
+    }
+    for (const [key, a, w] of [['position', P, 3], ['normal', N, 3], ['uv', U, 2], ['color', C, 3]]) g.setAttribute(key, new THREE.BufferAttribute(a, w));
+    g.setIndex(new THREE.BufferAttribute(new Uint16Array(buf, 8 + n + o[2], i), 1));
+    (kit[name] ??= {})[m] = g;
+  }
+  return kit;
+}
+
+// 못 읽으면(파일로 연 한 장짜리 빌드 · 끊긴 망 · 깨진 파일) null — 부르는 쪽은 지금 의자 · 난간 · 탑을 그대로 쓴다
+export async function loadKit(url = 'kit/kit.bin') {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return readKit(await res.arrayBuffer());
+  } catch (e) {
+    console.warn('모형 묶음을 못 읽어 기본 모양으로 그린다', e);
+    return null;
+  }
+}
+
+const at = (x, y, z, yaw) => new THREE.Matrix4().makeRotationY(yaw).setPosition(x, y, z);
+
+// 움직이지 않는 부품 한 가지를 여러 자리에. mats = { 재질 이름: 재질 }
+function fixed(part, mats, list) {
+  return Object.entries(part).map(([m, geo]) => {
+    const mesh = new THREE.InstancedMesh(geo, mats[m], list.length);
+    list.forEach((x, k) => mesh.setMatrixAt(k, x));
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    return mesh;
+  });
+}
+
+const NEAR = 4, MID = 12; // 내 자리에서 이 거리(m) 안은 자세한 의자, 그 밖은 중간 의자, 더 멀면 지금 의자
+const CAP = { near: 160, mid: 1100 }; // 한 번에 놓는 좌석 수의 위(아홉 구장 모든 좌석에서 넘지 않는다 — test/kit.test.js)
+
+// 가까운 의자. chairs = 모든 좌석의 인스턴스 메시(aSeat · aLit · instanceColor 를 여기서 옮겨 온다), mats = { seat_plastic: 좌석 셰이더, steel, plate }
+// place(내 좌석 번호) 는 메시를 새로 만들지 않고 값만 바꾸며, 지금 의자를 숨길 좌석 번호를 돌려준다(-1 이면 모두 치운다). 좌석 상태가 바뀌면 같은 번호로 다시 부른다
+export function kitSeats(kit, model, chairs, mats) {
+  const sb = model.seatBuffer, count = model.seatCount, group = new THREE.Group(), src = { ...chairs.geometry.attributes, tint: chairs.instanceColor };
+  const first = new Uint8Array(count + 1); // 줄의 첫 좌석(1). 끝에 하나 더 둔다
+  for (const s of model.sections) if (s.kind === 'seats') { let i = s.firstSeatIndex; for (const m of s.rows) { first[i] = 1; i += m; } }
+  first[count] = 1;
+
+  const slot = (name, cap) => Object.entries(kit[name]).map(([m, part]) => {
+    const geo = part.clone(), mesh = new THREE.InstancedMesh(geo, mats[m], cap); // 묶음은 그대로 둔다(구장을 바꿔 다시 지어도 밝기가 두 번 곱해지지 않게)
+    mesh.name = `${name}.${m}`;
+    if (m === 'seat_plastic') {
+      // 좌석 셰이더는 꼭짓점 색에 구운 면 밝기(윗면 1 · 앞 0.7 · 옆 0.6 · 뒤 0.5 · 밑 0.35 — chairGeometry 와 같다)를 읽는다. 없으면 12m 밖의 지금 의자보다 두 배 밝게 갈린다
+      const N = geo.attributes.normal, C = geo.attributes.color;
+      for (let k = 0; k < N.count; k++) {
+        const x = N.getX(k), y = N.getY(k), z = N.getZ(k), f = (x * x * 0.6 + y * y * (y > 0 ? 1 : 0.35) + z * z * (z > 0 ? 0.7 : 0.5)) / (x * x + y * y + z * z);
+        C.setXYZ(k, C.getX(k) * f, C.getY(k) * f, C.getZ(k) * f);
+      }
+      for (const [key, w] of [['aSeat', 4], ['aLit', 2]]) geo.setAttribute(key, new THREE.InstancedBufferAttribute(new Float32Array(cap * w), w));
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+    }
+    mesh.count = 0;
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  });
+  const put = (meshes, m4, i) => {
+    for (const mesh of meshes) {
+      const k = mesh.count++, { aSeat, aLit } = mesh.geometry.attributes;
+      mesh.setMatrixAt(k, m4);
+      if (mesh.instanceColor) for (const [to, from] of [[aSeat, src.aSeat], [aLit, src.aLit], [mesh.instanceColor, src.tint]]) to.copyAt(k, from, i);
+    }
+  };
+  // [없음, 가까운 것, 중간 것]. 옆 받침은 한 줄에 좌석보다 하나 많다 — 끊긴 줄이 여럿이면 최대 좌석의 두 배
+  const seat = [null, [slot('seat_folded', CAP.near), slot('seat_open', CAP.near)], [slot('seat_mid_folded', CAP.mid), slot('seat_mid_open', CAP.mid)]];
+  const frame = [null, slot('seat_frame', CAP.near * 2), slot('seat_mid_frame', CAP.mid * 2)], disc = slot('seat_disc', CAP.near);
+
+  const level = new Uint8Array(count);
+  let hidden = [];
+  const place = (me) => {
+    for (const i of hidden) level[i] = 0;
+    for (const mesh of group.children) mesh.count = 0;
+    hidden = [];
+    if (me >= 0) for (let i = 0; i < count; i++) {
+      const d2 = (sb[i * 4] - sb[me * 4]) ** 2 + (sb[i * 4 + 1] - sb[me * 4 + 1]) ** 2 + (sb[i * 4 + 2] - sb[me * 4 + 2]) ** 2;
+      if (d2 < MID * MID) { level[i] = d2 < NEAR * NEAR ? 1 : 2; hidden.push(i); }
+    }
+    for (const i of hidden) {
+      const [x, y, z, yaw] = sb.subarray(i * 4, i * 4 + 4), cs = Math.cos(yaw), sn = Math.sin(yaw), prev = first[i] ? -1 : i - 1, next = first[i + 1] ? -1 : i + 1;
+      // 팔린 자리와 내가 앉은 자리는 펼친 것, 빈자리는 접힌 것
+      put(seat[level[i]][i === me || src.aSeat.getY(i) > 0.5 ? 1 : 0], at(x, y, z, yaw), i);
+      // 좌석 번호가 커지는 쪽이 의자의 +X 인지(1) -X 인지(-1)
+      const j = next >= 0 ? next : prev, dir = j < 0 ? 1 : Math.sign(((sb[j * 4] - x) * cs - (sb[j * 4 + 2] - z) * sn) * (j - i));
+      // 옆 받침: 뒤 번호 쪽은 늘 내가, 앞 번호 쪽은 옆자리가 놓지 않을 때만
+      for (const [o, side] of [[next, dir], [prev, -dir]]) {
+        if (o < 0) {
+          put(frame[level[i]], at(x + side * 0.25 * cs, y, z - side * 0.25 * sn, yaw));
+          if (level[i] === 1) put(disc, at(x + side * 0.279 * cs + 0.02 * sn, y + 0.405, z - side * 0.279 * sn + 0.02 * cs, yaw)); // 줄 끝 받침 바깥 면의 블록 표시 원판
+        } else if (o === next || !level[o]) {
+          const w = sb[o * 4 + 3];
+          put(frame[level[i] === 1 || level[o] === 1 ? 1 : 2], at((x + sb[o * 4]) / 2, y, (z + sb[o * 4 + 2]) / 2, Math.atan2(sn + Math.sin(w), cs + Math.cos(w))));
+        }
+      }
+    }
+    for (const mesh of group.children) {
+      const { aSeat, aLit } = mesh.geometry.attributes;
+      for (const a of [mesh.instanceMatrix, mesh.instanceColor, aSeat, aLit]) if (a) a.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    }
+    return hidden;
+  };
+  return { group, place };
+}
+
+// 통로 손잡이(mats = { steel_dark }): 1층 기울기(21도 · 줄 깊이 0.85)에 맞춘 모형이라 그런 층에만 놓는다. 다섯 줄에 세 줄 길이, 챌판에서 0.24 뒤(기둥 셋이 디딤판에 선다)
+export const railFits = (tier) => tier.curve === 'infield' && Math.abs(tier.rise - 0.3263) < 0.002 && Math.abs(tier.rowDepth - 0.85) < 0.002;
+export function kitRails(kit, g, mats) {
+  const group = new THREE.Group(), list = [];
+  for (const tier of g.tiers.filter(railFits)) for (const b of tier.bands) for (const t of b.aisles) {
+    for (let r = 1; r + 3 < b.rowTo - b.rowFrom + 1; r += 5) {
+      const p = g.pointAt(tier.curve, t, b.d[0] + r * tier.rowDepth + 0.24);
+      list.push(at(p.x, b.y[0] + r * tier.rise, p.z, Math.atan2(-p.nx, -p.nz)));
+    }
+  }
+  if (list.length) group.add(...fixed(kit.rail_aisle, mats, list));
+  return group;
+}
+
+// 조명탑(mats = { steel, concrete, lamp }): 지붕 위(on)는 강철 격자, 외야는 콘크리트 기둥 셋(모형 아래 끝 -17 에서 땅까지 잇는다). lamps = 장면의 램프 자리 { x, z, base, H, yaw, on }
+// 지붕 위 탑의 다리는 7.6m 라 격자 가운데가 지붕에서 7.5m 다 — 빛 번짐 · 스포트도 towerY 를 쓴다
+export const towerY = (l) => (l.on ? l.base + 7.5 : l.H);
+const ROOF = [1, 2, 3, 4, 9, 10, 11, 12, 13, 14, 18, 19, 20, 21, 22, 23, 27, 28, 29, 30].flatMap((k) => [1.19, 0.49, -0.21, -0.91].map((y) => [-11 + (k + 0.5) * 0.6875, y, 0.3]));
+const UP = [0, 1, 2, 3, 4, 5, 8.7, 9.7, 10.7, 11.7, 12.7, 13.7, 17.5, 18.5, 19.5, 20.5, 21.5, 26.4, 27.4, 28.4, 29.4, 30.4, 31.4];
+const OUT = [[0.23, UP], [-0.45, [...UP, 6, 7, 8, 23.4, 24.4, 25.4]]].flatMap(([y, ks]) => ks.map((k) => [-10.68 + 0.69 * k, y, 0.33]));
+export function kitTowers(kit, lamps, mats) {
+  const group = new THREE.Group(), on = lamps.filter((l) => l.on), out = lamps.filter((l) => !l.on), m4 = (l) => at(l.x, towerY(l), l.z, l.yaw);
+  if (on.length) group.add(...fixed(kit.tower_head, mats, on.map(m4)));
+  if (out.length) {
+    const post = new THREE.BoxGeometry(0.75, 1, 0.75).translate(0, 0.5, 0), paint = kit.tower_head_outfield.concrete.attributes.color; // 모형의 기둥과 같은 굵기 · 색
+    post.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: 24 }, () => [...paint.array.subarray(0, 3)]).flat(), 3));
+    group.add(...fixed(kit.tower_head_outfield, mats, out.map(m4)), ...fixed({ concrete: post }, mats, out.flatMap((l) => [-7.65, 0, 7.65].map((x) => m4(l).multiply(new THREE.Matrix4().makeScale(1, l.H - 17, 1).setPosition(x, -l.H, -0.75))))));
+  }
+  if (lamps.length) group.add(...fixed(kit.floodlight_far, mats, lamps.flatMap((l) => (l.on ? ROOF : OUT).map((p) => m4(l).multiply(new THREE.Matrix4().setPosition(...p))))));
+  return group;
+}
+
+// 지붕 상자보(mats = { steel }): 지붕 앞 가장자리에서 뒷벽 위까지. ts = 보를 놓을 자리(약 8m 마다), roofY = 지붕 밑면 높이
+export function kitGirders(kit, g, tier, ts, roofY, mats) {
+  const d0 = tier.canopy.d[0], deep = new THREE.Matrix4().makeScale(1, 1, (tier.back.d - d0) / 11.1); // 모형의 깊이 11.1
+  return new THREE.Group().add(...fixed(kit.roof_girder, mats, ts.map((t) => { const p = g.pointAt(tier.curve, t, d0); return at(p.x, roofY, p.z, Math.atan2(-p.nx, -p.nz)).multiply(deep); })));
+}
