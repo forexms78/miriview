@@ -605,7 +605,7 @@ test('잠실 불펜은 더그아웃과 앞벽 사이에 꼭 맞고, 1층 어느 
 
 test('잠실 앞벽 광고는 더그아웃과 불펜에 걸치지 않고, 그라운드에서 바로 읽힌다', async () => {
   const { m, sc } = await jamsil(), g = m.geo;
-  let ad; sc.group.traverse((o) => { if (o.material?.polygonOffsetUnits === -2 && o.material.roughness === 0.6) ad = o; });
+  let ad; sc.group.traverse((o) => { if (o.material?.polygonOffsetUnits === -2 && o.material.roughness === 0.5) ad = o; });
   const { position: p, uv } = ad.geometry.attributes, near = Array.from({ length: 4001 }, (_, i) => ({ t: i / 4000, ...g.pointAt('infield', i / 4000, g.tiers.find((x) => x.id === 'L').bands[0].d[0] - 0.34) }));
   // 비우는 자리: 불펜 끝 벽부터 더그아웃의 홈 쪽 끝까지
   const pole = (k) => near.reduce((a, b) => { const e = (q) => Math.hypot(q.x - k * Math.SQRT1_2 * (PEN.a[1] + PEN.wall[1]), q.z - Math.SQRT1_2 * (PEN.wall[1] - PEN.a[1])); return e(b) < e(a) ? b : a; }), [d0, d1] = g.dugouts;
