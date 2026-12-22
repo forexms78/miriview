@@ -212,6 +212,7 @@ function endCap(M, g, curve, t, outward, segs) {
 
 // 층 단면: 앞벽(패드 · 층 사이 방 · 띠 전광판) → 난간 벽 → 밴드마다 줄 단위 계단(챌판 + 디딤판. 밴드 사이는 평평한 가로 통로)
 // → 뒷벽 → 뒷벽 윗면 → 바깥 벽
+// ribbon: 'wall' 이면 띠 전광판 자리를 민 크림색 벽으로, 그 밑의 방은 어두운 통로로(잠실)
 // innerTop·innerBack: 앞 층 뒷벽 윗면 높이와 자리(d) · ledge: 앞 층 위로 솟은 층이 앞벽을 내미는 폭 · outer: 뒤에 다른 층이 없으면 뒷벽 윗면을 RIM 폭으로 넓힌다
 // shadeFrom: low 품질에서 이 d 뒤의 줄은 지붕 그늘 색으로(그림자 지도가 없을 때 대신하는 어둠)
 // 돌려주는 선분 배열에 방이 있으면 .room = {d:[앞, 안], y:[바닥, 천장]}, 바깥 벽 자리 .out, 뒷벽 윗면 높이 .top
@@ -220,25 +221,25 @@ function tierProfile(tier, innerTop, innerBack, ribbon, pad, ledge, outer, shade
   let cur;
   const to = (d, y, kind, v) => { segs.push({ a: cur, b: [d, y], kind, v }); cur = [d, y]; };
   const b0 = tier.bands[0], d0 = b0.d[0], fw = d0 - 0.3, top0 = b0.y[0] + 0.75;
-  const rib = ribbon ? b0.y[0] - 0.25 : top0;
+  const rib = ribbon ? b0.y[0] - 0.25 : top0, plain = ribbon === 'wall';
   if (innerTop != null && rib - innerTop > 0.8) {
     const ly = b0.y[0] - 0.3, face = fw - ledge, roomTop = ribbon ? ly - 1 : ly;
     // 앞 층 뒷벽에서 여기까지 콘코스 바닥으로 메운다 — 층 사이가 틈이 아니라 한 덩어리 건물이 된다
     cur = [Math.min(innerBack + 0.5, face), 0];
     to(cur[0], innerTop, 'wall');
     if (roomTop - innerTop >= 0.8) {
-      const deep = roomTop - innerTop >= 2 ? ROOM : 0.25; // 층 사이가 낮으면 방 대신 얕게 들인 불 켜진 유리 띠(칸막이 없음)
+      const deep = roomTop - innerTop >= 2 || plain ? ROOM : 0.25; // 층 사이가 낮으면 방 대신 얕게 들인 불 켜진 유리 띠(칸막이 없음)
       to(face + deep, innerTop, 'walk');
-      to(face + deep, roomTop, 'room', [0, 1]);
+      to(face + deep, roomTop, plain ? 'screen' : 'room', [0, 1]);
       to(face, roomTop, 'wall');
-      if (deep === ROOM) segs.room = { d: [face, face + ROOM], y: [innerTop, roomTop] };
+      if (deep === ROOM && !plain) segs.room = { d: [face, face + ROOM], y: [innerTop, roomTop] };
     } else {
       if (cur[0] < face) to(face, innerTop, 'walk');
       to(face, roomTop, 'wall');
     }
-    if (ribbon) to(face, ly, 'ribbon');
+    if (ribbon) to(face, ly, plain ? 'cream' : 'ribbon');
     to(fw, ly, 'rimtop');
-    to(fw, top0, 'wall');
+    to(fw, top0, plain ? 'cream' : 'wall');
   } else {
     cur = [fw, 0];
     to(fw, rib, pad ? 'pad' : 'wall');
@@ -1042,6 +1043,12 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
       }
     }
   };
+  // 틀 있는 광고판: 곡선 t 자리의 벽면(d) 앞 8cm 에 폭 w · 아래 높이 y 로 붙인다. 그림은 광고 8종 가운데 k 번(가로세로 4:1)
+  const signBoard = (curve, t, d, y, w, k) => {
+    const q = g.pointAt(curve, t, d), h = w / 4, P = (s, yy, o) => [q.x - q.nx * o - q.nz * s, yy, q.z - q.nz * o + q.nx * s], u = (k % 2) / 2, v = 1 - (Math.floor(k / 2) + 1) / 4;
+    M.steel.box(q.x - q.nx * 0.04, y + h / 2, q.z - q.nz * 0.04, w / 2 + 0.09, h / 2 + 0.09, 0.07, Math.atan2(q.nx, q.nz), KIND.roofUnder[1]);
+    M.sign.flat(P(-w / 2, y, 0.13), P(w / 2, y, 0.13), P(w / 2, y + h, 0.13), P(-w / 2, y + h, 0.13), [-q.nx, 0, -q.nz], gray(1), [[u, v], [u + 0.5, v], [u + 0.5, v + 0.25], [u, v + 0.25]]);
+  };
   const fixtures = []; // 뒤쪽 지붕 기구 {pos, aim} — 가장 가까운 하나가 실제 스포트(wallSpot)가 된다
   const drops = []; // 지붕 기구 전부 [자리, 비추는 방향] — 그 밑 좌석에 떨어지는 빛(aLit.y)을 셈한다
   const girders = []; // 지붕 상자보 모형 — 지붕 밑 뼈대(truss)와 함께 숨기고 보인다
@@ -1050,8 +1057,8 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
     const inner = g.tiers.filter((o) => o !== tier && o.curve === tier.curve && o.back.d < front);
     const innerBack = Math.max(...inner.map((o) => o.back.d));
     // 내민 앞벽은 앞 층 뒷벽 안쪽 면까지만(앞 층 좌석을 덮지 않는다)
-    const ledge = THREE.MathUtils.clamp(front - 0.3 - innerBack, 0.6, 1.6);
-    const segs = tierProfile(tier, inner.length ? Math.max(...inner.map((o) => o.back.y + WALL)) : null, innerBack, tier.curve === 'infield' && !(jamsil && tier === lowest), tier === lowest, ledge, outer, low && cn ? cn.d[0] : Infinity);
+    const ledge = jamsil ? 0 : THREE.MathUtils.clamp(front - 0.3 - innerBack, 0.6, 1.6);
+    const segs = tierProfile(tier, inner.length ? Math.max(...inner.map((o) => o.back.y + WALL)) : null, innerBack, jamsil ? tier !== lowest && tier.curve === 'infield' && 'wall' : tier.curve === 'infield', tier === lowest, ledge, outer, low && cn ? cn.d[0] : Infinity);
     const fw = front - 0.3, top0 = tier.bands[0].y[0] + 0.75, roofY = cn ? cn.y + ROOF_LIFT : 0;
     for (const [t0, t1] of tier.spans) {
       const ts = tSamples(g, tier.curve, t0, t1, back.d, 2);
@@ -1080,7 +1087,9 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
           { a: [o - 0.7, y + 0.9], b: [o - 0.5, y + 0.9], kind: 'strip', on: open((k) => (k % 12 === 0 ? WALK_LAMP : null)) },
         ]);
       }
-      if (inner.length) sweep(M, g, tier.curve, ts, [{ a: [fw - 0.4, tier.bands[0].y[0] - 0.22], b: [fw - 0.26, tier.bands[0].y[0] - 0.22], kind: 'strip', on: (k) => (k % 3 === 2 || k < 2 || k > ts.length - 5 ? null : KIND.strip[1]) }]);
+      // 잠실 위층 앞벽: 띠 전광판 대신 틀 있는 광고판을 26m 안팎마다 한 장
+      if (inner.length && jamsil) tSamples(g, tier.curve, t0, t1, fw, 26).slice(0, -1).forEach((t, k, a) => signBoard(tier.curve, (t + (a[k + 1] ?? t1)) / 2, fw, tier.bands[0].y[0] - 1.12, 6.4, [0, 6, 3, 7, 1, 4][k % 6]));
+      else if (inner.length) sweep(M, g, tier.curve, ts, [{ a: [fw - 0.4, tier.bands[0].y[0] - 0.22], b: [fw - 0.26, tier.bands[0].y[0] - 0.22], kind: 'strip', on: (k) => (k % 3 === 2 || k < 2 || k > ts.length - 5 ? null : KIND.strip[1]) }]);
       // 층 사이 방의 칸막이(4m 마다)
       if (segs.room) for (let k = 0; k < ts.length; k += 2) {
         const r = segs.room, q = g.pointAt(tier.curve, ts[k], (r.d[0] + r.d[1]) / 2);
@@ -1179,12 +1188,6 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
       }
     }
   }
-  // 틀 있는 광고판: 곡선 t 자리의 벽면(d) 앞 8cm 에 폭 w · 아래 높이 y 로 붙인다. 그림은 광고 8종 가운데 k 번(가로세로 4:1)
-  const signBoard = (curve, t, d, y, w, k) => {
-    const q = g.pointAt(curve, t, d), h = w / 4, P = (s, yy, o) => [q.x - q.nx * o - q.nz * s, yy, q.z - q.nz * o + q.nx * s], u = (k % 2) / 2, v = 1 - (Math.floor(k / 2) + 1) / 4;
-    M.steel.box(q.x - q.nx * 0.04, y + h / 2, q.z - q.nz * 0.04, w / 2 + 0.09, h / 2 + 0.09, 0.07, Math.atan2(q.nx, q.nz), KIND.roofUnder[1]);
-    M.sign.flat(P(-w / 2, y, 0.13), P(w / 2, y, 0.13), P(w / 2, y + h, 0.13), P(-w / 2, y + h, 0.13), [-q.nx, 0, -q.nz], gray(1), [[u, v], [u + 0.5, v], [u + 0.5, v + 0.25], [u, v + 0.25]]);
-  };
   // 폴 옆 이음(잠실): 위층 지붕이 끝나는 자리에서 외야 뒷벽까지 크림색 벽과 테가 낮아지며 이어지고, 그 앞 — 아래층 끝과 외야 첫 줄 사이는 넓은 콘크리트 계단이다.
   // Commons 'Doosan Bears vs LG Twins (1)' · 'Jamsil Baseball Stadium Seoul'(하늘) 에서 본 짜임. 치수는 양쪽 스탠드 끝에 맞춘 값
   for (const j of g.joins ?? []) {
