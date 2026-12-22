@@ -277,6 +277,16 @@ test('멈추면 카메라를 화소 하나 안에서 고르게 옮긴 열 장을
     move(at.x, at.y);
     await until(() => st.draws > draws);
     assert.equal(told.length, 1);
+    // 다듬은 화면에서 휠을 굴리고 같은 프레임에 마우스가 움직이면 옮겨진 카메라로 집는다 — 옛 카메라로 집으면 밑에 없는 구역이 강조된 채 남는다
+    const calm = async () => { offs.length = 0; await until(() => offs.length === 10); };
+    await calm();
+    canvas.fire('wheel', { deltaY: -600, deltaMode: 0, preventDefault() {} });
+    move(at.x + 1, at.y);
+    await calm();
+    const kept = told.length;
+    move(at.x + 1, at.y);
+    assert.equal(told.length, kept, `옛 구역이 남아 있었다 ${told}`);
+    assert.ok(kept > 1, '휠을 굴리면 밑에 놓인 구역이 바뀌는 자리여야 한다');
     // 구역으로 날아간 뒤에는 섞던 빛이 다 가라앉고 나서 겹친다
     const sum = () => { const a = []; taken[0].g.traverse((o) => { if (o.isLight) a.push(o.intensity); }); return a; };
     let landed = false;

@@ -487,7 +487,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   function onMove(e) {
     const p = pointers.get(e.pointerId);
     if (e.pointerType === 'mouse' || !p) hoverAt = lastAt = { x: e.clientX, y: e.clientY };
-    if (shot && !p) return pickHover(); // 멈춘 화면 위를 지나갈 뿐이면 다듬은 그림을 그대로 둔다 — 가리킨 것이 바뀔 때만 refreshHighlight 가 깨운다
+    if (shot && !p && performance.now() >= stillAt) return pickHover(); // 멈춘 화면 위를 지나갈 뿐이면 다듬은 그림을 그대로 둔다 — 가리킨 것이 바뀔 때만 refreshHighlight 가 깨운다. 이미 깨운 뒤(휠)면 카메라가 옮겨진 다음 프레임에 집는다
     wake();
     if (!p) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
