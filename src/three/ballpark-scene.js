@@ -779,8 +779,9 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
     mat.customProgramCacheKey = () => `kit${k}${!!roof}`;
     return mat;
   };
+  const kitSteel = (roof) => kitMat([0.37, 0.38, 0.385], KIND.mast[1], { roughness: 0.5 }, roof);
   const kitMats = kit && {
-    steel: kitMat([0.37, 0.38, 0.385], KIND.mast[1], { roughness: 0.5 }), steel_dark: kitMat([0.016, 0.021, 0.034], KIND.rail[1], { roughness: 0.75 }),
+    steel: kitSteel(), steel_dark: kitMat([0.016, 0.021, 0.034], KIND.rail[1], { roughness: 0.75 }),
     concrete: kitMat([0.36, 0.36, 0.35], KIND.mast[1]), rubber: kitMat([0.035, 0.038, 0.045], KIND.rail[1], { roughness: 0.85 }), plate: kitMat([0.52, 0.5, 0.42], KIND.mast[1]), lamp: basic({ vertexColors: true }),
   };
   if (kitMats) owned.push(...Object.values(kitMats)); // 구장에 따라 쓰지 않는 재질도 있다
@@ -1853,7 +1854,7 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
     } else {
       solid(mergeGeometries(heads), dark);
       lampMat = basic({ map: lampTexture(), color: new THREE.Color(3.2, 3.3, 3.6) });
-      group.add(new THREE.Mesh(mergeGeometries(fronts), lampMat));
+      group.add(Object.assign(new THREE.Mesh(mergeGeometries(fronts), lampMat), { name: 'lamp_panel' }));
     }
     const facing = (pts, size, c) => {
       const halo = glowPoints(pts, size, c, glowTex);
@@ -1957,11 +1958,12 @@ $2`);
   faceMat.customProgramCacheKey = () => 'face';
   solid(faceGeo, faceMat);
   const steel = seatPaint(standard({ vertexColors: true, roughness: 0.5, metalness: 0.3, shadowSide: THREE.DoubleSide }), 'steel', 'vec3(max(cl, 0.16))');
-  solid(M.steel.geometry(), steel);
+  solid(M.steel.geometry(), steel).name = 'steel';
   const truss = solid(M.truss.geometry(), steel, false);
+  truss.name = 'truss';
   if (girders.length) group.add(...girders);
   if (kit) group.add(kitRails(kit, g, kitMats));
-  if (real) group.add(kitFront(kit, g, lowest, kitMats, true), kitBullpen(kit, kitMats));
+  if (real) group.add(kitFront(kit, g, lowest, kitMats), kitBullpen(kit, kitMats));
   // 통로 계단은 전체 보기에서 스스로 빛나 그릇의 방사형 짜임이 흰 선으로 읽힌다(update 가 좌석 발광과 같이 올리고 내린다)
   // 좌석·통로 셰이더가 같은 탑 자리·겨냥으로 빛 받는 만큼을 셈한다(towerKey). 세기는 합이 1 이 되게 나눠 탑 수가 달라도 같은 눈금이고(돔은 모든 면이 천장 등을 마주 봐 값이 커서 0.85 로 맞춘다), 빈 칸은 0. 돔 블록이 탑 자리를 옮길 수 있어 그 뒤(재질을 짓기 직전)에 읽는다
   const towerU = {
@@ -2174,10 +2176,11 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   near.count = nearEdge.count = 0;
   near.castShadow = near.receiveShadow = nearEdge.receiveShadow = true;
   near.visible = nearEdge.visible = !low;
+  near.name = 'near';
   group.add(near, nearEdge);
   let nearIdx = [];
   const kitRoof = { value: 1 }; // 의자 받침에는 좌석마다의 지붕 그늘이 없다 — 둘레 12m 에 내 자리의 값을 같이 쓴다
-  const ks = kit && kitSeats(kit, model, chairs, { seat_plastic: seatMat, steel: kitMat([0.37, 0.38, 0.385], KIND.mast[1], { roughness: 0.5 }, kitRoof), plate: kitMats.plate }), kitAt = { me: -1, near: new Set(), dirty: false, open: false, next: null }; // 내 자리 둘레 12m 는 실물 모형(좌석 시야에서만)
+  const ks = kit && kitSeats(kit, model, chairs, { seat_plastic: seatMat, steel: kitSteel(kitRoof), plate: kitMats.plate }), kitAt = { me: -1, near: new Set(), dirty: false, open: false, next: null }; // 내 자리 둘레 12m 는 실물 모형(좌석 시야에서만)
   if (ks) group.add(ks.group);
   // 모형을 내 좌석(me) 둘레에 놓고(-1 이면 치운다) 그 자리의 near 의자를 숨긴다
   const placeKit = (me) => {
@@ -2235,7 +2238,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
   });
   const crowdOn = !low;
   if (crowdOn) group.add(...crowd);
-  const crowdAt = { q: null, skip: -1, dirty: false };
+  const crowdAt = { q: null, skip: -1, dirty: false, next: -1 }; // next: 셈해 두고 아직 화면에 올리지 않은 사람 수(-1 이면 없다)
   const seatCrowd = (q, skip) => { // 같은 자리를 다시 보면 다시 앉히지 않는다
     const moved = !crowdAt.q || crowdAt.skip !== skip || q.some((v, i) => v !== crowdAt.q[i]);
     Object.assign(crowdAt, { q, skip, dirty: crowdAt.dirty || (moved && !low) });
@@ -2267,14 +2270,18 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       if (top > 0.3 && !seat) crowd[0].setColorAt(k, c.multiplyScalar(0.3 / top));
       crowd[1].setColorAt(k, rc() < 0.3 && team ? team : c.copy(hair).multiplyScalar(0.8 + 0.6 * rc()));
     });
+    crowdAt.next = idx.length;
+    crowdAt.dirty = false;
+  };
+  const showCrowd = () => {
     for (const m of crowd) {
-      m.count = idx.length;
+      m.count = crowdAt.next;
       m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
       m.computeBoundingSphere();
     }
     crowdLit.needsUpdate = true;
     if (crowdAt.skip >= 0 && cur.swapIn <= 0) handle.shadowDirty = true; // 날아가는 중이면 곧 aim 이 굽는다
-    crowdAt.dirty = false;
+    crowdAt.next = -1;
   };
   const fillNear = (q, me) => {
     const m4 = new THREE.Matrix4(), c = new THREE.Color(), zero = new THREE.Matrix4().makeScale(0, 0, 0), at = (i) => m4.makeRotationY(sb[i * 4 + 3]).setPosition(sb[i * 4], sb[i * 4 + 1], sb[i * 4 + 2]);
@@ -2479,8 +2486,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       if (mode === 'seat') {
         const q = model.seatPosition(s.id, p.row, p.seat);
         if (!q) return null;
-        if (cur.mode === 'seat') kitAt.next = [q, seatIndexOf(p)]; // 앉은 채 다른 좌석으로 날 때는 떠나온 자리의 의자 · 관중을 0.3초 뒤에 옮긴다(update) — 떠나는 첫 프레임에 눈앞의 것이 바뀌지 않는다
-        else if (!low) fillNear(q, seatIndexOf(p));
+        if (!low) kitAt.next = [q, seatIndexOf(p)]; // 둘레의 의자는 update 가 옮긴다 — 가까이 보던 자리에서 떠날 때는 날아가는 도중에
         seatCrowd(q, seatIndexOf(p));
         cur.viewP = q;
         cur.viewF = model.seatFacing(s.id, p.row, p.seat);
@@ -2574,14 +2580,20 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       if (mode === 'seat' || mode === 'section') U.uDim.value += ((mode === 'seat' ? 1 : 0) - U.uDim.value) * k;
       // 가까이 보는 모드를 떠난 지 0.9초(stage 의 비행은 0.8초 안에 끝난다)가 지나면 도착한 것이다 — 거리로 거르던 것을 푼다(uGate)
       cur.away = mode === 'seat' || mode === 'section' ? 0 : cur.away + dt;
-      if (kitAt.next && (mode !== 'seat' || cur.swapIn <= 0)) {
-        if (mode === 'seat' && !low) fillNear(...kitAt.next);
+      // 가까이 보던 자리(cur.lit)에서 떠날 때는 눈앞의 의자 · 관중을 첫 프레임에 바꾸지 않고 카메라가 가장 빠른 때에 바꾼다. 한 프레임에 몰리지 않게 나눈다: 관중 셈하기 0.15초 앞 → 의자 0.05초 앞 → 관중 올리기 · 탑 바꿔 꽂기 · 그림자 굽기(aim)
+      const by = (s) => !cur.lit || cur.swapIn <= s, chairsNow = by(0.05);
+      if (kitAt.next && (mode !== 'seat' || chairsNow)) {
+        if (mode === 'seat') fillNear(...kitAt.next);
         kitAt.next = null;
       }
-      if (crowdOn && crowdAt.dirty && !kitAt.next && cur.away === 0) fillCrowd();
+      if (kitAt.me >= 0 && mode !== 'seat' && chairsNow) placeKit(-1); // 구역 보기의 의자는 모두 같은 모양이다. 곧 굽는 그림자에도 모형이 남지 않는다
+      if (crowdOn && cur.away === 0) {
+        if (crowdAt.dirty && by(0.15)) fillCrowd();
+        if (crowdAt.next >= 0 && by(0)) showCrowd();
+      }
       if (kitAt.dirty) {
         placeKit(kitAt.me);
-        if (kitAt.open) handle.shadowDirty = true;
+        if (kitAt.open && cur.swapIn <= 0) handle.shadowDirty = true; // 날아가는 중이면 곧 aim 이 굽는다
         kitAt.open = false;
       }
       for (const m of crowd) [m.visible, m.castShadow] = [cur.away <= 0.9, mode === 'seat']; // 사람의 그늘은 좌석 시야에서만. 전체 보기에 도착하면 숨긴다(나가는 비행 동안은 그대로)
@@ -2592,7 +2604,6 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       cur.seatT = THREE.MathUtils.clamp(cur.seatT + (mode === 'seat' ? dt : -dt) / 0.7, 0, 1);
       cur.seat = ease(cur.seatT);
       seatV.value = cur.seat;
-      if (kitAt.me >= 0 && mode !== 'seat' && cur.seatT === 0) placeKit(-1); // 다 나온 뒤에 치운다 — 구역 보기의 의자는 모두 같은 모양이다
       // 탑을 바꿔 꽂거나 그림자 범위를 바꾸는 프레임(swapIn 0)에는 그림자가 풀려 있게 — 앞 0.2초에 풀고 뒤 0.25초에 다시 건다. 스탠드 그늘이 한 프레임에 생기거나 사라지지 않는다
       cur.shade = cur.swapIn > 0 && cur.dip ? Math.min(cur.shade, cur.swapIn / 0.2) : Math.min(1, cur.shade + dt / 0.25);
       for (const l of towers) {

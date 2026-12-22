@@ -7,7 +7,7 @@ import { BALLPARKS } from '../src/data/ballparks.js';
 import { readKit, loadKit, kitSeats, kitRails, kitTowers, kitGirders, kitFront, kitNet, kitBullpen, railFits } from '../src/three/kit.js';
 import { disposeTree } from '../src/three/util.js';
 
-const file = readFileSync(new URL('../public/kit/kit.bin', import.meta.url));
+const file = readFileSync(new URL('../src/three/kit.bin', import.meta.url));
 const fresh = () => readKit(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
 const mat = new THREE.MeshStandardMaterial(), mats = Object.fromEntries(['seat_plastic', 'steel', 'steel_dark', 'plate', 'concrete', 'lamp', 'rubber'].map((k) => [k, mat]));
 // 장면의 좌석 메시 흉내: aSeat = (구역, 상태, 좌석 번호, 글자), 좌석마다 다른 색 · 빛
@@ -125,8 +125,8 @@ test('앞 난간 · 그물 기둥 · 불펜 울타리', () => {
   const kit = fresh(), g = jamsil.geo, tier = g.tiers.find((t) => t.id === 'L'), top = tier.bands[0].y[0] + 0.75, d = tier.bands[0].d[0];
   const curve = Array.from({ length: 6001 }, (_, k) => g.pointAt('infield', k / 6000, d - 0.15)), off = (x, z) => Math.min(...curve.map((p) => Math.hypot(p.x - x, p.z - z)));
   const span = (part) => new THREE.Box3().setFromBufferAttribute(part.steel_dark.attributes.position);
-  for (const [low, tall, name] of [[false, 0.5, 'rail_front'], [true, 0.112, 'rail_front_low']]) {
-    const o = kitFront(kit, g, tier, mats, low).children[0], w = span(kit[name]).max.x;
+  {
+    const name = 'rail_front_low', tall = 0.112, o = kitFront(kit, g, tier, mats).children[0], w = span(kit[name]).max.x;
     const box = new THREE.Box3().setFromObject(o);
     assert.ok(Math.abs(box.min.y - top) < 0.01 && Math.abs(box.max.y - top - tall) < 0.01, `${name} 높이 ${box.min.y}~${box.max.y}`);
     let prev = null;
@@ -138,9 +138,9 @@ test('앞 난간 · 그물 기둥 · 불펜 울타리', () => {
       prev = b;
     }
   }
-  const ts = Array.from({ length: 61 }, (_, k) => 0.2 + k * 0.01), [mast, post] = kitNet(kit, g, tier, ts, mats).children;
-  assert.deepEqual([mast.count, post.count], [2, 4]);
-  for (const o of [mast, post]) for (const v of pos(o)) assert.ok(Math.abs(v.y - top) < 1e-4 && off(v.x, v.z) < 0.01);
+  const ts = Array.from({ length: 61 }, (_, k) => 0.2 + k * 0.01), [mast] = kitNet(kit, g, tier, ts, mats).children;
+  assert.equal(mast.count, 2);
+  for (const v of pos(mast)) assert.ok(Math.abs(v.y - top) < 1e-4 && off(v.x, v.z) < 0.01);
   for (const [k, t] of [[0, 0.25], [1, 0.75]]) { // 사다리는 그물 안쪽에서 먼 쪽
     mast.getMatrixAt(k, m4);
     const inside = g.pointAt('infield', t, d), far = (x) => { const v = new THREE.Vector3(x, 0, 0).applyMatrix4(m4); return Math.hypot(v.x - inside.x, v.z - inside.z); };
@@ -157,9 +157,14 @@ test('앞 난간 · 그물 기둥 · 불펜 울타리', () => {
   assert.ok(Math.abs(Math.abs(e.x) - Math.SQRT1_2) < 1e-6 && Math.abs(e.x + e.z) < 1e-6, e.toArray().join());
 });
 
-test('못 읽으면 null', async (t) => {
+test('못 읽으면 null, 다음에 다시 받고, 받은 뒤에는 기억한다', async (t) => {
   t.mock.method(console, 'warn', () => {});
-  assert.equal(await loadKit('data:text/html,<!doctype html>'), null);
-  assert.equal(await loadKit('data:application/octet-stream;base64,' + file.subarray(0, 5000).toString('base64')), null);
-  assert.ok((await loadKit('data:application/octet-stream;base64,' + file.toString('base64'))).seat_open);
+  const answers = [() => new Response('', { status: 404 }), () => new Response('<!doctype html>'), () => new Response(file.subarray(0, 5000)), () => { throw new TypeError('끊긴 망'); }, () => new Response(file)];
+  const get = t.mock.method(globalThis, 'fetch', async () => answers[get.mock.callCount()]());
+  for (let k = 0; k < 4; k++) assert.equal(await loadKit(), null);
+  const [a, b] = [await loadKit(), await loadKit()];
+  assert.equal(get.mock.callCount(), 5);
+  assert.notEqual(a.seat_open.seat_plastic, b.seat_open.seat_plastic, '형상은 장면마다 새로 만든다(치운 장면의 것을 쓰지 않게)');
+  assert.deepEqual(a.seat_open.seat_plastic.index.array, b.seat_open.seat_plastic.index.array);
+  assert.match(String(get.mock.calls[0].arguments[0]), /kit\.bin$/);
 });
