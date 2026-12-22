@@ -41,6 +41,7 @@ const BEFORE = [
   ['c', 'mix(c', () => 0.21, { c: 0.21 }],
   ['c', 'bank', (i) => (0.21 + [0.13, 0.36, 1.08][i] * 0.6) * 0.8, { c: 0.21, bank: 0.6, uSky: 0.8 }],
   ['diffuseColor.rgb', 'mix(g0', () => 0.21, { g0: 0.21 }],
+  ['diffuseColor.rgb', 'mix(diffuseColor', () => 0.21, { diffuseColor: { rgb: 0.21, g: 0.3 } }], // 통로 계단
   ['diffuseColor.rgb', 'mix(c0', () => 0.21, { c0: 0.21 }],
   ['openK', '', () => 1, {}],
   ['metalnessFactor *', '', () => 1, {}],
@@ -109,7 +110,8 @@ for (const id of ['jamsil', 'gocheok']) {
     assert.equal(lights.length, 7);
     settle('overview'); assert.ok(near(look(), old), '처음 전체 보기');
     settle('seat', { sectionId: s.id, row: 0, seat: 0 }); assert.ok(!near(look(), old), '좌석 시야에서는 달라야 한다');
-    settle('section', { sectionId: s.id }); assert.ok(near(look(), old), '나온 뒤 구역 보기');
+    const seat = look();
+    settle('section', { sectionId: s.id }); assert.ok(near(look(), seat), '구역 보기와 좌석 시야는 같은 빛이다');
     settle('overview'); assert.ok(near(look(), old), '나온 뒤 전체 보기');
     for (const l of lights.filter((x) => x.isSpotLight)) assert.ok(Math.abs(l.intensity - 5 * l.userData.w * 100 ** old[0][2]) < 1e-3, '전체 보기의 등 세기');
   });
@@ -304,7 +306,10 @@ test('둘레의 의자 모형은 날아가는 도중에 놓고 치운다', async
   arr[2] = 0; set();
   assert.equal(open(), none);
   fly('section', { sectionId: A.sectionId });
-  assert.equal(spots(near).length, near.count, '나온 뒤에 숨은 의자가 남았다');
+  // 구역 보기의 의자는 바로 들어간 것과 같다: 가까운 의자를 다 치우고, 그 자리에 숨겨 둔 먼 의자를 되돌린다
+  const chairs = near.parent.children.find((o) => o.isInstancedMesh && o.count === m.sections.reduce((n, x) => n + x.seatCount, 0));
+  assert.equal(near.count, 0, '구역 보기에 가까운 의자가 남았다');
+  assert.equal(spots(chairs).length, chairs.count, '나온 뒤에 숨은 의자가 남았다');
 
   // 날아가는 도중에 자리가 팔려도 그림자는 aim 이 한 번만 굽는다
   fly('seat', A);
