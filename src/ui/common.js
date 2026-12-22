@@ -35,7 +35,7 @@ const ICONS = {
 export const icon = (name) =>
   `<svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 
-// '4.3(토)' → '4월 3일 토요일'
+// '4.4(토)' → '4월 4일 토요일'
 export const longDate = (label) => label.replace(/^(\d+)\.(\d+)\((.)\)$/, '$1월 $2일 $3요일');
 
 // 장바구니·결제·예매 표의 한 줄 — 왼쪽 큰 구역 번호, 가운데 열·번과 등급, 오른쪽 값(end 는 값 아래에 붙일 것)

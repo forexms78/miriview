@@ -5,7 +5,7 @@
 // 화면이 읽는 키(이름과 뜻을 바꾸지 않는다)
 //   id kind name fullName city clubs opened capacity note dome homeDugout('1B'|'3B') zones games maxTickets
 //   zones      등급 {id, name, color, price:{weekday, weekend}, estimated?} — estimated 는 가격이 공식 확인 값이 아니면 true
-//   games      예시 경기(실제 일정이 아니다). dayType 으로 주중·주말 가격을 고른다
+//   games      예시 경기(실제 일정이 아니다). 날짜와 요일은 2026 시즌 달력이다. dayType 으로 주중·주말 가격을 고른다
 //
 // 형상 키(모델 담당)
 //   field      외야 담장까지 거리(m) — left·leftCenter·center·rightCenter·right(각 -45°·-22.5°·0°·22.5°·45°),
@@ -116,9 +116,9 @@ export const BALLPARKS = [
     scoreboard: { at: 0.5, width: 28, height: 10, y: 12.2 }, // 화면만(틀 32 × 13m 는 장면이 그린다). 2018-10-06 · 2017-04-28 Commons 사진에서 담장 2.6m 를 자로 잰 값, 오차 1.5m 안팎
     lights: { count: 6, at: [['infield', 0.12], ['infield', 0.33], ['infield', 0.67], ['infield', 0.88], ['outfield', 0.28], ['outfield', 0.72]] }, // 지붕 위 넷(폴 쪽 끝 · 1·3루 옆), 외야는 전광판 양옆 둘
     games: [
-      { id: 'g1', home: 'LG 트윈스', away: '두산 베어스', dateLabel: '4.3(토)', time: '17:00', dayType: E },
-      { id: 'g2', home: '두산 베어스', away: 'KIA 타이거즈', dateLabel: '4.7(수)', time: '18:30', dayType: W },
-      { id: 'g3', home: 'LG 트윈스', away: '삼성 라이온즈', dateLabel: '4.11(일)', time: '14:00', dayType: E },
+      { id: 'g1', home: 'LG 트윈스', away: '두산 베어스', dateLabel: '4.4(토)', time: '17:00', dayType: E },
+      { id: 'g2', home: '두산 베어스', away: 'KIA 타이거즈', dateLabel: '4.8(수)', time: '18:30', dayType: W },
+      { id: 'g3', home: 'LG 트윈스', away: '삼성 라이온즈', dateLabel: '4.12(일)', time: '14:00', dayType: E },
     ],
     maxTickets: 8,
     sources: ['https://ko.wikipedia.org/wiki/잠실_야구장', 'https://mediahub.seoul.go.kr/archives/2011664', 'https://www.hani.co.kr/arti/sports/baseball/1252542.html', 'https://mediahub.seoul.go.kr/archives/2010848', 'https://web.archive.org/web/20261106222350/https://www.lgtwins.com/ticket/general'],
@@ -185,8 +185,8 @@ export const BALLPARKS = [
     scoreboard: { at: 0.5, width: 22.4, height: 7.7 },
     lights: { count: 0 },
     games: [
-      { id: 'g1', home: '키움 히어로즈', away: 'SSG 랜더스', dateLabel: '4.10(토)', time: '17:00', dayType: E },
-      { id: 'g2', home: '키움 히어로즈', away: '한화 이글스', dateLabel: '4.14(수)', time: '18:30', dayType: W },
+      { id: 'g1', home: '키움 히어로즈', away: 'SSG 랜더스', dateLabel: '4.11(토)', time: '17:00', dayType: E },
+      { id: 'g2', home: '키움 히어로즈', away: '한화 이글스', dateLabel: '4.15(수)', time: '18:30', dayType: W },
     ],
     maxTickets: 4,
     sources: ['https://ko.wikipedia.org/wiki/고척_스카이돔', 'https://en.wikipedia.org/wiki/Gocheok_Sky_Dome', 'https://localsegye.co.kr/news/view/1065587734633988', 'https://view.asiae.co.kr/article/2015091517100669146', 'https://web.archive.org/web/20260424134530/https://heroesbaseball.co.kr/ticket/normal/viewCharge.do'],
@@ -256,9 +256,9 @@ export const BALLPARKS = [
     scoreboard: { at: 0.5, width: 63, height: 18 },
     lights: { count: 6 },
     games: [
-      { id: 'g1', home: 'SSG 랜더스', away: '롯데 자이언츠', dateLabel: '4.17(토)', time: '17:00', dayType: E },
-      { id: 'g2', home: 'SSG 랜더스', away: 'LG 트윈스', dateLabel: '4.20(화)', time: '18:30', dayType: W },
-      { id: 'g3', home: 'SSG 랜더스', away: 'NC 다이노스', dateLabel: '4.25(일)', time: '14:00', dayType: E },
+      { id: 'g1', home: 'SSG 랜더스', away: '롯데 자이언츠', dateLabel: '4.18(토)', time: '17:00', dayType: E },
+      { id: 'g2', home: 'SSG 랜더스', away: 'LG 트윈스', dateLabel: '4.21(화)', time: '18:30', dayType: W },
+      { id: 'g3', home: 'SSG 랜더스', away: 'NC 다이노스', dateLabel: '4.26(일)', time: '14:00', dayType: E },
     ],
     maxTickets: 6,
     sources: ['https://en.wikipedia.org/wiki/Incheon_SSG_Landers_Field', 'http://webzine.prosports.or.kr/page/vol06/view?idx=88', 'https://www.xportsnews.com/article/1649278', 'https://web.archive.org/web/20260415034202/https://www.ssglanders.com/img/game/price_2026.png'],
@@ -323,8 +323,8 @@ export const BALLPARKS = [
     scoreboard: { at: 0.68, width: 27.8, height: 8.9 },
     lights: { count: 6 },
     games: [
-      { id: 'g1', home: 'KT 위즈', away: '삼성 라이온즈', dateLabel: '4.24(토)', time: '17:00', dayType: E },
-      { id: 'g2', home: 'KT 위즈', away: '롯데 자이언츠', dateLabel: '4.28(수)', time: '18:30', dayType: W },
+      { id: 'g1', home: 'KT 위즈', away: '삼성 라이온즈', dateLabel: '4.25(토)', time: '17:00', dayType: E },
+      { id: 'g2', home: 'KT 위즈', away: '롯데 자이언츠', dateLabel: '4.29(수)', time: '18:30', dayType: W },
     ],
     maxTickets: 4,
     sources: ['https://ko.wikipedia.org/wiki/수원_케이티_위즈_파크', 'https://en.wikipedia.org/wiki/Suwon_KT_Wiz_Park', 'https://www.yna.co.kr/view/PYH20250318188900013', 'https://www.joongang.co.kr/article/25025005'],
@@ -394,9 +394,9 @@ export const BALLPARKS = [
     scoreboard: { at: 0.33, width: 32, height: 12 },
     lights: { count: 6 },
     games: [
-      { id: 'g1', home: '한화 이글스', away: 'KIA 타이거즈', dateLabel: '5.1(토)', time: '17:00', dayType: E },
-      { id: 'g2', home: '한화 이글스', away: '키움 히어로즈', dateLabel: '5.4(화)', time: '18:30', dayType: W },
-      { id: 'g3', home: '한화 이글스', away: 'KT 위즈', dateLabel: '5.9(일)', time: '14:00', dayType: E },
+      { id: 'g1', home: '한화 이글스', away: 'KIA 타이거즈', dateLabel: '5.2(토)', time: '17:00', dayType: E },
+      { id: 'g2', home: '한화 이글스', away: '키움 히어로즈', dateLabel: '5.6(수)', time: '18:30', dayType: W },
+      { id: 'g3', home: '한화 이글스', away: 'KT 위즈', dateLabel: '5.10(일)', time: '14:00', dayType: E },
     ],
     maxTickets: 4,
     sources: ['https://www.seoul.co.kr/news/sport/baseball/2025/03/06/20250306026004', 'https://www.hanwhaeagles.co.kr', 'https://www.yna.co.kr/view/PYH20250220141000063', 'https://www.yna.co.kr/view/PYH20250317109000013', 'https://web.archive.org/web/20260330070124/https://www.hanwhaeagles.co.kr/images/pages/ticket/ticketinfo_20260305.jpg'],
@@ -462,8 +462,8 @@ export const BALLPARKS = [
     scoreboard: { at: 0.72, width: 36, height: 20 },
     lights: { count: 6 },
     games: [
-      { id: 'g1', home: '삼성 라이온즈', away: 'LG 트윈스', dateLabel: '4.16(금)', time: '18:30', dayType: W },
-      { id: 'g2', home: '삼성 라이온즈', away: '두산 베어스', dateLabel: '4.18(일)', time: '14:00', dayType: E },
+      { id: 'g1', home: '삼성 라이온즈', away: 'LG 트윈스', dateLabel: '4.17(금)', time: '18:30', dayType: W },
+      { id: 'g2', home: '삼성 라이온즈', away: '두산 베어스', dateLabel: '4.19(일)', time: '14:00', dayType: E },
     ],
     maxTickets: 4,
     sources: ['https://www.samsunglions.com/score/score_4_7.asp', 'https://ko.wikipedia.org/wiki/대구_삼성_라이온즈_파크', 'https://www.mk.co.kr/news/society/7267091', 'https://www.nocutnews.co.kr/news/4483112'],
@@ -527,9 +527,9 @@ export const BALLPARKS = [
     scoreboard: { at: 0.5, width: 35, height: 15 },
     lights: { count: 6 },
     games: [
-      { id: 'g1', home: 'KIA 타이거즈', away: '롯데 자이언츠', dateLabel: '4.9(금)', time: '18:30', dayType: W },
-      { id: 'g2', home: 'KIA 타이거즈', away: 'SSG 랜더스', dateLabel: '4.10(토)', time: '17:00', dayType: E },
-      { id: 'g3', home: 'KIA 타이거즈', away: '한화 이글스', dateLabel: '5.5(수)', time: '14:00', dayType: W },
+      { id: 'g1', home: 'KIA 타이거즈', away: '롯데 자이언츠', dateLabel: '4.10(금)', time: '18:30', dayType: W },
+      { id: 'g2', home: 'KIA 타이거즈', away: 'SSG 랜더스', dateLabel: '4.11(토)', time: '17:00', dayType: E },
+      { id: 'g3', home: 'KIA 타이거즈', away: '한화 이글스', dateLabel: '5.5(화)', time: '14:00', dayType: W },
     ],
     maxTickets: 4,
     sources: ['https://ko.wikipedia.org/wiki/광주-기아_챔피언스_필드', 'https://www.yna.co.kr/view/PYH20240318215400054', 'https://www.yna.co.kr/view/PYH20241020025800054', 'https://web.archive.org/web/20260302092235/https://tigers.co.kr/files/resource/2026/02/24/260224_ticket.png'],
@@ -590,8 +590,8 @@ export const BALLPARKS = [
     scoreboard: { at: 0.5, width: 30, height: 12 },
     lights: { count: 8 },
     games: [
-      { id: 'g1', home: 'NC 다이노스', away: 'KT 위즈', dateLabel: '4.23(금)', time: '18:30', dayType: W },
-      { id: 'g2', home: 'NC 다이노스', away: '삼성 라이온즈', dateLabel: '4.24(토)', time: '17:00', dayType: E },
+      { id: 'g1', home: 'NC 다이노스', away: 'KT 위즈', dateLabel: '4.24(금)', time: '18:30', dayType: W },
+      { id: 'g2', home: 'NC 다이노스', away: '삼성 라이온즈', dateLabel: '4.25(토)', time: '17:00', dayType: E },
     ],
     maxTickets: 4,
     sources: ['https://www.ncdinos.com/dinos/stadium.do', 'https://www.yna.co.kr/view/PYH20250318187200013', 'https://www.idomin.com/news/articleView.html?idxno=906977'],
@@ -660,9 +660,9 @@ export const BALLPARKS = [
     scoreboard: { at: 0.5, width: 30, height: 12 },
     lights: { count: 6 },
     games: [
-      { id: 'g1', home: '롯데 자이언츠', away: 'NC 다이노스', dateLabel: '4.3(토)', time: '17:00', dayType: E },
-      { id: 'g2', home: '롯데 자이언츠', away: 'LG 트윈스', dateLabel: '4.6(화)', time: '18:30', dayType: W },
-      { id: 'g3', home: '롯데 자이언츠', away: '두산 베어스', dateLabel: '4.4(일)', time: '14:00', dayType: E },
+      { id: 'g1', home: '롯데 자이언츠', away: 'NC 다이노스', dateLabel: '4.4(토)', time: '17:00', dayType: E },
+      { id: 'g2', home: '롯데 자이언츠', away: 'LG 트윈스', dateLabel: '4.7(화)', time: '18:30', dayType: W },
+      { id: 'g3', home: '롯데 자이언츠', away: '두산 베어스', dateLabel: '4.5(일)', time: '14:00', dayType: E },
     ],
     maxTickets: 4,
     sources: ['https://www.giantsclub.com/html/?pcode=207', 'https://www.giantsclub.com/html/?pcode=339', 'https://www.yna.co.kr/view/PYH20250318188800013', 'https://www.yna.co.kr/view/PYH20250318188400013'],

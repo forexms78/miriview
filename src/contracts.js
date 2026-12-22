@@ -53,7 +53,7 @@
  * 전광판·띠 전광판 글자
  * @typedef {Object} Signage
  * @property {string} title       'LG 트윈스 vs 두산 베어스'
- * @property {string[]} lines     ['4.3(토) 17:00', '잠실야구장']
+ * @property {string[]} lines     ['4.4(토) 17:00', '잠실야구장']
  */
 
 /**

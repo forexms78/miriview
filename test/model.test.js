@@ -217,6 +217,13 @@ for (const f of FESTIVALS) {
   });
 }
 
+test('경기 · 공연 날짜의 요일이 2026년 달력과 맞는다', () => {
+  for (const v of [...BALLPARKS, ...FESTIVALS]) for (const { dateLabel } of v.games ?? v.days) {
+    const [, m, d, w] = dateLabel.match(/^(\d+)\.(\d+)\((.)\)$/);
+    assert.equal('일월화수목금토'[new Date(Date.UTC(2026, m - 1, d)).getUTCDay()], w, `${v.id} ${dateLabel}`);
+  }
+});
+
 test('모르는 종류는 오류', () => {
   assert.throws(() => buildVenueModel({ kind: 'soccer' }));
 });
