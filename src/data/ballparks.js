@@ -74,7 +74,8 @@ export const BALLPARKS = [
       },
       {
         id: 'OF', tierLabel: '외야', curve: 'outfield', span: [0, 1], gaps: [[0.455, 0.545]],
-        offset: 1.6, baseY: 3.2, rows: 19, rowDepth: 0.85, rake: 24,
+        offset: 1.6, baseY: 2.2, rows: 19, rowDepth: 0.85, rake: 27.4, // 첫 줄 등받이가 담장(2.6m) 바로 위에 보인다(같은 사진) — 바닥 2.2m, 오차 0.5m. 기울기는 가운데 끝 줄이 9.3m 가 되게 맞췄다
+        lift: [3.8, 0.284], // 폴 옆 끝 줄은 가운데보다 3.8m 높고 55m(t 0.284)에 걸쳐 내려온다. 2018-10-06 Commons 사진 둘에서 잰 끝 줄 13.9 → 10.2m, 오차 0.5~1m. 실물은 폴 쪽의 줄 수가 더 많지만 여기서는 좌석 번호를 지키려고 단만 높인다
         rowBands: [], levels: [[{ id: '4##', desc: true }]], sectionWidth: 8, defaultZone: 'green',
       },
     ],

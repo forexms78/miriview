@@ -9,6 +9,7 @@
 //
 // model.geo — 3D 장면 담당이 이것만으로 그린다. 화면(UI)은 쓰지 않는다.
 //   pointAt(curve, t, d=0) → {x, z, nx, nz}   곡선 위 t 에서 d 만큼 바깥으로 민 점과 그 자리 바깥 단위 법선. 계단·벽·지붕을 곡선 따라 쓸 때 쓴다
+//   lift(curve, t, d, y) → m               폴 쪽으로 높아지는 외야(데이터 tier.lift)에서 그 점을 더 올릴 높이. tiers · bands · back 의 y 는 올리기 전(가운데) 값이라, 외야에 놓는 것은 이 값을 더한다. 없는 구장은 0
 //   curves.infield     내야 관중석 앞선(= d 0). 3루 쪽 끝 t=0 → 홈 뒤 호 → 1루 쪽 끝 t=1. {x,z,nx,nz,t: Float64Array, length(m)}
 //   curves.outfield    외야 담장 선(= d 0). 좌측 폴 t=0 → 우측 폴 t=1. 모양은 infield 와 같다(field.wrap 이 있으면 양 끝에 폴을 축으로 한 부채꼴이 붙는다)
 //   fence.h            외야 담장 높이 — curves.outfield 표본마다(Float64Array, 같은 번호). 높은 벽 구간이 반영돼 있다
@@ -285,6 +286,9 @@ function zoneFor(data, tier, band, t) {
 
 // ---- 좌석 배치 ----
 
+// 외야 끝 줄을 폴 쪽으로 가며 높이는 양: tier.lift = [폴 옆 높임(m), 0 이 되는 t]. 줄마다 비례로 나눈다
+const liftAt = (tier, t) => (tier.lift ? tier.lift[0] * Math.max(0, 1 - Math.min(t, 1 - t) / tier.lift[1]) : 0);
+
 // rowsList: 층마다 열 수. 좌석은 seats 배열에 x,y,z,yaw 로 쌓는다.
 function layout(data, curves, rowsList) {
   const seats = [];
@@ -338,9 +342,9 @@ function layout(data, curves, rowsList) {
             const m = a1 >= a0 ? Math.floor((a1 - a0) / SEAT + 1e-9) + 1 : 0;
             const start = (a0 + a1) / 2 - ((m - 1) * SEAT) / 2;
             for (let q = 0; q < m; q++) {
-              const p = at(c, uAtLen(L, start + q * SEAT), d);
-              seats.push(p.x, y, p.z, yawOf(-p.nx, -p.nz));
-              sx += p.x; sy += y; sz += p.z;
+              const u = uAtLen(L, start + q * SEAT), p = at(c, u, d), ys = y + (liftAt(tier, tAtU(c, u)) * r) / (n - 1);
+              seats.push(p.x, ys, p.z, yawOf(-p.nx, -p.nz));
+              sx += p.x; sy += ys; sz += p.z;
             }
             rows.push(m);
           }
@@ -501,8 +505,17 @@ export function buildBallpark(data) {
     if (g) { backscreen = { t: g, d: [0.3, tier.back.d], y: tier.back.y }; break; }
   }
 
+  // 곡선 위 (t, d) 자리에서 높이 y 인 점을 얼마나 올릴지: 첫 줄 앞은 0, 첫 줄 바닥에서 끝 줄 바닥까지 비례로 늘고 그 위(뒷벽 · 테 · 외벽 꼭대기)는 통째로 오른다. lift 없는 층은 0
+  const lifted = data.tiers.flatMap((tier, i) => (tier.lift ? [{ tier, first: lay.tiers[i].bands[0], back: lay.tiers[i].back }] : []));
+  const lift = (curve, t, d, y) => {
+    const l = lifted.find((x) => x.tier.curve === curve);
+    if (!l || d < l.first.d[0] + 1e-6 || y <= l.first.y[0]) return 0;
+    return liftAt(l.tier, t) * Math.min(1, (y - l.first.y[0]) / (l.back.y - l.first.y[0]));
+  };
+
   const geo = {
     pointAt,
+    lift,
     curves,
     fence: { h: fenceH, style: f.fenceStyle },
     foulPoles: [-45, 45].map((deg) => {
