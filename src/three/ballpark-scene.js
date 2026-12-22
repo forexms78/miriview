@@ -590,10 +590,13 @@ float towerKey(vec3 wp, vec3 n) {
 // 구역 보기의 줄 사이 그늘(조각마다): 머리 위에서 오는 빛은 앞줄 등받이·어깨에 막혀 그 아래로 못 들어간다 — 앉는 판과 등받이 아래쪽은 3분의 1만 남고 윗부분만 다 받으며, 윗모서리 5cm 는 빛을 스쳐 한 번 더 밝다.
 // vRow = (의자 바닥에서 잰 높이, 거는 만큼). a~b 는 잠긴 데서 다 밝아지는 데까지의 높이 — 꼭짓점 색으로는 등받이 한 장에 고르게 퍼져 앞뒤 줄이 한 면으로 이어진다
 const rowShade = (a, b, lip) => `float rowS = mix(1.0, mix(0.33, 1.0, smoothstep(${a}, ${b}, vRow.x))${lip}, vRow.y);`;
-// 구역 보기의 옷: 제 색으로 읽히되 채도를 조금 낮추고 밝기를 0.15 까지만 — 흰 옷이 고를 수 있는 빈 좌석(하늘색)보다 먼저 보이지 않게
-const calm = (c) => `mix(${c}, mix(vec3(dot(${c}, vec3(0.2126, 0.7152, 0.0722))), ${c}, 0.65) / max(1.0, max(dot(${c}, vec3(0.2126, 0.7152, 0.0722)), 0.6 * max(${c}.r, ${c}.b)) / 0.15), uFocus)`;
+// 구역 보기의 옷: 제 색으로 읽히되 채도를 조금 낮추고 밝을수록 더 누른다(흰 · 회 · 검정의 차례는 남는다) — 흰 옷이 고를 수 있는 빈 좌석(하늘색)보다 먼저 보이지 않게
+const calm = (c) => `mix(${c}, mix(vec3(dot(${c}, vec3(0.2126, 0.7152, 0.0722))), ${c}, 0.65) / (1.0 + max(dot(${c}, vec3(0.2126, 0.7152, 0.0722)), 0.6 * max(${c}.r, ${c}.b)) / 0.17), uFocus)`;
 // 구역 보기의 빛 웅덩이: 고른 구역 앞 위(areaSpot 자리)에서 멀어질수록 의자와 사람이 어둡다 — 앞줄이 가장 밝고 뒷줄 · 옆 구역 · 위층으로 갈수록 가라앉는다. w 는 구역 가운데까지의 거리
 const POOLED = 'mix(1.0, clamp(1.45 * pow(uPool.w / max(distance(wp, uPool.xyz), 1.0), 1.6), 0.5, 1.7), uFocus)';
+// 고른 구역에서 멀수록(구역 보기) · 카메라에서 멀수록(70~130m) 0 → 1: 팀 색 옷의 몫과 채도를 줄여 흰 · 회 · 남색이 대부분이 된다
+const AWAY = 'max(uFocus * smoothstep(1.0, 1.7, distance(wp, uPool.xyz) / uPool.w), smoothstep(70.0, 130.0, distance(wp, cameraPosition)))';
+const MEAN = '(0.045 * uHome + 0.025 * uAway + vec3(0.18, 0.177, 0.17))'; // 먼 관중 옷의 평균
 const SEAT_VERT = `
 {
   vec4 sp = texelFetch(uSecTex, ivec2(int(aSeat.x + 0.5), 0), 0);
@@ -605,6 +608,7 @@ const SEAT_VERT = `
   c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))), 0.4 * uFocus * (1.0 - sp.g)); // 구역 보기: 고르지 않은 구역은 채도를 조금만 낮춘다 — 무슨 색 의자인지는 바로 읽혀야 한다
   c /= mix(1.0, max(1.0, max(c.r, max(c.g, c.b)) / 0.22), uFocus * (1.0 - sp.g)); // 구역 보기: 고르지 않은 구역의 주황 같은 밝은 원색 의자는 센 색을 0.22 까지만 — 지붕 등 밑에서 고른 구역의 청록과 다투지 않게
   c *= mix(1.0, 0.24, uFocus * (1.0 - sp.g) * aSeat.w); // 구역 보기: 고르지 않은 구역의 글자 좌석(흰 의자)은 고른 구역보다 밝지 않게 누른다 — 내려다보는 외야 구역에서 글자가 화면 가운데에 크게 걸린다
+  c /= mix(1.0, max(1.0, max(c.r, max(c.g, c.b)) / 0.3), uSpeck * uGate * (1.0 - uFocus) * aSeat.w * smoothstep(60.0, 110.0, distance((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, cameraPosition))); // 좌석 시야: 먼 스탠드의 글자 좌석(흰 의자)이 둘레보다 튀지 않게 밝기를 묶는다. 전체 보기의 글자는 그대로다
   // 가까운 좌석(25m 안, 90m 까지 풀린다)은 스스로 빛나지 않는다 — 탑 빛을 받은 제 색 그대로 보인다(좌석 시야의 것이라 구역 보기에서는 끈다 — uDim: 구역 보기만 0).
   // 거리로 거르는 것들은 가까이 보는 동안과 전체 보기로 날아 나가는 동안에만 건다(uGate 1 — 나가는 동안 그대로라 카메라가 아직 곁에 있을 때 값이 바뀌지 않는다).
   // 전체 보기에 도착하면 uGate 가 0 으로 풀린다 — 끝까지 확대하고 고도를 낮추면 카메라 쪽 스탠드가 90m 안에 들어오는데, 그 좌석도 어두워지지 않고 가리킨 구역 색도 온전하다
@@ -627,12 +631,12 @@ const SEAT_VERT = `
   float hov = sp.r * smoothstep(mix(5.0, 25.0, gate), mix(15.0, 90.0, gate), dist);
   // 먼 스탠드 관중(구역 보기·좌석 시야, 관중 형상이 끝나는 120m 둘레에서 이어받는다): 고르지 않은 구역의 팔린 좌석을 옷 색 점으로
   float hs = fract(sin(aSeat.z * 78.233) * 43758.5453);
-  // 실제 관중석처럼 흰 25% · 회 25% · 검정과 짙은 남색 26% 가 다수이고 팀 색은 홈 15% · 원정 9%. 멀어도 사람마다 다른 점으로 남긴다(사진의 먼 관중석은 잔 점의 밭이다)
+  // 실제 관중석처럼 흰 17% · 회 36% · 검정과 짙은 남색 40% 가 다수이고, 멀어서 팀 색은 홈 4.5% · 원정 2.5% 만 남긴다(가까운 관중은 AWAY 로 줄어 여기에 이어진다). 멀어도 사람마다 다른 점으로 남긴다(사진의 먼 관중석은 잔 점의 밭이다)
   float hv = 0.75 + 0.5 * fract(hs * 57.0);
-  vec3 real = hs < 0.15 ? uHome : hs < 0.24 ? uAway : hs < 0.49 ? vec3(0.56, 0.55, 0.52) * hv : hs < 0.74 ? vec3(0.21, 0.205, 0.2) * hv : vec3(0.03, 0.031, 0.037) * hv;
-  vec3 shirt = mix(real, 0.15 * uHome + 0.09 * uAway + vec3(0.2, 0.197, 0.19), mix(0.35, 0.75, smoothstep(110.0, 190.0, dist)));
+  vec3 real = hs < 0.045 ? uHome : hs < 0.07 ? uAway : hs < 0.24 ? vec3(0.46, 0.45, 0.43) * hv : hs < 0.6 ? vec3(0.21, 0.205, 0.2) * hv : vec3(0.03, 0.031, 0.037) * hv;
+  vec3 shirt = mix(real, ${MEAN}, mix(0.35, 0.75, smoothstep(110.0, 190.0, dist)));
   shirt = ${calm('shirt')} * ${POOLED};
-  vec3 blend = mix(c, (0.15 * uHome + 0.09 * uAway + vec3(0.2, 0.197, 0.19)) * face * ${POOLED}, 0.5); // 이 구역 의자와 옷의 평균
+  vec3 blend = mix(c, ${MEAN} * face * ${POOLED}, 0.5); // 이 구역 의자와 옷의 평균
   c = mix(c, shirt * face, 0.8 * uSpeck * uGate * sold * (1.0 - sp.g) * smoothstep(110.0, 125.0, dist));
   // 멀수록 의자와 옷이 그 평균으로 모이고 채도가 빠진다 — 건너편 스탠드가 색종이 무늬가 아니라 잔잔한 사람 밭으로 읽힌다
   blend = mix(vec3(dot(blend, vec3(0.2126, 0.7152, 0.0722))), blend, 0.7);
@@ -647,7 +651,7 @@ const SEAT_VERT = `
   // 좌석이 받는 빛(lit)은 어느 보기에서나 같은 식이다: 조명탑 방향 빛(towerKey — 의자 면마다 제 법선으로 받아, 탑을 마주 보는 등받이 앞면이 밝고 윗면은 비스듬히 받는다) × 지붕 그늘(aLit.x) + 지붕 기구에서 떨어진 빛(aLit.y).
   // 구역 보기는 기구 몫(uFocus)이 커진다. 좌석 시야와 나가는 동안(uDim)에는 카메라 곁 좌석에 걸지 않는다(far). 흰 글자 의자처럼 밝은 색은 밝기(luma)로 눌러 타지 않게 한다
   vec3 nw = normalize(mat3(instanceMatrix) * normal);
-  float lit = towerKey(wp, nw) * aLit.x + aLit.y * (2.6 + 1.9 * uFocus * (1.0 - open * (1.0 - sold))); // 구역 보기는(상태 색인 빈 좌석은 빼고) 탑 빛을 낮춰 보므로 머리 위 기구 빛이 앞선다 — 기구 밑 윗줄이 밝고 아래로 줄어든다. uGlow 가 0.17 뿐이라 기구 몫은 2.6배로 — 건너편 2층이 사진처럼 1층의 0.8 배 밝기로 읽힌다
+  float lit = towerKey(wp, nw) * aLit.x + aLit.y / ${POOLED} * (2.6 + 1.9 * uFocus * (1.0 - open * (1.0 - sold))); // 구역 보기는(상태 색인 빈 좌석은 빼고) 탑 빛을 낮춰 보므로 머리 위 기구 빛이 앞선다 — 기구 밑 윗줄이 밝고 아래로 줄어든다. uGlow 가 0.17 뿐이라 기구 몫은 2.6배로 — 건너편 2층이 사진처럼 1층의 0.8 배 밝기로 읽힌다
   vGlow = c * max(max(max((1.1 + 0.65 * uGlow) * hov, uGlow * mix(1.0, far, uDim) * lit / max(1.0, 1.7 * dot(c, vec3(0.3, 0.6, 0.1)))), open * 0.3 * (1.0 - sold)), max(0.7 * mine, 1.3 * pick));
 }
 `;
@@ -1285,6 +1289,11 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
         // 기구마다 크기(70~100%)와 밝기(±30%)가 다르다 — 같은 타원을 줄지어 붙인 무늬로 읽히지 않게
         const A = (i, y) => F(tier.curve, ts[k + i], back.d - 0.06, y), h = (n) => (Math.sin(k * n) * 43758.5453) % 1, sz = 0.85 + 0.15 * h(12.9898), u = (i) => 0.5 + ((j + i) / 6) / sz, v = (y) => 0.275 + (y - 0.275) / sz;
         M.pool.flat(A(j, wallY - 1), A(j + 1, wallY - 1), A(j + 1, roofY), A(j, roofY), [-q.nx, 0, -q.nz], gray(1.6 * (1 + 0.3 * h(78.233))), [[u(0), v(-0.25)], [u(1), v(-0.25)], [u(1), v(0.8)], [u(0), v(0.8)]]);
+      }
+      // 잠실은 뒷벽 위의 어두운 안쪽 벽에 떨어진다 — 구역 보기에서 2층 위쪽이 까만 띠로 남지 않게
+      if (jamsil && !low && k >= 3 && k + 3 < ts.length) for (let j = -3; j < 3; j++) {
+        const A = (i, y) => F(tier.curve, ts[k + i], back.d + 0.86, y), y1 = under(back.d + 0.86), n = Math.abs((Math.sin(k * 78.233) * 43758.5453) % 1);
+        M.pool.flat(A(j, wallY), A(j + 1, wallY), A(j + 1, y1), A(j, y1), [-q.nx, 0, -q.nz], gray(0.9 + 0.4 * n), [[(j + 3) / 6, 0.1], [(j + 4) / 6, 0.1], [(j + 4) / 6, 0.85], [(j + 3) / 6, 0.85]]);
       }
       // 뒷벽 판 이음 띠(4m 마다) — 빛 웅덩이가 떨어지는 면에 결을 준다
       if (!jamsil && k + 2 < ts.length) M.conc.beam(F(tier.curve, ts[k + 2], back.d - 0.04, wallY), F(tier.curve, ts[k + 2], back.d - 0.04, roofY - 0.1), 0.12, KIND.slab[1]);
@@ -2539,13 +2548,18 @@ vColor.rgb *= shade;
 vSkin = vec3(0.318, 0.227, 0.178) * (0.6 + 0.15 * floor(5.0 * fract(sin(dot(wp, vec3(12.9898, 78.233, 37.719))) * 43758.5453))) * mix(0.7, 1.0, normal.y * 0.5 + 0.5) * shade;
 vHead = aSkin;
 vSkin *= 1.0 - 0.35 * uFocus;
+// 멀리 앉은 사람의 팀 색(채도가 높은 옷 · 모자)은 사람마다 다른 차례로 흰 · 회 · 남색이 되고, 남은 것도 채도가 빠진다
+float away = ${AWAY}, hi = max(vColor.r, max(vColor.g, vColor.b)), pickW = fract(aLit.z * 91.7);
+vec3 plain = pickW < 0.18 ? vec3(0.42, 0.41, 0.39) : pickW < 0.57 ? vec3(0.2) : vec3(0.03, 0.036, 0.065);
+vColor.rgb = mix(vColor.rgb, plain * shade * mix(1.0, 0.12, vHead), smoothstep(0.5, 0.7, 1.0 - min(vColor.r, min(vColor.g, vColor.b)) / max(hi, 0.001)) * smoothstep(0.08, 0.12, hi) * smoothstep(0.0, 0.25, away * 1.05 - 0.8 * fract(aLit.z * 37.3)));
+vColor.rgb = mix(vColor.rgb, vec3(dot(vColor.rgb, vec3(0.2126, 0.7152, 0.0722))), 0.5 * away);
 vColor.rgb = ${calm('vColor.rgb')};
 float pooled = ${POOLED};
 vColor.rgb *= pooled; vSkin *= pooled;
 vRow = vec3(position.y, uFocus * smoothstep(15.0, 25.0, distance(wp, cameraPosition)), aLit.x);
 vHP = vec3(position.x, (position.y - 0.99) / 1.15, position.z + 0.04); // 머리 가운데 기준(세로 늘림 전 단위)
 float far = mix(1.0, smoothstep(25.0, 90.0, distance(wp, cameraPosition)), uGate);
-float lit = towerKey(wp, normalize(mat3(instanceMatrix) * normal)) * aLit.x + aLit.y * (2.6 + 1.9 * uFocus);
+float lit = towerKey(wp, normalize(mat3(instanceMatrix) * normal)) * aLit.x + aLit.y / pooled * (2.6 + 1.9 * uFocus);
 vGlowK = uGlow * mix(1.0, far, uDim) * lit;
 }`);
     sh.fragmentShader = sh.fragmentShader
@@ -2575,7 +2589,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
     const moved = !crowdAt.q || crowdAt.skip !== skip || q.some((v, i) => v !== crowdAt.q[i]);
     Object.assign(crowdAt, { q, skip, dirty: crowdAt.dirty || (moved && !low) });
   };
-  const CLOTHES = [[0.25, color('#c6c4bf')], [0.5, color('#7f7d7a')], [0.62, color('#a3957c')], [1, color('#2c2d33')]]; // 팀 색 아닌 옷(누적 몫): 흰 · 회 · 베이지 · 검정
+  const CLOTHES = [[0.17, color('#aeaca6')], [0.5, color('#7f7d7a')], [0.62, color('#94886f')], [1, color('#2c2d33')]]; // 팀 색 아닌 옷(누적 몫): 흰 · 회 · 베이지 · 검정
   const fillCrowd = () => {
     const q = crowdAt.q, m4 = new THREE.Matrix4(), c = new THREE.Color(), e = new THREE.Euler(), qt = new THREE.Quaternion(), sc = new THREE.Vector3(), at = new THREE.Vector3();
     const [home, away] = (signage?.title ?? '').split(' vs ').map(clubOf), hair = color('#17130f');
@@ -2873,7 +2887,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       const pitch = (D) => [Math.atan2(cy + D * Math.sin(el) - sy[1], D * Math.cos(el) - d0) + Math.atan((aspect < 1 ? 0.6 : 0.7) * th), Math.atan2(cy + D * Math.sin(el), D * Math.cos(el) - d1 - sh.d[0]) - Math.atan(0.3 * th)];
       if (open && aspect >= 1) while (dist < 80 && pitch(dist)[0] < pitch(dist)[1]) dist *= 1.03;
       const hd = dist * Math.cos(el), py = cy + dist * Math.sin(el);
-      const LOW = 0.44; // 가로 화면: 맨 앞줄이 화면 높이의 72% 에 온다 — 빈 잔디가 줄고 위층과 지붕 밑면이 들어온다. 더 내리면 앞벽 광고 글자가 아래 구역 이름(84%) 뒤로 지나간다. 화면을 거의 채우는 큰 구역은 뒷줄이 위 14% 를 넘지 않는 데까지만
+      const LOW = 0.36; // 가로 화면: 맨 앞줄이 화면 높이의 68% 에 온다 — 빈 잔디가 줄고 위층과 지붕 밑면이 들어온다. 더 내리면 앞벽 광고 글자가 아래 구역 이름(84%) 뒤로 지나간다. 화면을 거의 채우는 큰 구역은 뒷줄이 위 14% 를 넘지 않는 데까지만
       // 옆으로 비낀 자리에서 파울 폴대가 고른 구역 좌석의 5% 넘게 가리면 반대쪽으로 비낀다 — 폴대 바로 뒤 구역(잠실·사직의 1루 쪽 끝)
       // 스탠드 끝이 가까우면 카메라를 바깥쪽으로 돌려 세운다 — 바깥(밤 풍경 · 스탠드 옆면) 대신 안쪽 스탠드가 배경이 된다.
       // 끝에서 멀어질수록 0 으로 이어져(끝 구역 → 둘째 → 셋째) 이웃 구역 사이에서 카메라가 한 번에 튀지 않는다. 내려다보는 외야(open)는 뺀다
@@ -2963,7 +2977,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       U.uSpeck.value = (low ? 0 : 1) * cur.tone; // 먼 관중의 옷 색 점도 같은 걸음으로 — 전체 보기로 나가는 길에 흰 점이 구장을 덮었다가 한꺼번에 꺼지지 않게
       cur.dim += ((DIM[mode] ?? 1) - cur.dim) * k;
       if (surf) {
-        surf.step(dt, Math.max(cur.seat, 0.5 * cur.tone)); // 구역 보기는 절반만 — 다 걸면 벽의 물 자국이 때처럼 보인다
+        surf.step(dt, Math.max(cur.seat, 0.5 * cur.tone), cur.toneT === +(mode === 'seat' || mode === 'section') && cur.seatT === +(mode === 'seat')); // 구역 보기는 절반만 — 다 걸면 벽의 물 자국이 때처럼 보인다
         nearEdge.visible = surf.u.uSurf.value < 0.5; // 디딤판 앞의 밝은 띠는 사진에 없다 — 바닥 그림의 닳은 모서리가 대신한다
         if (plate) { plate.visible = surf.k > 0; plate.material.map = surf.u.tPlate.value; }
       }

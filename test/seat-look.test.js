@@ -75,17 +75,19 @@ test('표면 결은 그림이 다 온 뒤 좌석 시야에서만 드러나고, �
   t.mock.method(console, 'warn', () => {});
   const S = surfaces();
   await S.load(); // Node 에는 createImageBitmap 이 없다 — 받기에 실패한 것과 같다
-  for (let i = 0; i < 60; i++) S.step(0.1, 1);
+  for (let i = 0; i < 60; i++) S.step(0.1, 1, true);
   assert.equal(S.u.uSurf.value, 0, '못 받았는데 결이 켜졌다');
   globalThis.createImageBitmap = async () => ({ close() {} });
   t.after(() => { delete globalThis.createImageBitmap; });
   await S.load();
   const blank = S.u.tSeat.value, left = () => Object.values(S.u).filter((x) => x.value === blank).length, n = left();
-  S.step(0.1, 1);
+  S.step(0.1, 1, false);
+  assert.equal(left(), n, '날아가는 도중에 그림을 올렸다');
+  S.step(0.1, 1, true);
   assert.equal(left(), n - 1, '한 프레임에 한 장씩 올린다');
   assert.equal(S.u.uSurf.value, 0, '다 오기 전에 드러났다');
   assert.equal(S.busy, true, '올리는 중인데 쉬는 줄 안다 — 그리기가 꺼져 결이 안 나타난다');
-  for (let i = 0; i < 60; i++) S.step(0.1, 1);
+  for (let i = 0; i < 60; i++) S.step(0.1, 1, true);
   assert.equal(left(), 0); assert.equal(S.u.uSurf.value, 1);
   assert.equal(S.busy, false, '다 드러났는데 아직 바쁘다 — 그리기가 꺼지지 않는다');
   S.step(0.1, 0); assert.equal(S.u.uSurf.value, 0, '전체 보기에 결이 남았다');
@@ -336,14 +338,14 @@ test('구역 보기에서 고른 구역의 좌석은 그림자 지도 안에 든
   }
 });
 
-test('가로 화면 구역 보기: 내야 구역은 맨 앞줄이 화면 72% 에 온다 — 위층이 들어오고 아래 구역 이름과 겹치지 않는다', async () => {
+test('가로 화면 구역 보기: 내야 구역은 맨 앞줄이 화면 68% 에 온다 — 위층이 들어오고 아래 구역 이름과 겹치지 않는다', async () => {
   for (const venue of BALLPARKS) {
     const m = buildVenueModel(venue), sc = await buildScene(m, { quality: 'low', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
     for (const s of m.sections.filter((x) => x.kind === 'seats' && m.geo.sections[x.id].curve === 'infield')) for (const aspect of [1.33, 1.6, 2.33]) {
       const v = sc.view('section', { sectionId: s.id }, aspect), cam = new THREE.PerspectiveCamera(v.fov, aspect, 0.1, 2000);
       cam.position.set(...v.position); cam.lookAt(...v.target); cam.updateMatrixWorld(true);
       const y = (row) => 0.5 - new THREE.Vector3(...m.seatPosition(s.id, row, Math.floor(s.rows[row] / 2))).project(cam).y / 2, low = y(0), top = y(s.rows.length - 1);
-      assert.ok(low > 0.66 && low < (top < 0.2 ? 0.9 : 0.76) && top > 0.12, `${venue.id} ${s.id} 비율 ${aspect}: 앞줄 ${low.toFixed(2)} · 뒷줄 ${top.toFixed(2)}`);
+      assert.ok(low > 0.62 && low < (top < 0.2 ? 0.9 : 0.72) && top > 0.12, `${venue.id} ${s.id} 비율 ${aspect}: 앞줄 ${low.toFixed(2)} · 뒷줄 ${top.toFixed(2)}`);
     }
     sc.dispose();
   }
