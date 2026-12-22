@@ -376,6 +376,25 @@ test('구역 보기에서 고른 구역의 좌석은 그림자 지도 안에 든
   }
 });
 
+test('구역 보기에서 파울 폴대가 고른 구역을 가르지 않는다', async () => {
+  for (const venue of BALLPARKS) {
+    const m = buildVenueModel(venue), sc = await buildScene(m, { quality: 'low', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+    for (const s of m.sections.filter((x) => x.kind === 'seats')) for (const aspect of [1.33, 1.6, 1.78, 2.33, 0.5]) {
+      const [px, py, pz] = sc.view('section', { sectionId: s.id }, aspect).position;
+      let hid = 0;
+      s.rows.forEach((count, row) => { for (let k = 0; k < count; k++) {
+        const [x, y, z] = m.seatPosition(s.id, row, k);
+        // 카메라에서 좌석(폭 0.5)까지의 줄이 폴대(반지름 0.14)와 겹치는가
+        if (m.geo.foulPoles.some((f) => {
+          const u = ((f.x - px) * (x - px) + (f.z - pz) * (z - pz)) / ((x - px) ** 2 + (z - pz) ** 2);
+          return u > 0 && u < 1 && Math.hypot(px + u * (x - px) - f.x, pz + u * (z - pz) - f.z) < 0.14 + 0.25 * u && py + u * (y + 0.7 - py) < f.height;
+        })) hid++;
+      } });
+      assert.ok(hid / s.seatCount <= 0.05, `${venue.id} ${s.id} 화면비 ${aspect}: 좌석의 ${Math.round((100 * hid) / s.seatCount)}% 가 폴대에 가린다`);
+    }
+  }
+});
+
 test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) => {
   const real = await jamsil();
   t.mock.method(console, 'warn', () => {});

@@ -2724,7 +2724,7 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       const pitch = (D) => [Math.atan2(cy + D * Math.sin(el) - sy[1], D * Math.cos(el) - d0) + Math.atan((aspect < 1 ? 0.6 : 0.7) * th), Math.atan2(cy + D * Math.sin(el), D * Math.cos(el) - d1 - sh.d[0]) - Math.atan(0.3 * th)];
       if (open && aspect >= 1) while (dist < 80 && pitch(dist)[0] < pitch(dist)[1]) dist *= 1.03;
       const hd = dist * Math.cos(el), py = cy + dist * Math.sin(el);
-      // 옆으로 비낀 자리에서 파울 폴대가 구역 앞을 가르면(카메라에서 본 폴대 방위가 구역 폭의 가운데 80% 안) 반대쪽으로 비낀다 — 폴대 바로 뒤 구역(잠실·사직의 1루 쪽 끝)
+      // 옆으로 비낀 자리에서 파울 폴대가 고른 구역 좌석의 5% 넘게 가리면 반대쪽으로 비낀다 — 폴대 바로 뒤 구역(잠실·사직의 1루 쪽 끝)
       // 스탠드 끝이 가까우면 카메라를 바깥쪽으로 돌려 세운다 — 바깥(밤 풍경 · 스탠드 옆면) 대신 안쪽 스탠드가 배경이 된다.
       // 끝에서 멀어질수록 0 으로 이어져(끝 구역 → 둘째 → 셋째) 이웃 구역 사이에서 카메라가 한 번에 튀지 않는다. 내려다보는 외야(open)는 뺀다
       const span = here.spans.find(([a, b]) => tm >= a && tm <= b) ?? sh.t, dm = (sh.d[0] + sh.d[1]) / 2, hf = dist * th * aspect;
@@ -2734,14 +2734,17 @@ vGlowK = uGlow * mix(1.0, far, uDim) * lit;
       const nM = up ? nLo : nHi; // 화면 -쪽 바깥이 넘치는 폭
       const at = (sg) => { const a = SIDE * sg; return [cx + (fx * Math.cos(a) - fz * Math.sin(a)) * hd, cz + (fz * Math.cos(a) + fx * Math.sin(a)) * hd]; };
       const sg0 = cap > 0 ? 1 - (2 * nM) / cap : 1;
-      const cut = ([px, pz]) => {
-        const b = (x, z) => Math.atan2((x - px) * (cz - pz) - (z - pz) * (cx - px), (x - px) * (cx - px) + (z - pz) * (cz - pz)), bs = s.outline.map(([x, z]) => b(x, z));
-        const b0 = Math.min(...bs), b1 = Math.max(...bs), far = Math.max(...s.outline.map(([x, z]) => Math.hypot(x - px, z - pz)));
-        return g.foulPoles.some((fp) => Math.hypot(fp.x - px, fp.z - pz) < far && b(fp.x, fp.z) > b0 + (b1 - b0) * 0.1 && b(fp.x, fp.z) < b1 - (b1 - b0) * 0.1);
+      const cut = ([px, pz]) => { // 폴대(반지름 0.14)에 가리는 좌석(폭 0.5)의 몫
+        let n = 0;
+        s.rows.forEach((count, r) => { for (let q = 0; q < count; q++) {
+          const e = model.seatPosition(s.id, r, q), dx = e[0] - px, dz = e[2] - pz, D2 = dx * dx + dz * dz;
+          if (g.foulPoles.some((fp) => { const u = ((fp.x - px) * dx + (fp.z - pz) * dz) / D2; return u > 0 && u < 1 && Math.abs((fp.x - px) * dz - (fp.z - pz) * dx) / Math.sqrt(D2) < 0.14 + 0.25 * u; })) n++;
+        } });
+        return n / s.seatCount;
       };
       // 폴 옆이 이어진 구장(joins)의 아래층 끝 구역은 늘 안쪽으로 비낀다 — 바깥쪽에 서면 이어진 외야석이 화면 앞을 채우고 폴대가 좌석을 가른다
       const lo = Math.min(...sh.t) - span[0] < 1e-6, hi = span[1] - Math.max(...sh.t) < 1e-6, inner = g.joins && sh.curve === 'infield' && !here.canopy && lo !== hi;
-      const [px, pz] = inner ? at(lo === up ? 1 : -1) : cut(at(sg0)) && !cut(at(-sg0)) ? at(-sg0) : at(sg0);
+      const [px, pz] = inner ? at(lo === up ? 1 : -1) : cut(at(sg0)) > 0.05 && cut(at(-sg0)) < cut(at(sg0)) ? at(-sg0) : at(sg0);
       seatCrowd([px, py, pz], -1);
       cur.viewP = s.center;
       cur.viewF = [fx, fz];
