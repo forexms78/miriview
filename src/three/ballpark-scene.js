@@ -1103,8 +1103,9 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
       if (low && !jamsil) segs.push({ a: [w + 0.045, y + 1.4], b: [w + 0.045, y + 0.25], kind: 'strip', on: () => HALO }); // 번짐 대신 선 위의 벽을 옅게 밝힌다
       // 창: 옛 구장은 턱 밑 1.3m 띠, 2000년대는 8m 칸의 가운데 두 칸만, 2010년 뒤는 턱 사이를 거의 다(스카이박스는 턱 밑 2.2m 띠)
       const g1 = y - 0.85, g0 = skybox && i === n ? Math.max(g1 - 2.2, yAt(i - 1) + 0.6) : era === 0 ? Math.max(g1 - 1.3, yAt(i - 1) + 0.6) : i === 1 ? GH + 0.6 : yAt(i - 1) + (era === 2 ? 0.1 : 0.6);
+      // 잠실은 문 · 매점 칸에 1층 창을 두지 않는다 — 같은 면에서 불빛과 겹쳐 깜빡인다(ponytail: 사직 · 수원 외야도 같다, 그 구장을 손볼 때 jamsil 조건을 뺀다)
       const pane = (k) => era !== 1 || (skybox && i === n) || k % 4 === 1 || k % 4 === 2;
-      if (g1 - g0 > 1.2) segs.push({ a: [w + 0.03, g1], b: [w + 0.03, g0], kind: 'strip', on: (k) => (stair(k) || main(k) || !pane(k) ? null : skybox && i === n ? WARM[(k * 3 + bay(k)) % WARM.length] : GLASS[(bay(k) * 7 + i * 3) % GLASS.length]) });
+      if (g1 - g0 > 1.2) segs.push({ a: [w + 0.03, g1], b: [w + 0.03, g0], kind: 'strip', on: (k) => (stair(k) || main(k) || !pane(k) || (jamsil && g0 < GH && door(k)) ? null : skybox && i === n ? WARM[(k * 3 + bay(k)) % WARM.length] : GLASS[(bay(k) * 7 + i * 3) % GLASS.length]) });
     }
     if (!jamsil) sweep(M, g, curve, tl, lines); // 점 0.5m · 틈 0.5m — 전체 보기에서 2~3px 간격으로 이어져 선으로 읽힌다
     segs.push({ a: [w + 0.03, GH], b: [w + 0.03, 0], kind: 'strip', on: (k) => (gate(k) ? GATE : null) }, { a: [w + 0.03, 2.7], b: [w + 0.03, 1.0], kind: 'strip', on: (k) => (shop(k) ? WARM[(k + bay(k)) % 3] : null) });
