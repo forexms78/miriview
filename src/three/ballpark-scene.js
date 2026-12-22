@@ -785,11 +785,12 @@ export async function buildScene(model, { quality, signage, step }) {
 
   const mow = { value: 0 }, netK = { value: 1 }, skyK = { value: SKY.overview }, domeK = { value: g.dome ? 0.6 : 0 }, domeOpen = { value: 1 }, domeBounce = { value: 1 }, skyFog = new THREE.Color(); // 하늘은 좌석 시야에서만 제 밝기. domeK: 돔 천장과 안쪽 벽이 등 빛을 받는 만큼(update 가 모드에 맞춰 섞는다). domeOpen: 전체 보기에서 돔을 잘라 여는 만큼
   let domeWash = null, roofTop = null;
+  const capped = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', leak('1.0')); }; // 가까운 탑의 빛을 60m 값에서 멈추기만 한다(leak)
   // 모형 재질: 실물 색(낮 사진에서 콘크리트 REAL.conc 를 기준으로 잰 비율). roof 는 의자 받침이 받는 지붕 그늘
   const kitMat = (rgb, o, roof) => {
     const mat = standard({ vertexColors: true, color: new THREE.Color(...rgb), ...o });
     // 함수를 둘로 나눈다 — 같은 글을 쓰면 three 가 두 셰이더를 하나로 본다
-    mat.onBeforeCompile = !roof ? (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', leak('1.0')); } : (sh) => {
+    mat.onBeforeCompile = !roof ? capped : (sh) => {
       sh.uniforms.uRoof = roof;
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uRoof;\nvarying vec2 vPart;').replace('#include <lights_fragment_begin>', leak(roofK('uRoof')))
         // 의자 받침: 팔걸이(높이 0.6 위)와 컵 고리(앞쪽)만 밝은 회색이고 그 아래 다리는 짙은 회색(사진의 다리÷팔걸이: 같은 볕에서 0.63, 의자 그늘에서 0.2~0.25)
@@ -1987,7 +1988,7 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
         M.steel.beam(W(x, top, -0.6), W(x, top + h, -0.6), 0.1, color('#aeb6c4'));
         BK.flat(W(x, top + h - 0.1, -0.6), W(x - 1.5, top + h - 0.75, -0.3), W(x - 1.5, top + h - 1.8, -0.3), W(x, top + h - 1.2, -0.6), [sn, 0, cs], color('#9aa1ab'));
       }
-      Object.assign(solid(BK.geometry(), standard({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide })), { name: 'board_frame', frustumCulled: false });
+      Object.assign(solid(BK.geometry(), Object.assign(standard({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }), { onBeforeCompile: capped })), { name: 'board_frame', frustumCulled: false });
       // 화면과 시계는 한 그림: 시계 줄은 캔버스 맨 아래 CLOCK
       const clock = new THREE.PlaneGeometry(3.2, 3.2 / 3).translate(-0.4, top + 0.9 - s.y - s.height / 2, 0), a = screen.attributes.uv, b = clock.attributes.uv;
       for (let i = 0; i < 4; i++) { a.setY(i, k + a.getY(i) * (1 - k)); b.setXY(i, (b.getX(i) * 3 * CLOCK) / board.W, b.getY(i) * k); }
@@ -2222,6 +2223,7 @@ $2`);
       face([-N[0], 0, -N[2]], 0.01, list.length);
     });
     blockMat = standard({ map, roughness: 0.6 });
+    blockMat.onBeforeCompile = capped;
     solid(B.geometry(), blockMat, false).name = 'block_plate';
   }
   if (M.sign.count) solid(M.sign.geometry(), standard({ map: adAtlas(), roughness: 0.6 }), false);
@@ -2419,7 +2421,7 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   near.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NEAR * 3), 3);
   // 띠: 좌석 칸 폭(0.5m) · 디딤판 앞 끝 4cm 윗면 + 챌판 위 3cm(좌석 자리는 열 가운데라 앞 끝이 +0.425 — 열 간격 0.9 인 층은 2.5cm 안쪽 윗면만 보인다)
   const nearEdge = new THREE.InstancedMesh(mergeGeometries([new THREE.PlaneGeometry(0.5, 0.04).rotateX(-Math.PI / 2).translate(0, 0.004, 0.405), new THREE.PlaneGeometry(0.5, 0.03).translate(0, -0.015, 0.426)]), standard({ color: 0x8a93a8, roughness: 0.85 }), NEAR);
-  nearEdge.material.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', leak('1.0')); };
+  nearEdge.material.onBeforeCompile = capped;
   near.count = nearEdge.count = 0;
   near.castShadow = near.receiveShadow = nearEdge.receiveShadow = true;
   near.visible = nearEdge.visible = !low;

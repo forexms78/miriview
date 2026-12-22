@@ -461,9 +461,9 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
     real.sc.group.traverse((o) => { for (const mat of [o.material ?? []].flat()) if (mat.isMeshStandardMaterial) {
       const sh = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
       mat.onBeforeCompile(sh);
-      if (!/directLight\.color \*= pow\( min\( 1\.0, length\( spotLight\.position - geometryPosition \) \/ 60\.0 \), spotLight\.decay \);[^}]*RE_Direct\(/.test(sh.fragmentShader)) bare.push(mat.map ? 'map' : mat.color.getHexString());
+      if (!/directLight\.color \*= pow\( min\( 1\.0, length\( spotLight\.position - geometryPosition \) \/ 60\.0 \), spotLight\.decay \);[^}]*RE_Direct\(/.test(sh.fragmentShader)) bare.push(o.name === 'block_plate' ? o.name : mat.map ? 'map' : mat.color.getHexString());
     } });
-    assert.deepEqual([...new Set(bare)].sort(), ['0a0e18', 'd3d3d3', 'e8c33a', 'map']);
+    assert.deepEqual([...new Set(bare)].sort(), ['0a0e18', '87711e', 'd3d3d3', 'map']);
   }
   // 지붕보는 지붕 밑 뼈대처럼 가까이 볼 때만
   const girder = real.all(/^roof_girder\.steel$/)[0], seen = () => { let o = girder; while (o) { if (!o.visible) return false; o = o.parent; } return true; };
