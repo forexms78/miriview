@@ -29,6 +29,15 @@ for (const park of BALLPARKS) {
     sc.group.traverse((o) => { if (o.isInstancedMesh && o.count === m.seatCount) chairs = o; });
     const geo = chairs.geometry.index ? chairs.geometry.toNonIndexed() : chairs.geometry, pos = geo.attributes.position, tris = [];
     for (let i = 0; i < pos.count; i += 3) tris.push([0, 1, 2].map((j) => new THREE.Vector3().fromBufferAttribute(pos, i + j)));
+    // 먼 의자는 삼각형을 아끼려고 판은 앞으로, 등받이는 아래로 갈수록 얇게 그리고 판 밑은 비운다. 구역 보기에서 고르는 의자(가까운 의자)와 집기는 막혀 있고 두께가 고르니, 그 자리를 채우고 견준다
+    const V = (x, y, z) => new THREE.Vector3(x, y, z), wall = (a, b, c, d) => tris.push([a, b, c], [a, c, d]);
+    for (const x of [-0.21, 0.21]) wall(V(x, 0.38, -0.15), V(x, 0.38, 0.24), V(x, 0.45, 0.24), V(x, 0.45, -0.15));
+    wall(V(-0.21, 0.38, -0.15), V(0.21, 0.38, -0.15), V(0.21, 0.38, 0.24), V(-0.21, 0.38, 0.24));
+    wall(V(-0.21, 0.38, 0.24), V(0.21, 0.38, 0.24), V(0.21, 0.45, 0.24), V(-0.21, 0.45, 0.24));
+    const zb = -0.2 - (0.08 * 0.39) / 0.46; // 등받이 뒷면: 높이 0.42 에서 -0.2, 깎이기 시작하는 0.81 에서 zb
+    wall(V(-0.21, 0.42, -0.2), V(0.21, 0.42, -0.2), V(0.21, 0.81, zb), V(-0.21, 0.81, zb));
+    wall(V(-0.21, 0.42, -0.2), V(0.21, 0.42, -0.2), V(0.21, 0.42, -0.15), V(-0.21, 0.42, -0.15));
+    for (const x of [-0.21, 0.21]) tris.push([V(x, 0.42, -0.2), V(x, 0.42, -0.15), V(x, 0.81, zb)]);
     const seats = m.sections.filter((s) => s.kind === 'seats'), tierOf = (s) => m.geo.sections[s.id].tier;
     const picked = [...new Map(seats.map((s) => [tierOf(s), s])).values()]; // 층마다 한 구역(경사·보는 각도가 층마다 다르다)
     const rc = new THREE.Raycaster(), local = new THREE.Ray(), hit = new THREE.Vector3(), aim = new THREE.Vector3();

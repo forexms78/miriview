@@ -879,6 +879,22 @@ test('도시 건물: 잠실은 바닥이 길에 걸치지 않고, 다른 구장�
   assert.equal(hash.digest('hex'), '298a7d869fa715accb8810507df9027c'); // 여덟 구장 배치 전부(1cm 까지) — 둘레 길 밖 36m 를 주차장으로 비운 배치. 일부러 바꿀 때만 고친다
 });
 
+test('구역 보기: 고른 구역은 모두 가까운 의자다 — 먼 의자는 앉는 판이 펼쳐져 있어 섞이면 구역 안에 금이 간다', async () => {
+  for (const [id, big] of [['jamsil'], ['munhak', 504]]) { // 문학에 가장 큰 구역이 있다
+    const m = buildVenueModel(BALLPARKS.find((p) => p.id === id)), sc = await buildScene(m, { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+    const near = sc.group.getObjectByName('near'), all = m.seatBuffer.length / 4, seats = m.sections.filter((s) => s.kind === 'seats'), most = seats.reduce((a, s) => (s.seatCount > a.seatCount ? s : a)), mat = new THREE.Matrix4();
+    if (big) assert.equal(most.seatCount, big);
+    let chairs; sc.group.traverse((o) => { if (o.isInstancedMesh && o.count === all) chairs = o; });
+    for (const s of [seats[0], most]) {
+      sc.view('section', { sectionId: s.id }, 1.6); sc.look('section', true); sc.update(1 / 60, 0);
+      let hidden = 0;
+      for (let i = s.firstSeatIndex; i < s.firstSeatIndex + s.seatCount; i++) { chairs.getMatrixAt(i, mat); hidden += mat.determinant() === 0; }
+      assert.equal(hidden, s.seatCount, `${id} ${s.id}`);
+      assert.ok(near.count <= 1024, `${id} ${s.id} 가까운 의자 ${near.count}개`); // 하나에 128삼각형 — 구역 보기의 한 장이 느려진다
+    }
+  }
+});
+
 test('휴대폰 좌석 시야: 바로 앞 몇 줄만(구역 보기는 고른 구역만) 두께 있는 의자로 바꾸고, 나오면 되돌린다', async () => {
   const m = buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil')), sc = await buildScene(m, { quality: 'low', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
   const near = sc.group.getObjectByName('near'), at = { sectionId: '101', row: 4, seat: 11 }, all = m.sections.reduce((a, s) => a + s.rows.reduce((x, n) => x + n, 0), 0), mat = new THREE.Matrix4();
