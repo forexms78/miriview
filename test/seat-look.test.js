@@ -670,10 +670,10 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
     real.sc.group.traverse((o) => { for (const mat of [o.material ?? []].flat()) if (mat.isMeshStandardMaterial) {
       const sh = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
       mat.onBeforeCompile(sh);
-      if (/material\.specularF90 \*= 0\.05;/.test(sh.fragmentShader)) shine.push(o.name);
+      if (/material\.specularF90 \*= uGloss;/.test(sh.fragmentShader) && sh.uniforms.uGloss.value === 0.05) shine.push(o.name);
       if (!/directLight\.color \*= pow\( min\( 1\.0, length\( spotLight\.position - geometryPosition \) \/ 60\.0 \), spotLight\.decay \);[^}]*RE_Direct\(/.test(sh.fragmentShader)) bare.push(o.name === 'block_plate' ? o.name : mat.map ? 'map' : mat.color.getHexString());
     } });
-    assert.deepEqual([...new Set(bare)].sort(), ['87711e', 'd3d3d3', 'map']);
+    assert.deepEqual([...new Set(bare)].sort(), ['d3d3d3', 'map']); // 폴도 흰 그림을 쓴다
     assert.ok(shine.includes('dugout_edge.steel'), '더그아웃 지붕 앞 테는 번지지 않는 칠');
     assert.ok(shine.includes('board_frame'), '짙은 칠의 반사를 끈다 — 켜 두면 백스크린과 더그아웃 지붕이 회색으로 뜬다');
   }
@@ -877,6 +877,22 @@ test('도시 건물: 잠실은 바닥이 길에 걸치지 않고, 다른 구장�
   const hash = createHash('md5'), cm = (a) => Buffer.from(Int32Array.from(a, (v) => Math.round(v * 100)).buffer);
   for (const { id } of BALLPARKS) if (id !== 'jamsil') for (const quality of ['high', 'low']) { const { blocks, dots } = await city(id, quality); hash.update(cm(blocks.instanceMatrix.array)).update(cm(dots.array)); }
   assert.equal(hash.digest('hex'), '298a7d869fa715accb8810507df9027c'); // 여덟 구장 배치 전부(1cm 까지) — 둘레 길 밖 36m 를 주차장으로 비운 배치. 일부러 바꿀 때만 고친다
+});
+
+test('구역 보기: 고른 구역은 모두 가까운 의자다 — 먼 의자는 앉는 판이 펼쳐져 있어 섞이면 구역 안에 금이 간다', async () => {
+  for (const [id, big] of [['jamsil'], ['munhak', 504]]) { // 문학에 가장 큰 구역이 있다
+    const m = buildVenueModel(BALLPARKS.find((p) => p.id === id)), sc = await buildScene(m, { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+    const near = sc.group.getObjectByName('near'), all = m.seatBuffer.length / 4, seats = m.sections.filter((s) => s.kind === 'seats'), most = seats.reduce((a, s) => (s.seatCount > a.seatCount ? s : a)), mat = new THREE.Matrix4();
+    if (big) assert.equal(most.seatCount, big);
+    let chairs; sc.group.traverse((o) => { if (o.isInstancedMesh && o.count === all) chairs = o; });
+    for (const s of [seats[0], most]) {
+      sc.view('section', { sectionId: s.id }, 1.6); sc.look('section', true); sc.update(1 / 60, 0);
+      let hidden = 0;
+      for (let i = s.firstSeatIndex; i < s.firstSeatIndex + s.seatCount; i++) { chairs.getMatrixAt(i, mat); hidden += mat.determinant() === 0; }
+      assert.equal(hidden, s.seatCount, `${id} ${s.id}`);
+      assert.ok(near.count <= 1024, `${id} ${s.id} 가까운 의자 ${near.count}개`); // 하나에 128삼각형 — 구역 보기의 한 장이 느려진다
+    }
+  }
 });
 
 test('휴대폰 좌석 시야: 바로 앞 몇 줄만(구역 보기는 고른 구역만) 두께 있는 의자로 바꾸고, 나오면 되돌린다', async () => {

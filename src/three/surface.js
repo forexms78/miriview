@@ -70,14 +70,14 @@ const patch = (sh, u, { vars, vert, uses, color, rough = '', bump, k = 'uSurf' }
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nif (${k} > 0.0) normal = bumpM(-vViewPosition, normal, ${k} * (${bump}), faceDirection);`);
 };
 
-// 의자: 의자마다 그림의 다른 자리를 쓰고(좌석 번호로 민다), 위를 보는 모서리만 볕에 옅게 바랜다. seat = 좌석 시야에서 거는 몫(가까운 의자 1 · 먼 의자 0).
+// 의자: 의자마다 그림의 다른 자리를 쓰고(좌석 번호로 민다), 위를 보는 모서리만 볕에 옅게 바랜다. seat = 좌석 시야에서 거는 몫(가까운 의자 1 · 먼 의자 0) — 글자로 박으면 셰이더가 둘로 갈라져 첫 화면이 늦는다.
 // 구역 보기(uFocus)에서는 어느 의자든 고른 구역과 바로 옆(빛 가운데에서 18m, 28m 까지 풀린다)에만 온전히 걸고(uSurf 가 0.5 라 두 배) 윤도 조금 얹는다 — uPool · uFocus 는 의자 재질의 것
 export function wearSeat(sh, u, seat) {
-  patch(sh, u, {
-    vars: 'varying vec3 vSp, vSn;\nvarying vec2 vSo;\nvarying float vUp, vWear;\n',
+  patch(sh, { ...u, uSeatK: { value: seat } }, {
+    vars: 'varying vec3 vSp, vSn;\nvarying vec2 vSo;\nvarying float vUp, vWear;\nuniform float uSeatK;\n',
     vert: `vSp = position; vSn = normal; vSo = fract(aSeat.z * vec2(0.7549, 0.5698)); vUp = normalize(mat3(instanceMatrix) * normal).y;
 float wd = distance((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, uPool.xyz);
-vWear = mix(${seat.toFixed(1)}, 2.0 - 2.0 * smoothstep(18.0, 28.0, sqrt(max(wd * wd - uPool.w * uPool.w, 0.0))), uFocus);
+vWear = mix(uSeatK, 2.0 - 2.0 * smoothstep(18.0, 28.0, sqrt(max(wd * wd - uPool.w * uPool.w, 0.0))), uFocus);
 `,
     uses: 'tSeat, tGrain',
     color: `vec2 su = (abs(vSn.x) > 0.7 ? vSp.zy : vec2(vSp.x, vSp.y - vSp.z)) + vSo;
