@@ -673,7 +673,7 @@ const DIM = { overview: 0.75, preview: 0.75, section: 0.3, seat: 0.75 };
 const BOWL_NEAR = 0.15; // 구역 · 좌석 보기에 남기는 탑 그늘(bowl)의 몫
 const LAWN = { overview: 0.74, section: 0.6, seat: 0.9 };
 const STAGE = [1.2, 0.55]; // 의자 밝기 — 구역 보기: 고른 구역의 팔린 좌석 배수(옆 구역보다 앞선다. 센 색은 0.22 까지만 — 주황 의자가 고를 수 있는 청록보다 먼저 보이지 않게). 좌석 시야: 가까운 의자를 어둡게 하는 몫(잔디가 빛의 중심이다)
-const SKY = { overview: 0.4, preview: 0.4, section: 0.6, seat: 1 };
+const SKY = { overview: 0.4, preview: 0.4, section: 0.37, seat: 1 }; // 구역 보기는 노출이 높은 만큼 낮춘다
 // 반구광(하늘과 그라운드에서 되튀는 옅은 빛)
 const HEMI = { overview: 0.3, preview: 0.3, section: 0.3, seat: 0.2 };
 const GLOW = 0.17; // 좌석이 받는 빛의 전체 세기(셰이더의 lit 에 곱한다)
@@ -2475,7 +2475,9 @@ if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.dire
     conc.onBeforeCompile = (sh) => {
       paint(sh);
       Object.assign(sh.uniforms, { uFocus: U.uFocus, uAll: U.uAll, uPale: { value: 0.42 } });
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFocus, uAll, uPale;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFocus, uAll, uPale;')
+        // 구역 보기: 벽과 층 앞 띠가 고른 구역의 의자보다 밝지 않게(좌석 줄의 디딤판은 아래 uGate 가 맡는다). 좌석 시야(uAll)는 절반 — 출입구 벽이 의자 사이의 흰 조각으로 뜬다(317)
+        .replace('#include <lights_physical_fragment>', `diffuseColor.rgb *= 1.0 - (0.8 * uFocus + 0.5 * uAll) * smoothstep(${(TREAD * 1.03).toFixed(5)}, ${(TREAD * 1.08).toFixed(5)}, cl);\n#include <lights_physical_fragment>`);
     };
   }
   if (surf) {
@@ -2484,8 +2486,7 @@ if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.dire
       paint(sh);
       sh.uniforms.uBowl = bowlK;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aBowl;\nvarying float vBowl;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBowl = aBowl;');
-      sh.uniforms.uHush = U.uFocus; // 구역 보기: 벽과 층 앞 띠가 고른 구역의 의자보다 밝지 않게(좌석 줄의 디딤판은 아래 uGate 가 맡는다). 좌석 시야(uAll)는 밝은 콘크리트만 절반 — 출입구 벽이 의자 사이의 흰 조각으로 뜬다(317)
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uHush, uBowl;\nvarying float vBowl;').replace('#include <lights_physical_fragment>', `diffuseColor.rgb *= (1.0 - uBowl * vBowl) * (1.0 - (0.8 * uHush + 0.5 * uAll) * smoothstep(${(TREAD * 1.03).toFixed(5)}, ${(TREAD * 1.08).toFixed(5)}, cl));\n#include <lights_physical_fragment>`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uBowl;\nvarying float vBowl;').replace('#include <lights_physical_fragment>', 'diffuseColor.rgb *= 1.0 - uBowl * vBowl;\n#include <lights_physical_fragment>');
       wearConc(sh, surf.u, 'sweep');
       // 구역 보기의 크림색 벽과 콘코스 바닥: 54~86m 앞의 지붕 끝이 칼 같은 선으로 가로지른다(317) — 그라운드(uShadeOn)와 같은 까닭으로 실제 등판이면 십수 m 로 풀릴 선이다.
       // 그늘 지도 대신 고른 값(0.6 = 볕과 그늘의 사이)을 준다. 의자 밑 디딤판은 그대로 그늘을 받는다. isCream 은 wearConc 의 것
