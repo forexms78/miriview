@@ -891,12 +891,13 @@ test('잠실 외야는 폴 쪽으로 갈수록 끝 줄이 높고, 좌석 · 통�
   assert.ok(heads > 8, `출입구 ${heads}`);
 });
 
-test('잠실 둘레: 나무 · 가로등은 묶음 두셋이고 구장과 올림픽로 차로에 서지 않는다. 다른 구장에는 없다', async () => {
-  for (const [id, quality, n] of [['jamsil', 'high', 3], ['jamsil', 'low', 2], ['suwon', 'low', 0]]) {
+test('잠실 둘레: 나무 · 가로등은 묶음 두셋이고 구장과 올림픽로 차로에 서지 않는다. 다른 구장은 나무 쉰네 그루 한 묶음이다', async () => {
+  for (const [id, quality, n] of [['jamsil', 'high', 3], ['jamsil', 'low', 2], ['suwon', 'high', 1], ['suwon', 'low', 1]]) {
     const sc = await buildScene(buildVenueModel(BALLPARKS.find((p) => p.id === id)), { quality, signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
     const found = []; sc.group.traverse((o) => { if (['trees', 'lamp_posts'].includes(o.name)) found.push(o); });
     assert.equal(found.length, n, id);
     for (const o of found) assert.ok(o.geometry.attributes.normal, `${o.name} 법선이 없으면 맞닿는 곳의 어둠이 통째로 까맣게 칠한다`);
+    if (id !== 'jamsil') { assert.equal(found[0].count, 54); continue; } // 광장 바깥 테와 주차장 녹지
     const tris = found.reduce((a, o) => a + ((o.geometry.index ?? o.geometry.attributes.position).count / 3) * o.count, 0);
     assert.ok(tris < (quality === 'high' ? 1e5 : 4e4), `${quality} 둘레 삼각형 ${tris}`);
     const m = new THREE.Matrix4(), p = new THREE.Vector3();
@@ -909,7 +910,7 @@ test('잠실 둘레: 나무 · 가로등은 묶음 두셋이고 구장과 올림
   }
 });
 
-test('도시 건물: 잠실은 바닥이 길에 걸치지 않고, 다른 구장의 건물과 창 불빛은 한 자리도 옮겨지지 않는다', async () => {
+test('도시 건물: 잠실은 바닥이 길에 걸치지 않고, 다른 구장의 건물과 창 불빛은 제자리다', async () => {
   const { jamsilRoad, jamsilBlocks } = await import('../src/three/jamsil-around.js');
   const city = async (id, quality) => {
     const sc = await buildScene(buildVenueModel(BALLPARKS.find((p) => p.id === id)), { quality, signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
@@ -928,7 +929,7 @@ test('도시 건물: 잠실은 바닥이 길에 걸치지 않고, 다른 구장�
   }
   const hash = createHash('md5'), cm = (a) => Buffer.from(Int32Array.from(a, (v) => Math.round(v * 100)).buffer);
   for (const { id } of BALLPARKS) if (id !== 'jamsil') for (const quality of ['high', 'low']) { const { blocks, dots } = await city(id, quality); hash.update(cm(blocks.instanceMatrix.array)).update(cm(dots.array)); }
-  assert.equal(hash.digest('hex'), '349870dce5b4d79e3df4061f1f12398e'); // 여덟 구장 배치 전부(1cm 까지) — 잠실 둘레를 고치기 전(153e215)과 같다. 배치를 일부러 바꿀 때만 고친다
+  assert.equal(hash.digest('hex'), '298a7d869fa715accb8810507df9027c'); // 여덟 구장 배치 전부(1cm 까지) — 둘레 길 밖 36m 를 주차장으로 비운 배치. 일부러 바꿀 때만 고친다
 });
 
 test('휴대폰 좌석 시야: 바로 앞 몇 줄만 두께 있는 의자로 바꾸고, 나오면 되돌린다', async () => {
