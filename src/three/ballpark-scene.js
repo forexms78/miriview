@@ -49,7 +49,7 @@ const CURB = new THREE.Color(0.005, 0.0055, 0.007), ROOF_LIP = new THREE.Color(0
 const TOWER_LEG = [0.42, 0.28]; // 지붕 위 탑 다리의 밝기(등 바로 밑 → 지붕). 밤 사진에서 다리는 옆 하늘보다 화면 값 50 쯤 밝다
 // LENS: 경기장을 비추는 등의 흰 렌즈 · LENS_WARM: 지붕 밑 · 복도 · 출입구 안쪽 등의 따뜻한 렌즈(그 밑의 빛 웅덩이 M.pool 과 같은 색조, 잠실만)
 const WALK_LAMP = new THREE.Color(0.55, 0.38, 0.2), AISLE = color('#8f9ab2'), STEP_RISER = color('#646d82'), LENS = new THREE.Color(2.6, 2.8, 3.2), LENS_WARM = new THREE.Color(3.4, 2.8, 2.0), DOOR = new THREE.Color(0.85, 0.92, 1.1), DOOR_LOW = new THREE.Color(0.13, 0.16, 0.23);
-const CREAM = KIND.cream[1].clone().multiplyScalar(0.2); // 잠실 출입구의 옆벽과 머리: 크림색 벽과 같은 콘크리트(표면 결과 줄눈을 같이 받는다)를 한 단 어둡게 — 밝으면 흰 문틀로 읽힌다
+const CREAM = KIND.cream[1].clone().multiplyScalar(0.12); // 잠실 출입구의 옆벽과 머리: 크림색 벽과 같은 콘크리트(표면 결과 줄눈을 같이 받는다)를 두 단 어둡게 — 밝으면 흰 문틀로 읽힌다. 디딤판보다는 밝게 둔다 — 그래야 conc 재질의 uHush · uAll 이 가까이 볼 때 한 번 더 낮춘다
 // 잠실 외벽(높이는 사진에서 갈비 간격 8m 로 잰 값): 벽 꼭대기에서 위 띠 0~2.0 · 틈 ~2.9 · 아래 띠 ~4.45, 그 밑은 안쪽으로 들어간다. deck 은 복도 바닥 높이.
 // eave 는 지붕 밑면이 뒷벽 자리에서 끝 열 바닥보다 높은 만큼(기둥 폭 · 앉은 사람과 견줘 잰 값) — 앞 끝에서 거기까지 16도로 낮아진다
 const JAM = { white: color('#93938d'), upper: 2, gap: 2.9, lower: 4.45, slope: 0.75, deep: 6.5, deck: 8, eave: 3.3 };
@@ -308,7 +308,7 @@ const BACK_SIDE = [[SEAT_W, BACK[0], 1, 0], [SEAT_W, BACK[1] - 0.07, Math.SQRT1_
 const BACK_CUT = [1, -1].map((sx) => { const [[ax, ay], [bx, by]] = BACK_SIDE.slice(1), nx = by - ay, ny = ax - bx; return [sx * nx, ny, nx * ax + ny * ay]; });
 const CELL = [[0.25, 0, BACK[1], -0.32, PAN[3], 0]]; // 좌석 칸: 옆자리까지 절반씩(좌석 간격 0.5m), 바닥부터 등받이 위까지
 
-// 의자 한 개(+Z 를 본다): 앉는 판 + 뒤로 기운 등받이(28삼각형). low 는 판 윗면·등받이 앞면·윗면 세 장(6삼각형, 양면 재질, 등받이 두께는 가까운 의자만큼).
+// 의자 한 개(+Z 를 본다): 앉는 판 + 뒤로 기운 등받이(20삼각형 — 좌석이 이만 개를 넘어 하나하나가 그대로 한 장의 시간이다. 판은 앞으로, 등받이는 아래로 얇아지는 쐐기라 옆이 한 장씩이고 판 밑은 없다. 옆을 빼면 의자 사이로 콘크리트가 빗살처럼 비친다). low 는 판 윗면·등받이 앞면·윗면 세 장(6삼각형, 양면 재질, 등받이 두께는 가까운 의자만큼).
 // 면마다 밝기를 꼭짓점 색으로 조금 굽는다(판 밑·등받이 뒤가 한 단 어둡다) — low 에서는 이것이 그림자를 대신한다
 function chairGeometry(low) {
   const M = mesher(), W = SEAT_W;
@@ -321,17 +321,15 @@ function chairGeometry(low) {
     quad([-W, bb, fb], [W, bb, fb], [W, bt, fu], [-W, bt, fu], nf, 1);
     quad([-W, bt, fu], [W, bt, fu], [W, bt, fu - th], [-W, bt, fu - th], [0, 1, 0], 1);
   } else {
-    quad([-W, y0, z1], [W, y0, z1], [W, y1, z1], [-W, y1, z1], [0, 0, 1], 0.85);
-    quad([-W, y0, z0], [W, y0, z0], [W, y0, z1], [-W, y0, z1], [0, -1, 0], 0.55);
-    for (const sx of [-1, 1]) quad([sx * W, y0, z0], [sx * W, y0, z1], [sx * W, y1, z1], [sx * W, y1, z0], [sx, 0, 0], 0.8);
+    for (const sx of [-1, 1]) M.tri([sx * W, y1, z0], [sx * W, y1, z1], [sx * W, y0, z0], [sx, 0, 0], gray(0.8));
     // 등받이: 위 두 모서리를 깎은 얇은 판. 앞면 법선은 옆으로 조금 벌려 판이 살짝 굽어 보인다
     const side = BACK_SIDE;
-    const at = ([x, y], sx, back) => { const h = (y - bb) / (bt - bb); return [sx * x, y, fb + ft * h - (back ? th : 0)]; };
+    const at = ([x, y], sx, back) => { const h = (y - bb) / (bt - bb); return [sx * x, y, fb + ft * h - (back && y > bb ? th : 0)]; };
     const face = (x, k) => n((0.3 * x) / W, k * nf[1], k * nf[2]), rim = (v, sx) => [sx * v[2], v[3], 0];
     for (let i = 0; i < 2; i++) {
       const a = side[i], b = side[i + 1];
       for (const k of [1, -1]) M.quad(at(a, -1, k < 0), at(a, 1, k < 0), at(b, 1, k < 0), at(b, -1, k < 0), face(-a[0], k), face(a[0], k), face(b[0], k), face(-b[0], k), gray(k > 0 ? 1 : 0.75));
-      for (const sx of [-1, 1]) M.quad(at(a, sx), at(b, sx), at(b, sx, true), at(a, sx, true), rim(a, sx), rim(b, sx), rim(b, sx), rim(a, sx), gray(i ? 1 : 0.8));
+      for (const sx of [-1, 1]) if (!i) M.tri(at(a, sx), at(b, sx), at(b, sx, true), [sx, 0, 0], gray(0.8)); else M.quad(at(a, sx), at(b, sx), at(b, sx, true), at(a, sx, true), rim(a, sx), rim(b, sx), rim(b, sx), rim(a, sx), gray(1));
     }
     quad(at(side[2], -1), at(side[2], 1), at(side[2], 1, true), at(side[2], -1, true), [0, 1, 0], 1);
   }
@@ -2814,8 +2812,9 @@ diffuseColor.rgb += vec3(0.05, 0.034, 0.018) * exp(-dot(ld, ld) / 14.0) * smooth
   }
   chairs.computeBoundingSphere();
   group.add(chairs);
-  // 가까운 의자: view 뒤 update 가 (날아가는 도중에) 한 번, 내 자리(구역 보기는 고른 구역 가운데) 40m 안 좌석(가까운 순 NEAR 개까지. low 는 덜 — fillNear)을 이 메시로 옮기고 먼 의자 메시에서는 0 크기로 숨긴다. 좌석 시야에서는 줄마다 디딤판 앞 모서리에 밝은 콘크리트 띠(nearEdge)
-  const NEAR = 2048; // 가장 큰 구역이 504석이라 양옆까지 든다. 하나에 128삼각형 — 더 늘리면 구역 101 의 한 장이 5ms 넘게 는다(4096 일 때 잰 값)
+  // 가까운 의자: view 뒤 update 가 (날아가는 도중에) 한 번, 내 자리 둘레(구역 보기는 고른 구역과 카메라 앞) 좌석(NEAR 개까지. low 는 덜 — fillNear)을 이 메시로 옮기고 먼 의자 메시에서는 0 크기로 숨긴다. 좌석 시야에서는 줄마다 디딤판 앞 모서리에 밝은 콘크리트 띠(nearEdge)
+  const NEAR = 1536; // 하나에 128삼각형 — 더 늘리면 한 장이 5ms 넘게 는다(4096 일 때 잰 값)
+  const NEAR_SECTION = 1024; // 구역 보기의 몫: 고른 구역(가장 큰 것이 504석)과 카메라 앞 — 44m 안이면 화면에서 의자가 14화소를 넘고(900 높이), 그런 의자가 구역마다 1000~1300석쯤이다
   const nearMat = low ? seatMat : seatMat.clone(), seatBase = seatMat.onBeforeCompile; // 플라스틱 결: 좌석 시야에서는 가까운 의자에만, 구역 보기에서는 고른 구역과 바로 옆에만(clone 은 onBeforeCompile 을 옮기지 않는다)
   if (surf) {
     const worn = (k) => (sh) => { seatBase(sh); wearSeat(sh, surf.u, k); }; // 같은 함수라야 three 가 셰이더 하나로 본다
@@ -2882,14 +2881,16 @@ diffuseColor.rgb += vec3(0.05, 0.034, 0.018) * exp(-dot(ld, ld) / 14.0) * smooth
     chairs.instanceMatrix.needsUpdate = true;
     if (ks) placeKit(-1);
   };
-  const fillNear = (q, me, si) => {
-    const R = low && me >= 0 ? 10 : 40, all = !low || me >= 0; // 휴대폰은 앞 몇 줄만, 구역 보기에서는 고른 구역(si)만
-    const c = new THREE.Color(), zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  // 좌석 시야(me ≥ 0): 내 자리 q 둘레 — 앞을 먼저, 등 뒤는 두 배 멀리 있는 셈으로. 구역 보기: 고른 구역 si 전부, 남는 몫은 카메라 q 가 보는 쪽(dir 에서 40도 안)의 가까운 자리부터 — 화면에 크게 보이는 의자들이다
+  const fillNear = (q, me, si, dir) => {
+    const c = new THREE.Color(), zero = new THREE.Matrix4().makeScale(0, 0, 0), R = me < 0 ? 44 : low ? 10 : 40, rank = [], f = dir ?? new THREE.Vector3(Math.sin(sb[me * 4 + 3]), 0, Math.cos(sb[me * 4 + 3])); // 휴대폰은 앞 몇 줄만, 구역 보기에서는 고른 구역만
     for (const i of nearIdx) chairs.setMatrixAt(i, atSeat(i));
-    const d2 = (i) => (sb[i * 4] - q[0]) ** 2 + (sb[i * 4 + 1] - q[1]) ** 2 + (sb[i * 4 + 2] - q[2]) ** 2;
-    nearIdx = [];
-    for (let i = 0; i < seatCount; i++) if (d2(i) < R * R && (all || seatAttr.array[i * 4] === si)) nearIdx.push(i);
-    nearIdx = nearIdx.sort((a, b) => d2(a) - d2(b)).slice(0, NEAR);
+    for (let i = 0; i < seatCount; i++) {
+      const [x, y, z] = [sb[i * 4] - q[0], sb[i * 4 + 1] - q[1], sb[i * 4 + 2] - q[2]], d2 = x * x + y * y + z * z, ahead = x * f.x + y * f.y + z * f.z;
+      if (me < 0 && seatAttr.array[i * 4] === si) rank.push([0, i]);
+      else if (d2 < R * R && (me >= 0 || (!low && ahead > 0.77 * Math.sqrt(d2)))) rank.push([me >= 0 && ahead < 0 ? d2 * 4 : d2, i]);
+    }
+    nearIdx = rank.sort((a, b) => a[0] - b[0]).slice(0, me < 0 ? NEAR_SECTION : NEAR).map((r) => r[1]);
     nearIdx.forEach((i, k) => {
       near.setMatrixAt(k, atSeat(i));
       nearEdge.setMatrixAt(k, nearM);
@@ -3162,7 +3163,7 @@ diffuseColor.rgb += vec3(0.05, 0.034, 0.018) * exp(-dot(ld, ld) / 14.0) * smooth
       const lo = Math.min(...sh.t) - span[0] < 1e-6, hi = span[1] - Math.max(...sh.t) < 1e-6, inner = g.joins && sh.curve === 'infield' && !here.canopy && lo !== hi;
       const [px, pz] = inner ? at(lo === up ? 1 : -1) : cut(at(sg0)) > 0.05 && cut(at(-sg0)) < cut(at(sg0)) ? at(-sg0) : at(sg0);
       surf?.load(); // 바닥 · 콘크리트 결은 구역 보기에서도 보인다
-      kitAt.next = [s.center, -1, model.sections.indexOf(s)]; // 고른 구역과 양옆은 가까운 의자로
+      kitAt.next = [[px, py, pz], -1, model.sections.indexOf(s), new THREE.Vector3(cx - px, cy - py, cz - pz).normalize()]; // 고른 구역과 양옆은 가까운 의자로
       cur.viewP = s.center;
       cur.viewF = [fx, fz];
       cur.open = open;
