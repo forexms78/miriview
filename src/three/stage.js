@@ -152,7 +152,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
         c = clamp(c, 0.0, 1.0);
         c = mix(c * 12.92, 1.055 * pow(c, vec3(0.41666)) - 0.055, step(0.0031308, c));
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-        c = mix(vec3(l), c, saturation);
+        float cyan = smoothstep(0.15, 0.3, c.g - c.r) * smoothstep(0.03, 0.08, c.b - c.g) * (1.0 - smoothstep(0.22, 0.32, c.b - c.g)); // 고를 수 있는 좌석 · 가리킨 구역의 색조만 — 파란 의자와 민트색 광고는 들지 않는다
+        c = mix(vec3(l), c, mix(saturation, max(saturation, 1.0), cyan)); // 상태 색은 채도를 빼지 않는다 — 화면 글자의 점과 같은 색으로 읽힌다
         c = (c - 0.5) * contrast + 0.5;
         c *= mix(tint, vec3(1.0), smoothstep(0.0, 0.55, l));
         c *= 1.0 - vignette * smoothstep(0.35, 1.0, length((vUv - 0.5) * vec2(1.25, 1.45)));
