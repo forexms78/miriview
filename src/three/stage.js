@@ -188,10 +188,10 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   compileIn(composer.renderTarget1, passes);
   compileIn(null, new THREE.Mesh(flat, grade.material)); // 화면에 바로 그리는 마지막 패스는 나가는 색 공간이 달라 셰이더도 다르다
   if (blit) { compileIn(avg, new THREE.Mesh(flat, grade.material)); compileIn(null, new THREE.Mesh(flat, blit.material)); }
-  function compileIn(target, what) {
+  function compileIn(target, what, into) {
     const rt = renderer.getRenderTarget();
     renderer.setRenderTarget(target);
-    renderer.compile(what, camera);
+    renderer.compile(what, camera, into);
     renderer.setRenderTarget(rt);
   }
   // 화면 톤: 지금 값(lk)이 목표(lkTo)를 따라간다
@@ -797,8 +797,9 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
         warm.traverse((o) => { if (o.isMesh) { own.set(o, o.material); o.material = gtao.normalMaterial; } });
         compileIn(composer.renderTarget2, warm);
         warm.fog = null; // 그림자는 안개 없이 굽는다
-        for (const [o, m] of own) if (o.castShadow && !Array.isArray(m)) o.material = o.customDepthMaterial ?? Object.assign(new THREE.MeshDepthMaterial(), { map: m.map ?? null, alphaMap: m.alphaMap ?? null, alphaTest: m.alphaTest, side: m.shadowSide ?? side[m.side] });
-        compileIn(composer.renderTarget2, warm);
+        const casters = Object.assign(new THREE.Group(), { children: [...own.keys()].filter((o) => o.castShadow && !Array.isArray(own.get(o))) }); // 그림자를 드리우는 것만 — 장면째 지으면 쓰지 않을 안개 없는 셰이더가 여덟 는다
+        for (const o of casters.children) { const m = own.get(o); o.material = o.customDepthMaterial ?? Object.assign(new THREE.MeshDepthMaterial(), { map: m.map ?? null, alphaMap: m.alphaMap ?? null, alphaTest: m.alphaTest, side: m.shadowSide ?? side[m.side] }); }
+        compileIn(composer.renderTarget2, casters, warm);
         for (const [o, m] of own) o.material = m;
       }
       // 처음 여는 사람은 셰이더를 GPU 쪽에서 새로 짓느라 0.4~3초가 든다. 다 지어질 때까지 앞 구장을 그리며 기다린다(3초까지만 — 그 뒤로는 되묻기가 기다린다)

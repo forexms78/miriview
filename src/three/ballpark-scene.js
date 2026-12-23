@@ -853,13 +853,19 @@ float underEave(vec3 w, float D, float eye, vec4 e) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight /= mix(1.0, max(1.0, max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)) / 1.15), uEaveOn * (1.0 - smoothstep(20.0, 30.0, length(vViewPosition))));\n#include <opaque_fragment>');
   };
   const capped = (sh) => { leaky(sh, leak('1.0')); dull(sh); }; // 가까운 탑의 빛을 60m 값에서 멈추기만 한다(leak)
+  // 반사 몫 k 는 유니폼이다 — 글자로 박으면 같은 셰이더를 값마다 따로 지어 첫 화면이 늦는다(빛 받는 셰이더 하나에 0.15초)
+  const glossed = (k) => (sh) => {
+    capped(sh);
+    sh.uniforms.uGloss = { value: k };
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uGloss;').replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= uGloss;\nmaterial.specularColorBlended *= uGloss;\nmaterial.specularF90 *= uGloss;');
+  };
   // 짙은 칠: 반사를 거의 끈다 — 스치는 각에서는 반사가 칠의 색보다 열 배 밝아 검은 백스크린과 남색 지붕이 회색 판으로 뜬다
-  const matte = (sh) => { capped(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= 0.05;\nmaterial.specularColorBlended *= 0.05;\nmaterial.specularF90 *= 0.05;'); };
+  const matte = glossed(0.05);
   // 모형 재질: 실물 색(낮 사진에서 콘크리트 REAL.conc 를 기준으로 잰 비율). roof 는 의자 받침이 받는 지붕 그늘
   const kitMat = (rgb, o, roof) => {
     const mat = standard({ vertexColors: true, color: new THREE.Color(...rgb), ...o });
     // 함수를 둘로 나눈다 — 같은 글을 쓰면 three 가 두 셰이더를 하나로 본다
-    mat.onBeforeCompile = !roof ? capped : (sh) => {
+    mat.onBeforeCompile = !roof ? glossed(1) : (sh) => {
       sh.uniforms.uRoof = roof;
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uRoof;\nvarying vec2 vPart;')
         // 의자 받침: 팔걸이(높이 0.6 위)와 컵 고리(앞쪽)만 밝은 회색이고 그 아래 다리는 짙은 회색(사진의 다리÷팔걸이: 같은 볕에서 0.63, 의자 그늘에서 0.2~0.25)
@@ -2481,7 +2487,9 @@ if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.dire
   const adMat = M.ad.count ? solid(M.ad.geometry(), standard({ map: adAtlas(jamsil), roughness: jamsil ? 0.5 : 0.6, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), false).material : null;
   // 잠실 파울 폴: 바로 뒤에 좌석이 있어 둥근 기둥으로 세우고, 노란 칠을 가라앉혀 탑 빛에 하얗게 타서 번지지 않게 한다
   if (jamsil) {
-    const pole = standard({ color: color('#e8c33a').multiplyScalar(0.3), roughness: 0.5 });
+    const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); // 흰 그림 한 점: 광고판과 셰이더를 나눠 쓴다 — 폴 하나 때문에 따로 지으면 첫 화면이 늦는다
+    white.needsUpdate = true;
+    const pole = standard({ map: white, color: color('#e8c33a').multiplyScalar(0.3), roughness: 0.5 });
     for (const fp of g.foulPoles) solid(new THREE.CylinderGeometry(0.14, 0.14, fp.height, 16).translate(fp.x, fp.height / 2, fp.z), pole);
   }
   // 잠실 구역 번호판(0.56 × 0.72m): 앞 밴드는 앞벽 안쪽에 좌석을 보고, 가로 통로 뒤 밴드는 유리 난간에 통로를 보고 붙는다. 벽과 난간보다 낮아 앞을 더 가리지 않는다.
@@ -2706,8 +2714,9 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   const NEAR = 4096, NEAR_R = low ? 6 : 40; // 휴대폰은 앞 몇 줄만
   const nearMat = low ? seatMat : seatMat.clone(), seatBase = seatMat.onBeforeCompile; // 플라스틱 결: 좌석 시야에서는 가까운 의자에만, 구역 보기에서는 고른 구역과 바로 옆에만(clone 은 onBeforeCompile 을 옮기지 않는다)
   if (surf) {
-    nearMat.onBeforeCompile = (sh) => { seatBase(sh); wearSeat(sh, surf.u, 1); };
-    seatMat.onBeforeCompile = (sh) => { seatBase(sh); wearSeat(sh, surf.u, 0); };
+    const worn = (k) => (sh) => { seatBase(sh); wearSeat(sh, surf.u, k); }; // 같은 함수라야 three 가 셰이더 하나로 본다
+    nearMat.onBeforeCompile = worn(1);
+    seatMat.onBeforeCompile = worn(0);
   }
   const near = new THREE.InstancedMesh(nearChairGeometry(), nearMat, NEAR);
   const nearSeat = new THREE.InstancedBufferAttribute(new Float32Array(NEAR * 4), 4);
@@ -2716,8 +2725,9 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   near.geometry.setAttribute('aLit', nearLit);
   near.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NEAR * 3), 3);
   // 띠: 좌석 칸 폭(0.5m) · 디딤판 앞 끝 4cm 윗면 + 챌판 위 3cm(좌석 자리는 열 가운데라 앞 끝이 +0.425 — 열 간격 0.9 인 층은 2.5cm 안쪽 윗면만 보인다)
-  const nearEdge = new THREE.InstancedMesh(mergeGeometries([new THREE.PlaneGeometry(0.5, 0.04).rotateX(-Math.PI / 2).translate(0, 0.004, 0.405), new THREE.PlaneGeometry(0.5, 0.03).translate(0, -0.015, 0.426)]), standard({ color: 0x8a93a8, roughness: 0.85 }), NEAR);
-  nearEdge.material.onBeforeCompile = capped;
+  const nearEdge = new THREE.InstancedMesh(mergeGeometries([new THREE.PlaneGeometry(0.5, 0.04).rotateX(-Math.PI / 2).translate(0, 0.004, 0.405), new THREE.PlaneGeometry(0.5, 0.03).translate(0, -0.015, 0.426)]), standard({ vertexColors: true, color: 0x8a93a8, roughness: 0.85 }), NEAR);
+  nearEdge.geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(nearEdge.geometry.attributes.position.count * 3).fill(1), 3)); // 흰 꼭짓점 색: 모형 재질과 셰이더를 나눠 쓴다
+  nearEdge.material.onBeforeCompile = glossed(1);
   near.count = nearEdge.count = 0;
   near.castShadow = near.receiveShadow = nearEdge.receiveShadow = true;
   nearEdge.visible = !low;
