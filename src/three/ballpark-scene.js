@@ -869,8 +869,8 @@ float underEave(vec3 w, float D, float eye, vec4 e) {
     mat.onBeforeCompile = !roof ? capped : (sh) => {
       sh.uniforms.uRoof = roof;
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uRoof;\nvarying vec2 vPart;')
-        // 의자 받침: 팔걸이(높이 0.6 위)와 컵 고리(앞쪽)만 밝은 회색이고 그 아래 다리는 짙은 회색(사진의 다리÷팔걸이: 같은 볕에서 0.63, 의자 그늘에서 0.2~0.25). 전체를 0.7배로 낮춰 의자보다 먼저 보이지 않게 한다
-        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(0.35, 0.7, max(smoothstep(0.595, 0.605, vPart.x), step(0.075, vPart.y)));');
+        // 의자 받침: 팔걸이(높이 0.6 위)와 컵 고리(앞쪽)만 밝은 회색이고 그 아래 다리는 짙은 회색(사진의 다리÷팔걸이: 같은 볕에서 0.63, 의자 그늘에서 0.2~0.25)
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(0.5, 1.0, max(smoothstep(0.595, 0.605, vPart.x), step(0.075, vPart.y)));');
       leaky(sh, leak(roofK('uRoof')));
       dull(sh);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vPart;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = position.yz;');
