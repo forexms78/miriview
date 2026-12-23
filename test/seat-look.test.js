@@ -670,10 +670,10 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
     real.sc.group.traverse((o) => { for (const mat of [o.material ?? []].flat()) if (mat.isMeshStandardMaterial) {
       const sh = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
       mat.onBeforeCompile(sh);
-      if (/material\.specularF90 \*= 0\.05;/.test(sh.fragmentShader)) shine.push(o.name);
+      if (/material\.specularF90 \*= uGloss;/.test(sh.fragmentShader) && sh.uniforms.uGloss.value === 0.05) shine.push(o.name);
       if (!/directLight\.color \*= pow\( min\( 1\.0, length\( spotLight\.position - geometryPosition \) \/ 60\.0 \), spotLight\.decay \);[^}]*RE_Direct\(/.test(sh.fragmentShader)) bare.push(o.name === 'block_plate' ? o.name : mat.map ? 'map' : mat.color.getHexString());
     } });
-    assert.deepEqual([...new Set(bare)].sort(), ['87711e', 'd3d3d3', 'map']);
+    assert.deepEqual([...new Set(bare)].sort(), ['d3d3d3', 'map']); // 폴도 흰 그림을 쓴다
     assert.ok(shine.includes('dugout_edge.steel'), '더그아웃 지붕 앞 테는 번지지 않는 칠');
     assert.ok(shine.includes('board_frame'), '짙은 칠의 반사를 끈다 — 켜 두면 백스크린과 더그아웃 지붕이 회색으로 뜬다');
   }
