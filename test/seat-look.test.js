@@ -897,7 +897,7 @@ test('잠실 둘레: 나무 · 가로등은 묶음 두셋이고 구장과 올림
     const found = []; sc.group.traverse((o) => { if (['trees', 'lamp_posts'].includes(o.name)) found.push(o); });
     assert.equal(found.length, n, id);
     for (const o of found) assert.ok(o.geometry.attributes.normal, `${o.name} 법선이 없으면 맞닿는 곳의 어둠이 통째로 까맣게 칠한다`);
-    if (id !== 'jamsil') { assert.equal(found[0].count, 54); continue; } // 광장 바깥 테와 주차장 녹지
+    if (id !== 'jamsil') { assert.equal(found[0].count, 54); continue; } // 셋씩 뭉친 열여덟 뭉치
     const tris = found.reduce((a, o) => a + ((o.geometry.index ?? o.geometry.attributes.position).count / 3) * o.count, 0);
     assert.ok(tris < (quality === 'high' ? 1e5 : 4e4), `${quality} 둘레 삼각형 ${tris}`);
     const m = new THREE.Matrix4(), p = new THREE.Vector3();
@@ -929,7 +929,7 @@ test('도시 건물: 잠실은 바닥이 길에 걸치지 않고, 다른 구장�
   }
   const hash = createHash('md5'), cm = (a) => Buffer.from(Int32Array.from(a, (v) => Math.round(v * 100)).buffer);
   for (const { id } of BALLPARKS) if (id !== 'jamsil') for (const quality of ['high', 'low']) { const { blocks, dots } = await city(id, quality); hash.update(cm(blocks.instanceMatrix.array)).update(cm(dots.array)); }
-  assert.equal(hash.digest('hex'), '298a7d869fa715accb8810507df9027c'); // 여덟 구장 배치 전부(1cm 까지) — 둘레 길 밖 36m 를 주차장으로 비운 배치. 일부러 바꿀 때만 고친다
+  assert.equal(hash.digest('hex'), '78bf79c14eaa96caced3a5899118388d'); // 여덟 구장 배치 전부(1cm 까지) — 둘레 길 밖 36m 는 주차장, 건물은 거기서 60m 더 물린 배치. 일부러 바꿀 때만 고친다
 });
 
 test('휴대폰 좌석 시야: 바로 앞 몇 줄만 두께 있는 의자로 바꾸고, 나오면 되돌린다', async () => {
