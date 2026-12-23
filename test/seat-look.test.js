@@ -57,6 +57,13 @@ for (const id of ['jamsil', 'gocheok']) {
     assert.ok(floor > 0.2 && floor < 1, `디딤판으로 고른 바닥 몫 ${floor}`);
     assert.equal(up.filter((v) => v > lo && v < hi).length, 0, '문턱에 걸친 바닥 색이 있다');
 
+    // 탑 그늘(aBowl): 지붕 밑 홈 뒤 1층은 깊고 지붕 없는 외야는 거의 없다. 빛의 45% 는 어디서나 남는다
+    let far;
+    sc.group.traverse((o) => { if (o.isInstancedMesh && o.name !== 'near' && o.geometry.attributes.aBowl) far = o; });
+    const dark = far.geometry.attributes.aBowl.array, at = far.instanceMatrix.array, mean = (f) => { const v = [...dark].filter((_, i) => f(at[i * 16 + 13], at[i * 16 + 14])); return v.reduce((x, y) => x + y, 0) / v.length; };
+    assert.ok(dark.every((v) => v >= 0 && v <= 0.5501), '탑 그늘이 0~0.55 밖이다');
+    if (id === 'jamsil') assert.ok(mean((y, z) => z > 15 && y < 8) > 0.35 && mean((y, z) => z < -105) < 0.1, `홈 뒤 ${mean((y, z) => z > 15 && y < 8)} · 외야 ${mean((y, z) => z < -105)}`);
+
     // 등 · 하늘빛의 색은 세 보기가 같다(한 경기장). 전체 보기에 도착하면 탑마다 세기가 고르다
     const lights = [];
     sc.group.traverse((o) => { if ((o.isSpotLight && o.userData.w !== undefined) || o.isHemisphereLight) lights.push(o); });
