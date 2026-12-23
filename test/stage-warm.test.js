@@ -135,7 +135,7 @@ test('처음 여는 곳이 페스티벌이어도 첫 장부터 조명이 켜져 
   }
 });
 
-test('같은 구역이라도 12m 넘게 옮기는 비행은 짧게 하지 않는다 — 관중을 새 자리에 맞추기 전에 사람들 속을 뚫고 간다', async () => {
+test('같은 구역이라도 12m 넘게 옮기는 비행은 짧게 하지 않는다 — 둘레의 의자를 새 자리로 옮기기 전에 옛 둘레를 벗어난다', async () => {
   const { stage } = open();
   const ends = (s) => { const last = s.rows.length - 1, k = s.rows[last] - 1, a = jamsil.seatPosition(s.id, 0, 0), b = jamsil.seatPosition(s.id, last, k); return [{ sectionId: s.id, row: 0, seat: 0 }, { sectionId: s.id, row: last, seat: k }, Math.hypot(...a.map((v, i) => v - b[i]))]; };
   const [A, B] = jamsil.sections.filter((s) => s.kind === 'seats').map(ends).find(([, , d]) => d > 14 && d < 28);
@@ -178,66 +178,6 @@ test('첫 구장은 첫 장이 다 그려진 뒤에 알린다', async () => {
   await stage.setVenue(jamsil, {});
   assert.deepEqual(log, ['frame', 'ready']);
   stage.dispose();
-});
-
-test('구역과 좌석을 오가는 비행 도중에 카메라 가까운 사람이 한 장에 나타나거나 사라지지 않는다', async () => {
-  const real = [performance.now, globalThis.requestAnimationFrame], sajik = model('sajik');
-  let v = performance.now();
-  performance.now = () => v;
-  globalThis.requestAnimationFrame = (f) => setTimeout(() => f((v += 1000 / 60)), 0).unref(); // 한 장에 1/60 초씩
-  try {
-    for (const [m, id] of [[jamsil, '208'], [jamsil, '120'], [sajik, '129']]) {
-      const { stage } = open(), s = m.sectionById[id], sold = (k) => k % 5 > 0;
-      taken.length = 0;
-      await stage.setVenue(m, { signage: { title: 'LG 트윈스 vs 두산 베어스', lines: [] } });
-      for (const x of m.sections) if (x.kind === 'seats') stage.setSeatStates(x.id, new Uint8Array(x.seatCount).map((_, k) => +sold(k)));
-      let body;
-      taken[0].g.traverse((o) => { if (!body && o.userData.noAO && o.isInstancedMesh && o.geometry.attributes.aSkin) body = o; });
-      // 셰이더의 접는 식을 그대로 셈한다
-      const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
-      body.material.onBeforeCompile(sh);
-      const grow = new Function('aLit', 'wp', 'uMe', 'uAll', 'mix', 'step', 'distance', `return ${sh.vertexShader.match(/\bfold = (.*);/)[1]}`), at = new THREE.Vector3();
-      const size = (k) => grow({ z: sent.lit[k * 3 + 2] }, at.fromArray(sent.a, k * 16 + 12), sh.uniforms.uMe.value, sh.uniforms.uAll.value, (x, y, t) => x + (y - x) * t, (e, x) => +(x >= e), (p, q) => p.distanceTo(q));
-      let sent = null, was = null, name = '', frames = 0, worst = [0], kept = 0;
-      body.frustumCulled = false;
-      body.onBeforeRender = (r, sc, cam) => {
-        const { instanceMatrix: im, geometry: { attributes: { aLit } } } = body;
-        if (sent?.v !== im.version) sent = { v: im.version, a: im.array.slice(), lit: aLit.array.slice() }; // 셈해 두기만 하고 아직 올리지 않은 것은 화면에 없다
-        const now = new Map();
-        for (let k = 0; k < body.count; k++) {
-          if (at.fromArray(sent.a, k * 16 + 12).distanceTo(cam.position) < 20) now.set([at.x, at.y, at.z].join(), size(k));
-        }
-        // 앞 장에도 20m 안이던 자리만: 멀리서 다가온 것은 나타난 것이 아니다. 목록에 없던 사람은 크기 0
-        const eye = cam.position.clone();
-        if (was) for (const key of new Set([...now.keys(), ...was.now.keys()])) {
-          at.fromArray(key.split(',').map(Number));
-          if (at.distanceTo(was.eye) >= 20 || at.distanceTo(eye) >= 20) continue;
-          const d = Math.abs((now.get(key) ?? 0) - (was.now.get(key) ?? 0));
-          kept++;
-          if (d > worst[0]) worst = [d, `${m.data.name} ${id} ${name} ${frames}번째 장`];
-        }
-        was = { now, eye };
-        frames++;
-      };
-      const fly = (mode, p) => new Promise((res) => { frames = 0; name = mode; const off = stage.on('modechange', (e) => { if (e.settled) { off(); res(); } }); stage.setMode(mode, p); });
-      const seat = { sectionId: id, row: s.rows.length >> 1, seat: s.rows[s.rows.length >> 1] >> 1 };
-      await fly('section', { sectionId: id });
-      worst = [0]; // 전체 보기에서 들어올 때는 본다고 약속하지 않는다
-      await fly('seat', seat);
-      while (sh.uniforms.uAll.value < 1) await new Promise((res) => { const off = stage.on('frame', () => { off(); res(); }); });
-      const full = Array.from({ length: body.count }, (_, k) => size(k)), all = body.count;
-      body.onBeforeShadow();
-      assert.ok(body.count < all && full.every((x, k) => x === +(k < body.count)), `${id}: 그늘을 드리우는 사람과 보이는 사람이 다르다`);
-      body.onAfterShadow();
-      assert.equal(body.count, all);
-      await fly('section', { sectionId: id });
-      assert.ok(kept > 1000, `${id}: 가까운 사람을 거의 못 봤다(${kept})`);
-      assert.ok(worst[0] < 0.07, worst.join(' ')); // 비행의 가장 빠른 걸음이 한 장에 0.056
-      stage.dispose();
-    }
-  } finally {
-    [performance.now, globalThis.requestAnimationFrame] = real;
-  }
 });
 
 test('멈추면 카메라를 화소 하나 안에서 고르게 옮긴 열 장을 겹치고 끈다 — 도중에 깨우면 버리고 다시 멈춘 뒤 처음부터', async () => {

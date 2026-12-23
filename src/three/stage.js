@@ -443,7 +443,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     const dist = from.pos.distanceTo(restPose().pos);
     // 구역·좌석 사이는 서로 보이는 자리라 곧게 간다(솟아올랐다 내려오면 지붕을 뚫고 지나가 한 프레임이 하얗게 튄다)
     // 옆 좌석으로 옮기는 것만 짧게(0.6초), 나머지는 거리에 따라 0.8~1초 — 장면이 빛을 옮기는 시간(ballpark-scene 의 FLY)도 여기에 맞춰져 있다.
-    // 12m 는 자리 둘레에 관중을 비워 둔 거리(ballpark-scene 의 CLEAR)다. 더 멀리 짧게 날면 관중을 새 자리에 맞춰 바꾸기(0.4초) 전에 사람들 속을 뚫고 간다
+    // 12m 는 자리 둘레에 실물 의자를 놓는 거리(ballpark-scene 의 kitAt)다. 더 멀리 짧게 날면 의자를 새 자리로 옮기기(0.35초) 전에 옛 둘레를 벗어난다
     anim = { from, t0: performance.now(), dur: (wasLook && look && dist < 12 ? 600 : 800) + 200 * clamp(dist / 300, 0, 1), flat: wasNear && !!view, hook: wasLook !== !!look && !(wasNear && !!view) && (sc.hook ?? 90) };
     emit('modechange', { mode, settled: false });
   }
