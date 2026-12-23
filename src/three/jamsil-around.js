@@ -73,6 +73,56 @@ export const jamsilBlocks = [...SKYLINE, ...BLOCKS.flatMap(([p, h]) => {
   return [[...at(0.5), u1 - u0, h, v1 - v0, yaw], ...(h > 15 ? [0.27, 0.71].map((k) => [...at(k), 6, h + 3.6, Math.min(5, v1 - v0), yaw]) : [])];
 })];
 
+// 나무 묶음: near 는 54면, rest 는 15면 한 메시씩. 자리 [x, z, 반지름], 등 { x, z, on, rgb }
+export function grove(near, rest, lamps, rnd) {
+  // 잎: 자리마다 다른 잔 덩이(0.6m · 0.25m)로 밝기를 가르고, 옆으로 도는 가장자리는 덩이 사이를 뚫어 둥근 윤곽을 잎 뭉치로 흩는다(그림도 삼각형도 늘지 않는다)
+  const leafy = new THREE.MeshBasicMaterial({ vertexColors: true });
+  leafy.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLeaf, vOut;').replace('#include <begin_vertex>', `#include <begin_vertex>
+vec4 lw = modelMatrix * instanceMatrix * vec4(position, 1.0);
+vLeaf = lw.xyz; vOut = mat3(instanceMatrix) * normal;`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vLeaf, vOut;
+float leafH(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float leafN(vec3 p) { vec3 i = floor(p), f = fract(p); f *= f * (3.0 - 2.0 * f);
+  return mix(mix(mix(leafH(i), leafH(i + vec3(1,0,0)), f.x), mix(leafH(i + vec3(0,1,0)), leafH(i + vec3(1,1,0)), f.x), f.y), mix(mix(leafH(i + vec3(0,0,1)), leafH(i + vec3(1,0,1)), f.x), mix(leafH(i + vec3(0,1,1)), leafH(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+float leaf = 0.55 * leafN(vLeaf * 1.7) + 0.45 * leafN(vLeaf * 4.3), rim = abs(dot(normalize(vOut), normalize(cameraPosition - vLeaf)));
+if (rim < 1.3 * (1.0 - leaf) - 0.25) discard;
+diffuseColor.rgb *= mix(0.45, 1.5, smoothstep(0.25, 0.75, leaf));`);
+  };
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), k = new THREE.Color(), v = new THREE.Vector3();
+  // 구장 둘레 NEAR m 안은 54면, 그 밖과 폰은 15면(보이지 않는 밑면은 뺐다). 자리로 가르니 비행 중에 바뀌지 않는다
+  return [near, rest].filter((list) => list.length).map((list, far) => {
+    const ball = new THREE.IcosahedronGeometry(1, near.length && !far ? 1 : 0).attributes.position, at = [], out = [], shade = [];
+    for (let i = 0; i < ball.count; i += 3) {
+      if (ball.getY(i) + ball.getY(i + 1) + ball.getY(i + 2) < -1.05) continue;
+      for (let n = i; n < i + 3; n++) {
+        v.fromBufferAttribute(ball, n);
+        const lump = Math.sin(v.x * 4.1 + v.z * 2.3 + 0.7) * Math.cos(v.y * 3.7 - v.z * 4.3) + 0.6 * Math.sin(v.z * 6.1 - v.x * 3.3 + v.y * 2), g = (0.24 + 0.76 * Math.max(0, v.y * 0.5 + 0.5) ** 1.5) * (0.85 + 0.25 * lump); // 가지 덩이가 울퉁불퉁하고, 아래와 덩이 사이가 어둡다
+        out.push(v.x, v.y, v.z); v.multiplyScalar(1 + 0.2 * lump); at.push(v.x, v.y * 0.9, v.z); shade.push(g, g, g);
+      }
+    }
+    const crown = new THREE.BufferGeometry();
+    crown.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+    crown.setAttribute('normal', new THREE.Float32BufferAttribute(out, 3)); // 재질은 안 쓰지만 맞닿는 곳의 어둠(GTAO)이 읽는다 — 없으면 나무가 통째로 새까매진다
+    crown.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
+    const wood = new THREE.InstancedMesh(crown, leafy, list.length);
+    list.forEach(([x, z, r], i) => {
+      const e = [0.09, 0.11, 0.15]; // 밤하늘과 도시의 옅은 빛
+      for (const l of lamps) { const d2 = (l.x - x) ** 2 + (l.z - z) ** 2; if (d2 < 1600 && l.on) for (let n = 0; n < 3; n++) e[n] += ((l.rgb[n] / 255) ** 2.2 * l.on * 32) / (d2 + 70); }
+      const leaf = 0.8 + 0.5 * rnd();
+      wood.setMatrixAt(i, m.compose(v.set(x, r * 1.35, z), q.setFromAxisAngle(UP, rnd() * 6.28), new THREE.Vector3(r, r * (0.9 + 0.5 * rnd()), r)));
+      wood.setColorAt(i, k.setRGB(0.12 * e[0] * leaf, 0.18 * e[1] * leaf, 0.1 * e[2] * leaf));
+    });
+    wood.name = 'trees';
+    return wood;
+  });
+}
+// 세워 둔 차 한 대를 땅 그림에 그린다
+const CAR = ['#3a3d45', '#2a2d34', '#45484f', '#0a0c11', '#101319', '#1a2234', '#2c1a1c'];
+export function parked(c, x, z, yaw, rnd) { c.save(); c.translate(x, z); c.rotate(yaw); c.fillStyle = CAR[Math.floor(rnd() * CAR.length)]; c.fillRect(-0.9, -2.2, 1.8, 4.4); c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(-0.75, -0.9, 1.5, 1.9); c.restore(); }
+
 // 땅 그림(발광 지도 한 장)을 c 에 그리고 가로등 · 나무 · 이웃 건물을 돌려준다. c 의 눈금은 장면의 m. beyond(x, z): 경기장 벽에서 떨어진 거리
 export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, face, col }) {
   const path = (p, close) => { c.beginPath(); p.forEach(([x, z], i) => (i ? c.lineTo(x, z) : c.moveTo(x, z))); if (close) c.closePath(); };
@@ -113,7 +163,6 @@ export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, 
   for (const [x, z, ux, uz, len] of [[-172, -97, 0.9, -0.44, 22], [35, -231, -0.42, -0.9, 34], [66, -212, 0.9, -0.35, 12], [-203, -160, 0.9, -0.44, 12], [-80, 92, 0.9, -0.44, 20], [-90, 158, 0.7, 0.7, 15]]) zebra(x, z, ux, uz, len, 2);
   c.beginPath(); c.arc(...CIRCLE, 19, 0, 7); c.fillStyle = '#0d1017'; c.fill(); c.beginPath(); c.arc(...CIRCLE, 10, 0, 7); c.fillStyle = '#0c1512'; c.fill(); c.lineWidth = 0.8; c.strokeStyle = '#2a2e38'; c.stroke();
   // 세워 둔 차: 주차장마다 줄 방향과 찬 만큼이 다르다
-  const CAR = ['#3a3d45', '#2a2d34', '#45484f', '#0a0c11', '#101319', '#1a2234', '#2c1a1c'];
   [[0.42, 0.9, 0.72], [0.97, -0.24, 0.6], [0.38, 0.92, 0.5], [0.385, 0.923, 0.26]].forEach(([ux, uz, full], k) => {
     const p = LOTS[k], xs = p.map((q) => q[0]), zs = p.map((q) => q[1]), mx = (Math.min(...xs) + Math.max(...xs)) / 2, mz = (Math.min(...zs) + Math.max(...zs)) / 2, H = Math.hypot(Math.max(...xs) - mx, Math.max(...zs) - mz);
     for (let v = -H, row = 0; v < H; v += row++ % 2 ? 11.5 : 5.4) for (let u = -H; u < H; u += 2.6) {
@@ -121,7 +170,7 @@ export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, 
       if (!inside(p, x, z) || !inside(p, x - uz * 3, z + ux * 3) || !inside(p, x + uz * 3, z - ux * 3)) continue;
       line([[x + ux * 1.3 - uz * 2.4, z + uz * 1.3 + ux * 2.4], [x + ux * 1.3 + uz * 2.4, z + uz * 1.3 - ux * 2.4]], 0.18, 'rgba(150,156,168,0.22)');
       if (rnd() > full * (1.15 + Math.sin(x * 0.043 + 2 * Math.sin(z * 0.031)) * 1.1)) continue; // 드나드는 데 가까운 쪽부터 몰려 찬다
-      c.save(); c.translate(x, z); c.rotate(Math.atan2(uz, ux)); c.fillStyle = CAR[Math.floor(rnd() * CAR.length)]; c.fillRect(-0.9, -2.2, 1.8, 4.4); c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(-0.75, -0.9, 1.5, 1.9); c.restore();
+      parked(c, x, z, Math.atan2(uz, ux), rnd);
     }
   });
 
@@ -153,22 +202,6 @@ export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, 
   // 그림 끝은 불 꺼진 땅으로 잦아든다(그림 밖은 가장자리 색이 이어진다)
   const edge = c.createRadialGradient(center[0], center[2], R * 0.74, center[0], center[2], R * 0.985); edge.addColorStop(0, 'rgba(5,10,27,0)'); edge.addColorStop(1, 'rgba(5,10,27,1)'); c.fillStyle = edge; c.fillRect(center[0] - R, center[2] - R, 2 * R, 2 * R);
 
-  // 잎: 자리마다 다른 잔 덩이(0.6m · 0.25m)로 밝기를 가르고, 옆으로 도는 가장자리는 덩이 사이를 뚫어 둥근 윤곽을 잎 뭉치로 흩는다(그림도 삼각형도 늘지 않는다)
-  const leafy = new THREE.MeshBasicMaterial({ vertexColors: true });
-  leafy.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLeaf, vOut;').replace('#include <begin_vertex>', `#include <begin_vertex>
-vec4 lw = modelMatrix * instanceMatrix * vec4(position, 1.0);
-vLeaf = lw.xyz; vOut = mat3(instanceMatrix) * normal;`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vLeaf, vOut;
-float leafH(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float leafN(vec3 p) { vec3 i = floor(p), f = fract(p); f *= f * (3.0 - 2.0 * f);
-  return mix(mix(mix(leafH(i), leafH(i + vec3(1,0,0)), f.x), mix(leafH(i + vec3(0,1,0)), leafH(i + vec3(1,1,0)), f.x), f.y), mix(mix(leafH(i + vec3(0,0,1)), leafH(i + vec3(1,0,1)), f.x), mix(leafH(i + vec3(0,1,1)), leafH(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-float leaf = 0.55 * leafN(vLeaf * 1.7) + 0.45 * leafN(vLeaf * 4.3), rim = abs(dot(normalize(vOut), normalize(cameraPosition - vLeaf)));
-if (rim < 1.3 * (1.0 - leaf) - 0.25) discard;
-diffuseColor.rgb *= mix(0.45, 1.5, smoothstep(0.25, 0.75, leaf));`);
-  };
   // ---- 나무: 숲은 빽빽하게, 가로수는 줄로. 가까운 등의 빛을 받은 만큼 밝다(발광 지도와 같은 셈 — 등은 조명으로 켜지 않는다) ----
   const trees = [], tree = (x, z, r) => { if (beyond(x, z) > r + 6 && !ROADS.some(([p, w]) => off(p, x, z) < w / 2 + 1.5) && !blocked(x, z) && Math.hypot(x - GYM[0], z - GYM[1]) > GYM[2] + 5 && Math.hypot(x - MAIN[0], z - MAIN[1]) > MAIN[2] + 5) trees.push([x, z, r]); };
   for (const p of WOODS) {
@@ -180,33 +213,7 @@ diffuseColor.rgb *= mix(0.45, 1.5, smoothstep(0.25, 0.75, leaf));`);
   }
   for (const [p, every] of ROWS) along(p, every, 0.2, 0, (x, z) => tree(x, z, 2.3 + 1.2 * rnd()));
   for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) tree(-132 + i * 9.5 + j * 4.3, -78 - i * 4.7 + j * 9 - 14, 2 + 0.6 * rnd()); // 역 앞 광장의 나무 격자
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), k = new THREE.Color(), v = new THREE.Vector3();
-  // 구장 둘레 NEAR m 안은 54면, 그 밖과 폰은 15면(보이지 않는 밑면은 뺐다). 자리로 가르니 비행 중에 바뀌지 않는다
-  const near = low ? [] : trees.filter(([x, z]) => beyond(x, z) < NEAR), woods = [near, trees.filter((t) => !near.includes(t))].filter((list) => list.length).map((list, far) => {
-    const ball = new THREE.IcosahedronGeometry(1, near.length && !far ? 1 : 0).attributes.position, at = [], out = [], shade = [];
-    for (let i = 0; i < ball.count; i += 3) {
-      if (ball.getY(i) + ball.getY(i + 1) + ball.getY(i + 2) < -1.05) continue;
-      for (let n = i; n < i + 3; n++) {
-        v.fromBufferAttribute(ball, n);
-        const lump = Math.sin(v.x * 4.1 + v.z * 2.3 + 0.7) * Math.cos(v.y * 3.7 - v.z * 4.3) + 0.6 * Math.sin(v.z * 6.1 - v.x * 3.3 + v.y * 2), g = (0.24 + 0.76 * Math.max(0, v.y * 0.5 + 0.5) ** 1.5) * (0.85 + 0.25 * lump); // 가지 덩이가 울퉁불퉁하고, 아래와 덩이 사이가 어둡다
-        out.push(v.x, v.y, v.z); v.multiplyScalar(1 + 0.2 * lump); at.push(v.x, v.y * 0.9, v.z); shade.push(g, g, g);
-      }
-    }
-    const crown = new THREE.BufferGeometry();
-    crown.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
-    crown.setAttribute('normal', new THREE.Float32BufferAttribute(out, 3)); // 재질은 안 쓰지만 맞닿는 곳의 어둠(GTAO)이 읽는다 — 없으면 나무가 통째로 새까매진다
-    crown.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
-    const wood = new THREE.InstancedMesh(crown, leafy, list.length);
-    list.forEach(([x, z, r], i) => {
-      const e = [0.09, 0.11, 0.15]; // 밤하늘과 도시의 옅은 빛
-      for (const l of lamps) { const d2 = (l.x - x) ** 2 + (l.z - z) ** 2; if (d2 < 1600 && l.on) for (let n = 0; n < 3; n++) e[n] += ((l.rgb[n] / 255) ** 2.2 * l.on * 32) / (d2 + 70); }
-      const leaf = 0.8 + 0.5 * rnd();
-      wood.setMatrixAt(i, m.compose(v.set(x, r * 1.35, z), q.setFromAxisAngle(UP, rnd() * 6.28), new THREE.Vector3(r, r * (0.9 + 0.5 * rnd()), r)));
-      wood.setColorAt(i, k.setRGB(0.12 * e[0] * leaf, 0.18 * e[1] * leaf, 0.1 * e[2] * leaf));
-    });
-    wood.name = 'trees';
-    return wood;
-  });
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), near = low ? [] : trees.filter(([x, z]) => beyond(x, z) < NEAR), woods = grove(near, trees.filter((t) => !near.includes(t)), lamps, rnd);
   // ---- 가로등 기둥 ----
   const post = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.11, 1, 5, 1, true).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0x10131a }), lamps.length);
   lamps.forEach((l, i) => post.setMatrixAt(i, m.compose(v.set(l.x, 0, l.z), q.identity(), new THREE.Vector3(1, l.h, 1))));
