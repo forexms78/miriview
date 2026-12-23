@@ -4,8 +4,8 @@
 // 그리는 법 — 실제 형상에 실제 조명(three 의 표준 재질 · 스포트 · 그림자). 밝기를 그림에 굽지 않는다(예외는 맨 아래 줄)
 //   형상   스탠드는 줄마다 디딤판+챌판 계단, 좌석은 전부 인스턴스 의자(앉는 판+등받이), 통로는 반 단 계단, 출입구 상자,
 //          층 앞 난간, 층 사이 불 켜진 유리 방 띠, 지붕(짙은 색유리 판 + 밑면 + 트러스 + 등 기구),
-//          맨 뒷줄 뒤의 두꺼운 테(RIM) + 안쪽 모서리 빛 선, 외벽(세로 리브가 있는 어두운 판 + 흰 점선 조명 띠 세 줄 + 어두운 유리 + 출입문),
-//          조명탑 격자, 광장(포장면 · 두 줄 가로등 · 깃대) + 둘레 도로와 표지등, 도시 건물 상자
+//          맨 뒷줄 뒤의 두꺼운 테(RIM), 외벽(세로 리브가 있는 콘크리트 + 층마다 가는 빛줄 + 어두운 유리 + 출입문),
+//          조명탑 격자, 광장(포장면 · 두 줄 가로등 · 깃대) + 둘레 도로, 도시 건물 상자
 //   조명   경기장의 밤 — 주광은 조명탑 자리에서 그라운드를 겨눈 스포트(TOWER, 여섯 기까지 · 1루 쪽이 세다). 그라운드가 가장 밝고 스탠드는 맞은편 탑 빛을 비스듬히 받는다
 //          + 아주 약한 달빛(방향광, 그림자 없음) + 옅은 반구광(HEMI). 모드마다 전체 세기가 다르고(DIM · HEMI · DOWN · AREA — 탑은 어느 보기에서도 켜져 있다), 가까이 보는 두 보기에서는 탑끼리의 몫도 바뀐다(wSeat)
 //          구역·좌석 보기에서는 wallSpot(가장 가까운 지붕 기구 → 뒷벽) · areaSpot(보는 자리 둘레 좌석 줄) · downLight(곧게 내려오는 옅은 빛)이 켜진다
@@ -18,7 +18,7 @@
 //          가까운 좌석 어둠과 발광 끔(카메라에서 25~90m — 거리로 정해, 좌석에서 날아오르는 첫 프레임에 앞 좌석이 하얗게 타지 않는다. 가까이 보는 동안과 나가는 비행에만 걸고 전체 보기에 도착하면 푼다, uGate), 돔 천장 등 고리와 안쪽 벽의 빛(uLit), 담장 패드 무늬, 방 안벽 밝기, 도시 창 불빛 대시
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CAP, loadKit, loadPlayers, kitPlayers, lineup, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, kitDugout, railFits, towerY, LEG_X, LEG_TOP } from './kit.js';
+import { CAP, MID, loadKit, loadPlayers, kitPlayers, lineup, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, kitDugout, railFits, towerY, LEG_X, LEG_TOP } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
 import { grove, jamsilAround, jamsilBlocks, jamsilOpen, jamsilRoad, parked } from './jamsil-around.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
@@ -1152,8 +1152,8 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
   drawRibbon(rx, 2048, 64, signage);
   const lowest = g.tiers.filter((t) => t.curve === 'infield').sort((a, b) => a.bands[0].d[0] - b.bands[0].d[0])[0];
   // 외벽 한 구간(바깥 자리 out, 높이 top): 땅에서 꼭대기까지 막힌 중성 회색 콘크리트(M.face — 광장 가로등 빛을 꼭짓점마다 받아 아래쪽이 밝고 위로 가라앉는다) + 2m 마다 세로 리브(8m 마다 굵은 기둥)
-  // + 층마다 내민 슬래브 턱과 그 위로 건물을 끊김 없이 두르는 가늘고 밝은 점선(낮은 벽은 두 줄) + 턱 사이 칸마다 어두운 유리(skybox 면 맨 위 칸은 불 켜진 스카이박스 창)
-  // + 24m 마다 오목한 출입문(문설주 · 처마 · 따뜻한 안쪽 빛 — 문 자리는 doors 에 모아 광장 바닥에 새는 빛을 그린다)과 그 양옆 매점 창 + 48m 마다 밖으로 내민 계단실(세로 유리 틈 너머 꺾인 계단) + 꼭대기 난간(rail)
+  // + 층마다 내민 슬래브 턱과 그 위로 건물을 끊김 없이 두르는 가는 빛줄 + 턱 사이 칸마다 어두운 유리(skybox 면 맨 위 칸은 불 켜진 스카이박스 창)
+  // + 24m 마다 오목한 출입문(문설주 · 처마 · 따뜻한 안쪽 빛 — 문 자리는 doors 에 모아 광장 바닥에 새는 빛을 그린다)과 그 양옆 매점 창 + 꼭대기 난간(rail)
   const wallLit = []; // 외벽 유리가 앞 바닥에 흘리는 빛의 자리 [x, z, 따뜻한 로비인지]
   const doors = [], STRIP = KIND.strip[1].clone().multiplyScalar(2.2), GLASS = [[0.008, 0.012, 0.022], [0.012, 0.018, 0.03], [0.006, 0.009, 0.016], [0.01, 0.015, 0.026], [0.03, 0.027, 0.022]].map((c) => new THREE.Color(...c));
   const WARM = [[0.26, 0.16, 0.07], [0.17, 0.1, 0.045], [0.32, 0.2, 0.09], [0.02, 0.018, 0.016], [0.22, 0.14, 0.065]].map((c) => new THREE.Color(...c)); // 안의 따뜻한 불빛(칸마다 조금씩, 꺼진 칸도 섞인다)
@@ -1170,10 +1170,10 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
     if (t1 - t0 < 1e-4) return;
     const ts = tSamples(g, curve, t0, t1, out, 2), bay = (k) => Math.floor(k / 4), w = out - 0.45;
     const n = (top > 13 ? 3 : 2) + (era === 2 ? 1 : 0), yAt = (i) => 1.2 + ((top - 1.2) * i) / (n + 1), GH = 3.4, lip = 0.6; // 턱은 리브보다 앞이라 빛줄이 리브에 끊기지 않는다
-    // 주 출입구: 홈 뒤(내야 곡선 t 0.5 자리에서 벽을 따라 ±16m — t 는 바깥으로 갈수록 홈 뒤에서 성기다) — 땅에서 꼭대기 밑까지 불 켜진 유리 로비, 6m 높이의 큰 처마, 벽 위로 4m 솟은 머리
+    // 주 출입구: 홈 뒤(내야 곡선 t 0.5 자리에서 벽을 따라 ±16m — t 는 바깥으로 갈수록 홈 뒤에서 성기다) — 땅에서 꼭대기 밑까지 불 켜진 유리 로비, 6m 높이의 큰 처마
     const hc = g.pointAt(curve, 0.5, out), mainK = ts.map((t) => curve === 'infield' && !g.dome && Math.hypot(g.pointAt(curve, t, out).x - hc.x, g.pointAt(curve, t, out).z - hc.z) < 16);
     const main = (k) => !!(mainK[k] && mainK[k + 1]);
-    // 돔 구장은 외벽이 돔 1층 유리 안에 들어 있어 밖으로 내미는 문·계단실이 없다
+    // 돔 구장은 외벽이 돔 1층 유리 안에 들어 있어 밖으로 내미는 문이 없다
     const gate = (k) => !g.dome && !main(k) && bay(k) % 3 === 1 && (k % 4 === 1 || k % 4 === 2), shop = (k) => !g.dome && !main(k) && bay(k) % 3 === 1 && (k % 4 === 0 || k % 4 === 3);
     // 벽 줄: 땅 · 처마 높이 · 층 턱마다, 4m 넘는 줄은 더 나눈다(빛을 꼭짓점마다 구우니 높이로 고르게 나뉘어야 한다)
     const Y = [0];
@@ -1194,17 +1194,17 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
       const pane = (k) => era !== 1 || (skybox && i === n) || k % 4 === 1 || k % 4 === 2;
       if (!jamsil && g1 - g0 > 1.2) segs.push({ a: [w + 0.03, g1], b: [w + 0.03, g0], kind: 'strip', on: (k) => (main(k) || !pane(k) ? null : skybox && i === n ? WARM[(k * 3 + bay(k)) % WARM.length] : GLASS[(bay(k) * 7 + i * 3) % GLASS.length]) });
     }
-    // 턱 앞을 끊김 없이 두르는 가는 빛줄 — 층마다 하나. 잠실은 턱 사이를 채운 어두운 유리 한 장(세로 칸은 2m 리브가 나눈다)과 맨 위 복도 바닥 끝의 빛줄이 더 있다
+    // 턱 앞을 끊김 없이 두르는 가는 빛줄 — 층마다 하나. 잠실은 턱 사이를 채운 어두운 유리 한 장(세로 칸은 2m 리브가 나눈다)과 맨 위 복도 바닥 끝의 빛줄이 더 있다(맨 위 유리는 처마 띠 밑에서 멈춘다)
     for (let i = 1; i <= (jamsil ? n + 1 : n); i++) {
       const y = i > n ? top + 0.5 : yAt(i), free = (k) => !main(k) && !(door(k) && (jamsil ? i === 1 : y - 0.75 < GH + 0.3));
-      if (jamsil) segs.push({ a: [w + 0.03, y - 0.8], b: [w + 0.03, yAt(i - 1) + 0.05], kind: 'strip', on: (k) => (free(k) ? GLASS[0] : null) });
+      if (jamsil) segs.push({ a: [w + 0.03, i > n ? top - 1.15 : y - 0.8], b: [w + 0.03, yAt(i - 1) + 0.05], kind: 'strip', on: (k) => (free(k) ? GLASS[0] : null) });
       if (i > n) segs.push(...ledge(y));
       segs.push({ a: [w + lip + 0.02, y - 0.4], b: [w + lip + 0.02, y - 0.58], kind: 'strip', on: (k) => (free(k) ? WALL_LINE : null) });
     }
     segs.push({ a: [w + 0.03, GH], b: [w + 0.03, 0], kind: 'strip', on: (k) => (gate(k) ? GATE : null) }, { a: [w + 0.03, 2.7], b: [w + 0.03, 1.0], kind: 'strip', on: (k) => (shop(k) ? WARM[(k + bay(k)) % 3] : null) });
     if (rail) segs.push(...rect(w - 0.1, top + 1.05, 0.06, 0.06, 'rail'));
     segs.push({ a: [w + 0.04, top - 0.25], b: [w + 0.04, top - 1.15], kind: 'facade', on: notMain(CROWN) }); // 구단 색으로 칠한 처마 띠(빛나지 않는다 — 광장 빛을 받는 외벽 면)
-    // 주 출입구: 유리 로비(층 턱 뒤 — 층마다 슬래브가 비친다) · 큰 처마(윗면 · 앞 · 밑면) · 솟은 머리(아래 리브 고리의 상자) 앞의 구단 색 칠
+    // 주 출입구: 유리 로비(층 턱 뒤 — 층마다 슬래브가 비친다) · 큰 처마(윗면 · 앞 · 밑면)
     const onMain = (c) => (k) => (main(k) ? c : null);
     segs.push(
       { a: [w + 0.02, top - 1.4], b: [w + 0.02, 0.2], kind: 'strip', on: (k) => (main(k) ? LOBBY[k % 2] : null) }, // 층 턱이 앞을 가로지른다
@@ -1300,7 +1300,7 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
         if (!low) sweep(M, g, tier.curve, gs, [{ a: [gd, yw], b: [gd, yt], kind: 'glass', on: (k) => (open(k) ? null : KIND.glass[1]) }]);
         sweep(M, g, tier.curve, gs, rect(gd, yt + 0.025, 0.05, 0.05, 'glassCap').map((r) => ({ ...r, on: (k) => (open(k) ? null : KIND.glassCap[1]) })));
       });
-      // 뒷벽 윗면(테) 안쪽 모서리의 가는 빛 선, 층 사이 내민 턱 위의 흰 점선
+      // 뒷벽 윗면(테)
       if (outer) {
         const open = (c) => (k) => (cn && ts[k] >= cn.t[0] && ts[k] < cn.t[1] ? null : c(k)), o = segs.out, y = segs.top;
         // 안쪽 그늘에서 시작하는 바닥(3m 마다 이음매) + 허리 높이의 어두운 바깥 난간벽 + 난간벽 안쪽에 24m 마다 붙은 등
@@ -1622,9 +1622,9 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
   };
   landmarks[model.id]?.();
   const plainSlope = (l, kind, yFront, into = M) => {
-    const dark = into === M && kind === 'screen', segs = [], col = into === M ? undefined : gray(0.007); // dark: 다른 구장의 중견수 뒤 판 — 빛을 받지 않는 외야 테의 어두운 바닥을 쓴다(칠은 탑 빛에 회색 판으로 뜬다). 잠실 백스크린의 검은 칠: 사진(2017)에서 잔디 밝기의 0.1 배
+    const dark = into === M && kind === 'screen', segs = [], col = dark ? KIND.deck[1] : into === M ? undefined : gray(0.007); // dark: 다른 구장의 중견수 뒤 판 — 빛을 받지 않는 고른 어두운 색(칠은 탑 빛에 회색 판으로 뜬다). 잠실 백스크린의 검은 칠: 사진(2017)에서 잔디 밝기의 0.1 배
     let cur = [l.d[0] - 0.3, 0];
-    const to = (d, y, k) => { segs.push({ a: cur, b: [d, y], kind: dark ? 'deck' : k, col: k === 'screen' ? col : undefined }); cur = [d, y]; };
+    const to = (d, y, k) => { segs.push({ a: cur, b: [d, y], kind: dark ? 'strip' : k, col: dark || k === 'screen' ? col : undefined }); cur = [d, y]; };
     to(cur[0], yFront, 'wall');
     to(l.d[0], yFront, 'cap');
     to(l.d[0], l.y[0], 'riser');
@@ -1643,9 +1643,8 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
       }
       return;
     }
-    const end = dark ? KIND.deck[1] : col;
-    endCap(into, g, l.curve, l.t[0], -1, segs, end);
-    endCap(into, g, l.curve, l.t[1], 1, segs, end);
+    endCap(into, g, l.curve, l.t[0], -1, segs, col);
+    endCap(into, g, l.curve, l.t[1], 1, segs, col);
   };
   for (const l of g.lawns) plainSlope(l, 'lawn', l.y[0] + 0.3);
   if (g.backscreen) {
@@ -1833,7 +1832,7 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     c.fillStyle = 'rgba(2,4,10,0.16)';
     for (let off = -4; off >= -16; off -= 3) { trace(off); c.fill(); }
     c.restore();
-    // 외벽 유리와 점선 등이 바로 앞 바닥에 번진다(실제 벽 선을 따라 4m 마다, 벽에서 멀수록 옅게. 로비 앞은 따뜻하고 더 밝다). 돔은 1층 유리 띠를 따라
+    // 외벽 유리와 빛줄이 바로 앞 바닥에 번진다(실제 벽 선을 따라 4m 마다, 벽에서 멀수록 옅게. 로비 앞은 따뜻하고 더 밝다). 돔은 1층 유리 띠를 따라
     if (g.dome) for (let i = 0; i < NA; i += 2) wallLit.push([...round(i, 5), false]);
     c.globalCompositeOperation = 'lighter';
     for (const [x, z, warm] of wallLit) warm ? pool(x, z, 17, '226,178,112', 0.16) : pool(x, z, 17, '224,206,174', jamsil && z < -70 ? 0.03 : 0.085); // 잠실 외야 뒤는 유리 없는 숲 쪽이다
@@ -1845,7 +1844,7 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     land.position.set(center[0], -0.06, center[2]);
     land.receiveShadow = true;
     group.add(land);
-    // 램프 머리와 표지등: 작고 또렷한 점(번짐은 점 지름의 두 배 안)
+    // 램프 머리: 작고 또렷한 점(번짐은 점 지름의 두 배 안)
     const heads = glowPoints(lampPts, lampCol ? 4 : 5, new THREE.Color(1.5, 1.6, 1.85), glowTex);
     if (lampCol) { heads.geometry.setAttribute('color', new THREE.Float32BufferAttribute(lampCol, 3)); heads.material.vertexColors = true; }
     group.add(heads);
@@ -2881,14 +2880,14 @@ diffuseColor.rgb += vec3(0.05, 0.034, 0.018) * exp(-dot(ld, ld) / 14.0) * smooth
     chairs.instanceMatrix.needsUpdate = true;
     if (ks) placeKit(-1);
   };
-  // 좌석 시야(me ≥ 0): 내 자리 q 둘레 — 앞을 먼저, 등 뒤는 두 배 멀리 있는 셈으로. 구역 보기: 고른 구역 si 전부, 남는 몫은 카메라 q 가 보는 쪽(dir 에서 40도 안)의 가까운 자리부터 — 화면에 크게 보이는 의자들이다
+  // 좌석 시야(me ≥ 0): 내 자리 q 둘레 — 실물 모형이 놓이는 MID 안은 모두(빠지면 먼 의자가 모형과 겹친다), 그 밖은 앞을 먼저, 등 뒤는 두 배 멀리 있는 셈으로. 구역 보기: 고른 구역 si 전부, 남는 몫은 카메라 q 가 보는 쪽(dir 에서 40도 안)의 가까운 자리부터 — 화면에 크게 보이는 의자들이다
   const fillNear = (q, me, si, dir) => {
     const c = new THREE.Color(), zero = new THREE.Matrix4().makeScale(0, 0, 0), R = me < 0 ? 44 : low ? 10 : 40, rank = [], f = dir ?? new THREE.Vector3(Math.sin(sb[me * 4 + 3]), 0, Math.cos(sb[me * 4 + 3])); // 휴대폰은 앞 몇 줄만, 구역 보기에서는 고른 구역만
     for (const i of nearIdx) chairs.setMatrixAt(i, atSeat(i));
     for (let i = 0; i < seatCount; i++) {
       const [x, y, z] = [sb[i * 4] - q[0], sb[i * 4 + 1] - q[1], sb[i * 4 + 2] - q[2]], d2 = x * x + y * y + z * z, ahead = x * f.x + y * f.y + z * f.z;
       if (me < 0 && seatAttr.array[i * 4] === si) rank.push([0, i]);
-      else if (d2 < R * R && (me >= 0 || (!low && ahead > 0.77 * Math.sqrt(d2)))) rank.push([me >= 0 && ahead < 0 ? d2 * 4 : d2, i]);
+      else if (d2 < R * R && (me >= 0 || (!low && ahead > 0.77 * Math.sqrt(d2)))) rank.push([me >= 0 && ahead < 0 && d2 >= MID * MID ? d2 * 4 : d2, i]);
     }
     nearIdx = rank.sort((a, b) => a[0] - b[0]).slice(0, me < 0 ? NEAR_SECTION : NEAR).map((r) => r[1]);
     nearIdx.forEach((i, k) => {
@@ -3039,7 +3038,7 @@ diffuseColor.rgb += vec3(0.05, 0.034, 0.018) * exp(-dot(ld, ld) / 14.0) * smooth
               t0 = Math.max(t0, Math.min(ta, tb));
               t1 = Math.min(t1, Math.max(ta, tb));
             }
-            if (lean && !low) for (const [nx, ny, e] of BACK_CUT) { // 등받이(누운 상자)의 둥근 위 모서리(휴대폰 의자는 네모다)
+            if (lean) for (const [nx, ny, e] of BACK_CUT) { // 등받이(누운 상자)의 둥근 위 모서리
               const f = nx * D[0] + ny * D[1], t = (e - nx * O[0] - ny * O[1]) / f;
               if (f > 0) t1 = Math.min(t1, t); else t0 = Math.max(t0, t);
             }
