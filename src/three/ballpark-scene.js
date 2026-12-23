@@ -50,7 +50,7 @@ const CURB = new THREE.Color(0.005, 0.0055, 0.007), ROOF_LIP = new THREE.Color(0
 const TOWER_LEG = [0.42, 0.28]; // 지붕 위 탑 다리의 밝기(등 바로 밑 → 지붕). 밤 사진에서 다리는 옆 하늘보다 화면 값 50 쯤 밝다
 // LENS: 경기장을 비추는 등의 흰 렌즈 · LENS_WARM: 지붕 밑 · 복도 · 출입구 안쪽 등의 따뜻한 렌즈(그 밑의 빛 웅덩이 M.pool 과 같은 색조, 잠실만)
 const WALK_LAMP = new THREE.Color(0.55, 0.38, 0.2), AISLE = color('#8f9ab2'), STEP_RISER = color('#646d82'), LENS = new THREE.Color(2.6, 2.8, 3.2), LENS_WARM = new THREE.Color(3.4, 2.8, 2.0), DOOR = new THREE.Color(0.85, 0.92, 1.1), DOOR_LOW = new THREE.Color(0.13, 0.16, 0.23);
-const CREAM = KIND.cream[1].clone().multiplyScalar(0.12); // 잠실 출입구의 옆벽과 머리: 크림색 벽과 같은 콘크리트(표면 결과 줄눈을 같이 받는다)를 두 단 어둡게 — 밝으면 흰 문틀로 읽힌다. 디딤판보다는 밝게 둔다 — 그래야 conc 재질의 uHush · uAll 이 가까이 볼 때 한 번 더 낮춘다
+const CREAM = KIND.cream[1].clone().multiplyScalar(0.12); // 잠실 출입구의 옆벽과 머리: 크림색 벽과 같은 콘크리트(표면 결과 줄눈을 같이 받는다)를 두 단 어둡게 — 밝으면 흰 문틀로 읽힌다. 디딤판보다는 밝게 둔다 — 그래야 conc 재질의 uFocus · uAll 이 가까이 볼 때 한 번 더 낮춘다
 // 잠실 외벽(높이는 사진에서 갈비 간격 8m 로 잰 값): 벽 꼭대기에서 위 띠 0~2.0 · 틈 ~2.9 · 아래 띠 ~4.45, 그 밑은 안쪽으로 들어간다. deck 은 복도 바닥 높이.
 // eave 는 지붕 밑면이 뒷벽 자리에서 끝 열 바닥보다 높은 만큼(기둥 폭 · 앉은 사람과 견줘 잰 값) — 앞 끝에서 거기까지 16도로 낮아진다
 const JAM = { white: color('#93938d'), upper: 2, gap: 2.9, lower: 4.45, slope: 0.75, deep: 6.5, deck: 8, eave: 3.3 };
