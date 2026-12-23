@@ -1005,3 +1005,10 @@ test('잠실 그라운드의 열한 사람: 좌석에 들어갈 때 한 번 받�
   }
   sc.dispose();
 });
+
+test('잠실 모형의 꼭짓점 값은 모두 수다 — 색 하나가 비어도 번짐이 화면 전체를 까맣게 만든다', async () => {
+  for (const quality of ['high', 'low']) {
+    const sc = await buildScene(buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil')), { quality, signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+    sc.group.traverse((o) => { for (const [k, a] of Object.entries(o.geometry?.attributes ?? {})) assert.ok(a.array.every(Number.isFinite), `${quality} ${o.name} ${k}`); });
+  }
+});
