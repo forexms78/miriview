@@ -37,21 +37,22 @@ const KIND = {
   panel: ['conc', color('#343d52')], slab: ['conc', color('#465168')], box: ['conc', color('#151b27')],
   end: ['face', color('#4e4f52')], lawn: ['conc', color('#1d7d48')], screen: ['conc', color('#06090e')],
   dugout: ['conc', color('#04060a')], rimtop: ['conc', color('#10151f')], column: ['face', color('#76777a')], facade: ['face', color('#67686b')], ledge: ['face', color('#8a8b8e')],
-  roofTop: ['roofTop', gray(1)], purlin: ['truss', color('#6a7690')],
+  roofTop: ['roofTop', gray(1)], deck: ['deck', new THREE.Color(0.026, 0.026, 0.028)], roofSkin: ['deck', new THREE.Color(0.016, 0.025, 0.038)], purlin: ['truss', color('#6a7690')],
   beam: ['steel', color('#6a7690')], rail: ['steel', color('#4a546c')], roofUnder: ['steel', color('#2a3448')], mast: ['steel', color('#4a5670')],
   glass: ['glass', gray(1)], glassCap: ['steel', color('#8c95a8')],
   pad: ['pad', gray(1)], ribbon: ['ribbon', gray(1)], room: ['room', gray(1)], net: ['net', gray(1)],
   strip: ['glow', new THREE.Color(1.5, 1.62, 1.9)],
-  cream: ['conc', color('#6a675d')], stair: ['conc', color('#3a3f49')], hall: ['conc', color('#1f2126')], // 잠실의 크림색 콘크리트 벽과 그 계단, 벽 구멍 안쪽(바깥벽의 절반 밝기 — 콘크리트 색은 제곱근으로 옮겨진다)
+  cream: ['conc', color('#6a675d')], stair: ['conc', color('#2a2d34')], hall: ['conc', color('#1f2126')], // 잠실의 크림색 콘크리트 벽과 그 계단, 벽 구멍 안쪽(바깥벽의 절반 밝기 — 콘크리트 색은 제곱근으로 옮겨진다)
 };
 const FASCIA = new THREE.Color(0.018, 0.02, 0.025); // 폴 옆으로 이어지는 지붕 앞 테: 밤 사진에서 하늘보다 어둡다
+const CURB = new THREE.Color(0.005, 0.0055, 0.007), ROOF_LIP = new THREE.Color(0.045, 0.049, 0.057); // 잠실 외야 테의 난간(위에서 보면 구장을 닫는 어두운 선) · 지붕 앞 테의 윗선. 탑 빛을 받지 않는다
 const TOWER_LEG = [0.42, 0.28]; // 지붕 위 탑 다리의 밝기(등 바로 밑 → 지붕). 밤 사진에서 다리는 옆 하늘보다 화면 값 50 쯤 밝다
 // LENS: 경기장을 비추는 등의 흰 렌즈 · LENS_WARM: 지붕 밑 · 복도 · 출입구 안쪽 등의 따뜻한 렌즈(그 밑의 빛 웅덩이 M.pool 과 같은 색조, 잠실만)
-const WALK_LIT = new THREE.Color(0.06, 0.06, 0.065), WALK_LAMP = new THREE.Color(0.55, 0.38, 0.2), LINE = KIND.strip[1].clone().multiplyScalar(3), HALO = KIND.strip[1].clone().multiplyScalar(0.17), RIM_LINE = KIND.strip[1].clone().multiplyScalar(0.35), AISLE = color('#8f9ab2'), AISLE_RISER = color('#3a4560'), LENS = new THREE.Color(2.6, 2.8, 3.2), LENS_WARM = new THREE.Color(3.4, 2.8, 2.0), DOOR = new THREE.Color(0.85, 0.92, 1.1), DOOR_LOW = new THREE.Color(0.13, 0.16, 0.23);
-const CREAM = color('#696969'); // 잠실 출입구의 칠: 회색에 가까운 크림색(항공 · 야간 사진) — 콘크리트 색(REAL.conc)으로 옮겨져 따뜻한 기가 돈다
+const WALK_LIT = new THREE.Color(0.06, 0.06, 0.065), WALK_LAMP = new THREE.Color(0.55, 0.38, 0.2), LINE = KIND.strip[1].clone().multiplyScalar(3), HALO = KIND.strip[1].clone().multiplyScalar(0.17), RIM_LINE = KIND.strip[1].clone().multiplyScalar(0.35), AISLE = color('#8f9ab2'), AISLE_RISER = color('#3a4560'), STEP_RISER = color('#646d82'), LENS = new THREE.Color(2.6, 2.8, 3.2), LENS_WARM = new THREE.Color(3.4, 2.8, 2.0), DOOR = new THREE.Color(0.85, 0.92, 1.1), DOOR_LOW = new THREE.Color(0.13, 0.16, 0.23);
+const CREAM = KIND.cream[1].clone().multiplyScalar(0.2); // 잠실 출입구의 옆벽과 머리: 크림색 벽과 같은 콘크리트(표면 결과 줄눈을 같이 받는다)를 한 단 어둡게 — 밝으면 흰 문틀로 읽힌다
 // 잠실 외벽(높이는 사진에서 갈비 간격 8m 로 잰 값): 벽 꼭대기에서 위 띠 0~2.0 · 틈 ~2.9 · 아래 띠 ~4.45, 그 밑은 안쪽으로 들어간다. deck 은 복도 바닥 높이.
 // eave 는 지붕 밑면이 뒷벽 자리에서 끝 열 바닥보다 높은 만큼(기둥 폭 · 앉은 사람과 견줘 잰 값) — 앞 끝에서 거기까지 16도로 낮아진다
-const JAM = { white: color('#93938d'), roof: new THREE.Color(0.22, 0.3, 0.38), upper: 2, gap: 2.9, lower: 4.45, slope: 0.75, deep: 6.5, deck: 8, eave: 3.3 };
+const JAM = { white: color('#93938d'), upper: 2, gap: 2.9, lower: 4.45, slope: 0.75, deep: 6.5, deck: 8, eave: 3.3 };
 // 좌석 색(알베도) — 파랑 한 계열. 강조 색은 셰이더 상수
 const SEAT = {
   word: color('#e6f0ff'), openFree: color('#00b4f5'), hover: color('#3fd8ff'),
@@ -62,7 +63,7 @@ const clubOf = (name) => color(CLUB[Object.keys(CLUB).find((k) => name?.startsWi
 const SIDE = 12 * D2R; // 구역 보기에서 카메라가 정면에서 비끼는 각
 // 잠실 앞벽 광고 [시작 토막, adAtlas 칸]. 토막은 왼쪽 폴에서 오른쪽 폴까지 222 — 불펜 끝 벽부터 더그아웃까지(52~91 · 131~170)와 그 끝에서 3m, 외야 쪽 5m 안은 비운다. 여기가 어느 좌석에서나 판이 끊기지 않는 자리다(홈 뒤 가운데 두 판만 먼 자리 4% 에서 끝이 가린다)
 const WALL_ADS = [[3, 0], [13, 4], [22, 6], [32, 3], [41, 1], [94, 7], [102, 2], [115, 5], [123, 0], [176, 3], [185, 4], [195, 1], [204, 7], [214, 6]];
-const PERIOD = { ribbon: 0.95 * 64, room: 25.6, net: 0.8, pad: 48, glass: 1.5, tread: 4, treadShade: 4 };
+const PERIOD = { deck: 3, roofSkin: 0.7, roofTop: 0.7, ribbon: 0.95 * 64, room: 25.6, net: 0.8, pad: 48, glass: 1.5, tread: 4, treadShade: 4 };
 const RIM = 8; // 가장 바깥 층의 뒷벽 윗면 폭 — 위에서 보면 그릇을 두르는 두꺼운 어두운 테
 const WALL = 1.1; // 층 뒷벽 높이(끝 열 바닥에서)
 const ROOM = 2.4; // 층 사이 방 깊이
@@ -127,14 +128,20 @@ function mesher() {
         this.flat(at(a, o), at(b, o), at(b, q), at(a, q), nn, col);
       }
     },
-    // 옆모습 prof([[d, y]…] 둘레 순서)를 옆으로 s0~s1 만큼 민 덩어리. P(d, y, side) 는 자리를 돌려주는 함수(통로 계단과 같은 꼴)
-    prism(P, prof, s0, s1, col) {
-      const O = P(0, 0, 0), N = (...v) => P(...v).map((x, i) => x - O[i]), V = prof.map((v) => new THREE.Vector2(...v)), way = Math.sign(THREE.ShapeUtils.area(V));
-      prof.forEach(([d0, y0], i) => {
-        const [d1, y1] = prof[(i + 1) % prof.length], l = Math.hypot(d1 - d0, y1 - y0) * way;
-        this.flat(P(d0, y0, s0), P(d1, y1, s0), P(d1, y1, s1), P(d0, y0, s1), N((y1 - y0) / l, (d0 - d1) / l, 0), col);
-      });
-      for (const t of THREE.ShapeUtils.triangulateShape(V, [])) for (const [x, n] of [[s0, -1], [s1, 1]]) this.tri(...t.map((i) => P(...prof[i], x)), N(0, 0, n), col);
+    // 옆모습 prof([[d, y]…] 둘레 순서)를 옆으로 s0~s1 만큼 민 덩어리. P(d, y, side) 는 자리를 돌려주는 함수(통로 계단과 같은 꼴). r: 모서리를 이만큼 깎고 법선을 이어 둥글게 읽히게 한다
+    prism(P, prof, s0, s1, col, r = 0) {
+      const O = P(0, 0, 0), N = (...v) => P(...v).map((x, i) => x - O[i]), tri = (v) => THREE.ShapeUtils.triangulateShape(v.map((p) => new THREE.Vector2(...p)), []), way = Math.sign(THREE.ShapeUtils.area(prof.map((v) => new THREE.Vector2(...v))));
+      let E = prof.map((a, i) => { const b = prof[(i + 1) % prof.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]) * way, n = [(b[1] - a[1]) / l, (a[0] - b[0]) / l]; return { a, b, na: n, nb: n }; });
+      if (r) {
+        const cut = (a, b) => { const k = r / Math.hypot(b[0] - a[0], b[1] - a[1]); return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]; };
+        E = E.flatMap((e, i) => { const f = E[(i + 1) % E.length]; return [{ ...e, a: cut(e.a, e.b), b: cut(e.b, e.a) }, { a: cut(e.b, e.a), b: cut(f.a, f.b), na: e.na, nb: f.na }]; });
+      }
+      for (const { a, b, na, nb } of E) this.quad(P(...a, s0 + r), P(...b, s0 + r), P(...b, s1 - r), P(...a, s1 - r), N(...na, 0), N(...nb, 0), N(...nb, 0), N(...na, 0), col);
+      const inn = (p, n) => [p[0] - n[0] * r, p[1] - n[1] * r], cap = E.map((e) => inn(e.a, e.na)); // 옆면은 r 만큼 줄고 그 둘레를 깎은 면이 잇는다
+      for (const [s, q, m] of [[s0, s0 + r, -1], [s1, s1 - r, 1]]) {
+        if (r) for (const { a, b, na, nb } of E) this.quad(P(...a, q), P(...b, q), P(...inn(b, nb), s), P(...inn(a, na), s), N(...na, 0), N(...nb, 0), N(0, 0, m), N(0, 0, m), col);
+        for (const t of tri(cap)) this.tri(...t.map((i) => P(...cap[i], s)), N(0, 0, m), col);
+      }
     },
     get count() { return p.length / 3; },
     geometry() {
@@ -176,7 +183,7 @@ function readSign(g, curve, t) {
 }
 
 // 프로필(선분 {a:[d,y], b:[d,y], kind, v, col, on}) 을 곡선 따라 ts 로 쓸어 면을 만든다.
-// 법선은 선분의 진행 방향 왼쪽(위로 가면 그라운드 쪽, 아래로 가면 바깥쪽, 바깥으로 가면 위). on(k) 이 있으면 조각마다 색을 묻고 null 이면 건너뛴다(점선)
+// 법선은 선분의 진행 방향 왼쪽(위로 가면 그라운드 쪽, 아래로 가면 바깥쪽, 바깥으로 가면 위). on(k) 이 있으면 조각마다 색을 묻고 null 이면 건너뛴다(점선). step 이 있으면 uv.x 를 길이가 아니라 조각마다 그만큼씩 센다
 function sweep(M, g, curve, ts, segs) {
   const cols = new Map();
   const column = (d) => {
@@ -202,7 +209,7 @@ function sweep(M, g, curve, ts, segs) {
       const col = s.on ? s.on(k) : s.col ?? KIND[s.kind][1];
       if (!col) continue;
       const na = [A.nx[k] * pn, py, A.nz[k] * pn], nb = [A.nx[k + 1] * pn, py, A.nz[k + 1] * pn];
-      const u0 = (sgn * A.len[k]) / period, u1 = (sgn * A.len[k + 1]) / period;
+      const [u0, u1] = s.step ? [k * s.step, (k + 1) * s.step] : [(sgn * A.len[k]) / period, (sgn * A.len[k + 1]) / period];
       const uvs = period && [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
       const ya = (i) => s.a[1] + g.lift(curve, ts[i], s.a[0], s.a[1]), yb = (i) => s.b[1] + g.lift(curve, ts[i], s.b[0], s.b[1]);
       mesh.quad(
@@ -952,7 +959,7 @@ float underEave(vec3 w, float D, float eye, vec4 e) {
   const hull = sup.map((r, i) => [center[0] + Math.sin((i / NA) * TAU) * r, center[2] + Math.cos((i / NA) * TAU) * r]); // 건물 윤곽 그대로(둥글린 광장 선은 각진 구장에서 한참 밖이다)
 
   // 모으는 메시들. conc 콘크리트 · steel 강철 · truss 지붕 밑 뼈대(위에서 보는 전체 보기에서는 숨긴다) · aisle 통로 계단(같은 면 위에 얹혀 깊이를 민다) · glow 발광체 · 나머지는 무늬 있는 면
-  const M = Object.fromEntries(['conc', 'steel', 'truss', 'aisle', 'glow', 'pool', 'roofTop', 'pad', 'fence', 'ad', 'ribbon', 'room', 'net', 'glass', 'face', 'dpool', 'sign', 'rimAd'].map((k) => [k, mesher()]));
+  const M = Object.fromEntries(['conc', 'steel', 'truss', 'aisle', 'glow', 'pool', 'roofTop', 'pad', 'fence', 'ad', 'ribbon', 'room', 'net', 'glass', 'face', 'dpool', 'sign', 'rimAd', 'deck'].map((k) => [k, mesher()]));
   const BK = jamsil && mesher(); // 잠실의 전광판 틀 · 백스크린 · 더그아웃 · 베이스와 분필 선: 콘크리트 색으로 옮기지 않고 반사도 없는 칠(matte)
   const up = [0, 1, 0], down = [0, -1, 0];
 
@@ -1134,7 +1141,7 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
   const wallLit = []; // 외벽 유리가 앞 바닥에 흘리는 빛의 자리 [x, z, 따뜻한 로비인지]
   const doors = [], STRIP = KIND.strip[1].clone().multiplyScalar(2.2), GLASS = [[0.008, 0.012, 0.022], [0.012, 0.018, 0.03], [0.006, 0.009, 0.016], [0.01, 0.015, 0.026], [0.03, 0.027, 0.022]].map((c) => new THREE.Color(...c));
   const WARM = [[0.26, 0.16, 0.07], [0.17, 0.1, 0.045], [0.32, 0.2, 0.09], [0.02, 0.018, 0.016], [0.22, 0.14, 0.065]].map((c) => new THREE.Color(...c)); // 안의 따뜻한 불빛(칸마다 조금씩, 꺼진 칸도 섞인다)
-  const GATE = new THREE.Color(1.3, 0.84, 0.46), STAIR = new THREE.Color(0.08, 0.078, 0.07), STEP = KIND.dugout[1], LOBBY = [new THREE.Color(0.3, 0.22, 0.13), new THREE.Color(0.2, 0.15, 0.09)];
+  const GATE = new THREE.Color(1.3, 0.84, 0.46), STAIR = new THREE.Color(0.08, 0.078, 0.07), WALL_LINE = new THREE.Color(0.95, 0.82, 0.62), STEP = KIND.dugout[1], LOBBY = [new THREE.Color(0.3, 0.22, 0.13), new THREE.Color(0.2, 0.15, 0.09)];
   // 구장마다 얼굴: 문 연 해로 세 갈래 — 1990 전 콘크리트에 낮은 창띠, 2000년대 따뜻한 돌색에 칸마다 끊긴 창, 2010년 뒤 밝은 금속 판에 층을 거의 다 덮는 유리 벽(층도 하나 더).
   // 꼭대기에는 홈 구단 색으로 칠한 처마 띠. 벽 색은 KIND 색에 곱한다
   const era = model.data.opened < 1990 ? 0 : model.data.opened < 2010 ? 1 : 2;
@@ -1146,7 +1153,7 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
   const facade = (curve, t0, t1, out, top, skybox, rail) => {
     if (t1 - t0 < 1e-4) return;
     const ts = tSamples(g, curve, t0, t1, out, 2), bay = (k) => Math.floor(k / 4), w = out - 0.45;
-    const n = (top > 13 ? 3 : 2) + (era === 2 ? 1 : 0), yAt = (i) => 1.2 + ((top - 1.2) * i) / (n + 1), GH = 3.4;
+    const n = (top > 13 ? 3 : 2) + (era === 2 ? 1 : 0), yAt = (i) => 1.2 + ((top - 1.2) * i) / (n + 1), GH = 3.4, lip = jamsil ? 0.6 : 0.35; // 잠실의 턱은 리브보다 앞이라 빛줄이 리브에 끊기지 않는다
     // 주 출입구: 홈 뒤(내야 곡선 t 0.5 자리에서 벽을 따라 ±16m — t 는 바깥으로 갈수록 홈 뒤에서 성기다) — 땅에서 꼭대기 밑까지 불 켜진 유리 로비, 6m 높이의 큰 처마, 벽 위로 4m 솟은 머리
     const hc = g.pointAt(curve, 0.5, out), mainK = ts.map((t) => curve === 'infield' && !g.dome && Math.hypot(g.pointAt(curve, t, out).x - hc.x, g.pointAt(curve, t, out).z - hc.z) < 16);
     const main = (k) => !!(mainK[k] && mainK[k + 1]);
@@ -1163,16 +1170,23 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
     // 낮은 벽(외야)은 첫 턱 밑면이 출입문 · 매점 창 높이(GH)에 걸린다 — 그 칸에서는 턱과 점선을 끊는다. tl 은 점선의 0.5m 표본, kAt 는 그 조각이 든 2m 칸
     const tl = tSamples(g, curve, t0, t1, out, 0.5), door = (k) => gate(k) || shop(k);
     const kAt = (j) => { const t = (tl[j] + tl[j + 1]) / 2; let k = 0; while (k + 2 < ts.length && ts[k + 1] <= t) k++; return k; };
+    const ledge = (y) => [[[w, y - 0.2], [w + lip, y - 0.2]], [[w + lip, y - 0.2], [w + lip, y - 0.75]], [[w + lip, y - 0.75], [w, y - 0.75]]].map(([a, b]) => ({ a, b, kind: 'ledge', col: LEDGE }));
     for (let i = 1; i <= n; i++) {
       const y = yAt(i), cut = y - 0.75 < GH + 0.3;
-      segs.push(...[[[w, y - 0.2], [w + 0.35, y - 0.2]], [[w + 0.35, y - 0.2], [w + 0.35, y - 0.75]], [[w + 0.35, y - 0.75], [w, y - 0.75]]].map(([a, b]) => ({ a, b, kind: 'ledge', on: (k) => (cut && door(k) ? null : LEDGE) })));
+      segs.push(...ledge(y).map((f) => ({ ...f, on: (k) => (cut && door(k) ? null : LEDGE) })));
       lines.push({ a: [w + 0.06, y + 0.17], b: [w + 0.06, y - 0.17], kind: 'strip', on: (j) => (cut && door(kAt(j)) ? null : low ? KIND.strip[1] : j % 2 ? null : LINE) }); // low 는 번짐을 반 해상도로 그려 점선이 얼룩지니 이어진 선으로
       if (low && !jamsil) segs.push({ a: [w + 0.045, y + 1.4], b: [w + 0.045, y + 0.25], kind: 'strip', on: () => HALO }); // 번짐 대신 선 위의 벽을 옅게 밝힌다
       // 창: 옛 구장은 턱 밑 1.3m 띠, 2000년대는 8m 칸의 가운데 두 칸만, 2010년 뒤는 턱 사이를 거의 다(스카이박스는 턱 밑 2.2m 띠)
       const g1 = y - 0.85, g0 = skybox && i === n ? Math.max(g1 - 2.2, yAt(i - 1) + 0.6) : era === 0 ? Math.max(g1 - 1.3, yAt(i - 1) + 0.6) : i === 1 ? GH + 0.6 : yAt(i - 1) + (era === 2 ? 0.1 : 0.6);
-      // 잠실은 문 · 매점 칸에 1층 창을 두지 않는다 — 같은 면에서 불빛과 겹쳐 깜빡인다(ponytail: 사직 · 수원 외야도 같다, 그 구장을 손볼 때 jamsil 조건을 뺀다)
       const pane = (k) => era !== 1 || (skybox && i === n) || k % 4 === 1 || k % 4 === 2;
-      if (g1 - g0 > 1.2) segs.push({ a: [w + 0.03, g1], b: [w + 0.03, g0], kind: 'strip', on: (k) => (stair(k) || main(k) || !pane(k) || (jamsil && g0 < GH && door(k)) ? null : skybox && i === n ? WARM[(k * 3 + bay(k)) % WARM.length] : GLASS[(bay(k) * 7 + i * 3) % GLASS.length]) });
+      if (!jamsil && g1 - g0 > 1.2) segs.push({ a: [w + 0.03, g1], b: [w + 0.03, g0], kind: 'strip', on: (k) => (stair(k) || main(k) || !pane(k) ? null : skybox && i === n ? WARM[(k * 3 + bay(k)) % WARM.length] : GLASS[(bay(k) * 7 + i * 3) % GLASS.length]) });
+    }
+    // 잠실: 층마다 턱 사이를 채운 어두운 유리 한 장(세로 칸은 2m 리브가 나눈다)과 턱 앞을 끊김 없이 두르는 가는 빛줄 — 층마다 하나, 맨 위는 복도 바닥 끝
+    if (jamsil) for (let i = 1; i <= n + 1; i++) {
+      const y = i > n ? top + 0.5 : yAt(i), free = (k) => !stair(k) && !main(k) && !(i === 1 && door(k));
+      segs.push({ a: [w + 0.03, y - 0.8], b: [w + 0.03, yAt(i - 1) + 0.05], kind: 'strip', on: (k) => (free(k) ? GLASS[0] : null) });
+      if (i > n) segs.push(...ledge(y));
+      segs.push({ a: [w + lip + 0.02, y - 0.4], b: [w + lip + 0.02, y - 0.58], kind: 'strip', on: (k) => (free(k) ? WALL_LINE : null) });
     }
     if (!jamsil) sweep(M, g, curve, tl, lines); // 점 0.5m · 틈 0.5m — 전체 보기에서 2~3px 간격으로 이어져 선으로 읽힌다
     segs.push({ a: [w + 0.03, GH], b: [w + 0.03, 0], kind: 'strip', on: (k) => (gate(k) ? GATE : null) }, { a: [w + 0.03, 2.7], b: [w + 0.03, 1.0], kind: 'strip', on: (k) => (shop(k) ? WARM[(k + bay(k)) % 3] : null) });
@@ -1219,24 +1233,23 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
   // top: 지붕 윗면 높이 · d0, back: 지붕 앞 끝과 뒷벽 자리. 갈비와 같은 줄로 지붕 위 이음도 놓는다. '야구장' 글자판은 홈 뒤 세 칸
   let signGeo = null;
   const jamWall = (curve, t0, t1, out, top, d0, back) => {
-    const { white, roof, upper, gap, lower, slope, deep, deck } = JAM, w = out - 0.45, ts = tSamples(g, curve, t0, t1, out, 2), wall = (a, b, col = white) => ({ a, b, kind: 'facade', col });
+    const { white, upper, gap, lower, slope, deep, deck } = JAM, w = out - 0.45, ts = tSamples(g, curve, t0, t1, out, 2), wall = (a, b, col = white) => ({ a, b, kind: 'facade', col });
     facade(curve, t0, t1, out, deck, false, false);
-    const SHOP = [WARM[2], new THREE.Color(0.3, 0.09, 0.02), null, WARM[0], new THREE.Color(0.05, 0.15, 0.03), null, WARM[4]]; // 복도 매점의 불빛
     sweep(M, g, curve, ts, [
       wall([w, top], [w, top - upper]), wall([w, top - upper], [w - 0.35, top - upper]), wall([w - 0.35, top - gap], [w, top - gap]), wall([w, top - gap], [w, top - lower]), wall([w - 0.35, top - lower], [w - 0.35, top - gap]),
       wall([w - 0.2, deck], [w - 0.2, deck + 1.1]), wall([w - 0.2, deck + 1.1], [w, deck + 1.1]), wall([w, deck + 1.1], [w, deck]), // 복도 난간벽
-      wall([back, top + 0.01], [w, top + 0.01], roof),
+      { a: [back, top + 0.01], b: [w, top + 0.01], kind: 'roofSkin', v: [-1, -1] }, // 골판 지붕
       // 복도 바닥: 매점 불빛이 안쪽에서 번진다
       { a: [out - 0.5 - deep, deck + 0.03], b: [w - 3.6, deck + 0.03], kind: 'strip', col: new THREE.Color(0.055, 0.042, 0.028) }, { a: [w - 3.6, deck + 0.03], b: [w - 0.2, deck + 0.03], kind: 'strip', col: new THREE.Color(0.026, 0.021, 0.016) },
-      { a: [out - 0.5 - deep + 0.04, deck + 2.8], b: [out - 0.5 - deep + 0.04, deck + 0.4], kind: 'strip', on: (k) => (k % 4 ? SHOP[Math.floor(k / 4) % 7] : null) },
+      { a: [out - 0.5 - deep + 0.04, deck + 2.8], b: [out - 0.5 - deep + 0.04, deck + 0.4], kind: 'strip', on: (k) => (k % 4 ? WARM[4] : null) }, // 복도 안쪽의 불 켜진 띠: 한 색으로 이어지고 8m 마다 기둥 자리만 비운다
     ]);
-    const RIDGE = new THREE.Color(0.075, 0.12, 0.2); // 빛을 받지 않는다 — 조명탑 바로 앞의 이음 하나가 하얗게 뜬다
+    const RIDGE = new THREE.Color(0.03, 0.042, 0.058); // 지붕보다 한 단 밝을 뿐이다. 빛을 받지 않는다 — 조명탑 바로 앞의 이음 하나가 하얗게 뜬다
     for (let k = 0; k < ts.length; k += 4) {
       const q = g.pointAt(curve, ts[k], 0), Q = (d, y, side) => [q.x + q.nx * d + q.nz * side, y, q.z + q.nz * d - q.nx * side], W = (P) => P.map(([d, y]) => [w + d, top + y]);
       M.face.prism(Q, W([[-0.4, 0.5], [0.3, 0.5], [1.1, -lower - 0.05], [-4.2, -8.6], [-4.2, -7.3], [-0.4, -lower]]), -0.3, 0.3, white);
       for (const e of [-0.95, 0.3]) M.face.prism(Q, W([[-0.2, 0.02], [0.22, 0.02], [0.22, -2.15], [-0.2, -2.15]]), e, e + 0.65, white);
       M.face.prism(Q, [[w - 5.05, deck], [w - 5.05, top - 7.6], [w - 4.15, top - 7.6], [w - 4.15, deck]], -0.35, 0.35, white);
-      M.glow.prism(Q, [[d0 + 1.6, top - 0.02], [d0 + 1.6, top + 0.3], [w - 0.4, top + 0.3], [w - 0.4, top - 0.02]], -0.35, 0.35, RIDGE); // 처마에서 1.6m 물린다 — 구역 보기에서 올려다보면 앞 마구리가 처마 위에 뜬 파란 상자로 보인다
+      M.glow.prism(Q, [[d0 + 1.6, top - 0.02], [d0 + 1.6, top + 0.3], [w - 0.4, top + 0.3], [w - 0.4, top - 0.02]], -0.18, 0.18, RIDGE); // 처마에서 1.6m 물린다 — 구역 보기에서 올려다보면 앞 마구리가 처마 위에 뜬 파란 상자로 보인다
     }
     // 복도 양 끝을 막는 벽
     for (const t of [t0, t1]) { const q = g.pointAt(curve, t, 0); M.face.prism((d, y, side) => [q.x + q.nx * d + q.nz * side, y, q.z + q.nz * d - q.nx * side], [[w - 0.1, deck], [w - 0.1, top - lower], [w - deep, top - lower - (deep - 0.1) * slope], [w - deep, deck]], -0.15, 0.15, white); }
@@ -1286,7 +1299,13 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
       // 뒷벽 윗면(테) 안쪽 모서리의 가는 빛 선, 층 사이 내민 턱 위의 흰 점선
       if (outer) {
         const open = (c) => (k) => (cn && ts[k] >= cn.t[0] && ts[k] < cn.t[1] ? null : c(k)), o = segs.out, y = segs.top;
-        sweep(M, g, tier.curve, ts, [
+        // 잠실: 광고판 뒤의 안쪽 그늘에서 시작하는 바닥(3m 마다 이음매) + 허리 높이의 어두운 바깥 난간벽 + 난간벽 안쪽에 24m 마다 붙은 등
+        if (jamsil) sweep(M, g, tier.curve, ts, [
+          { a: [o - RIM + 0.15, y + 0.03], b: [o - 0.35, y + 0.03], kind: 'deck', step: 2 / 3, on: open(() => KIND.deck[1]) }, // step: ts 한 칸(2m)에 이음매 2/3 — 등(k % 12)과 바닥의 빛이 같은 자리에 온다
+          ...rect(o - 0.17, y + 0.5, 0.36, 1, 'strip').map((f) => ({ ...f, on: open(() => CURB) })),
+          { a: [o - 0.6, y + 0.8], b: [o - 0.36, y + 0.8], kind: 'strip', on: open((k) => (k % 12 === 6 ? WALK_LAMP : null)) },
+        ]);
+        else sweep(M, g, tier.curve, ts, [
           { a: [o - RIM + 0.3, y + 0.08], b: [o - RIM + 0.52, y + 0.08], kind: 'strip', on: open(() => RIM_LINE) }, // 외벽의 세 줄보다 한참 어둡다 — 테의 모서리만 짚는다
           // 테 위 산책길: 이어 깐 어두운 금속색 판(번갈면 공사장 띠처럼 읽힌다) + 바깥 난간 쪽에 24m 마다 작고 흐린 따뜻한 등 — 점선도 줄무늬도 아닌 차분한 둘레 — 위에서 보면 빈 검은 띠가 아니라 불 켜진 길로 읽힌다
           { a: [o - RIM + 1.2, y + 0.03], b: [o - 0.8, y + 0.03], kind: 'strip', on: open(() => WALK_LIT) },
@@ -1320,7 +1339,7 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
       const n = band.rowTo - band.rowFrom + 1, dep = tier.rowDepth, rise = tier.rise, along = -readSign(g, tier.curve, 0.5) / g.curves[tier.curve].length; // 통로 옆으로 1m 가면 바뀌는 t
       // 출입구: 줄이 8 넘는 밴드의 세로 통로 하나 걸러 하나에, 통로 폭의 낮은 상자(계단실 머리)와 불 켜진 문.
       // 높이는 의자 등받이(0.88m)만큼만 — 사람 키로 세우면 옆·뒷자리 좌석 시야에서 그라운드를 통째로 가린다(상자 윗면이 눈높이 바로 밑에서 6m 를 뻗는다)
-      const HB = 0.9;
+      const HB = 0.9, RISER = jamsil ? STEP_RISER : AISLE_RISER;
       band.aisles.forEach((a, ai) => {
         const q = g.pointAt(tier.curve, a, 0), fn = [-q.nx, 0, -q.nz], r0 = vomitoryRow(n, rise, ai);
         const P = (d, y, side) => [q.x + q.nx * d + q.nz * side, y + g.lift(tier.curve, a + along * side, d, y), q.z + q.nz * d - q.nx * side];
@@ -1329,9 +1348,9 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
         for (let r = +(jamsil && tier === lowest && band === tier.bands[0]); r < n; r++) {
           const d = band.d[0] + r * dep, y = band.y[0] + r * rise, H = 0.65;
           const sh = cn && a >= cn.t[0] && a <= cn.t[1] ? 1 - 0.7 * THREE.MathUtils.smoothstep(d + dep / 2 - cn.d[0], 0, 6) : 1, U4 = [[sh, 0], [sh, 0], [sh, 0], [sh, 0]];
-          M.aisle.flat(P(d, y - rise / 2, -H), P(d, y - rise / 2, H), P(d, y, H), P(d, y, -H), fn, AISLE_RISER, U4);
+          M.aisle.flat(P(d, y - rise / 2, -H), P(d, y - rise / 2, H), P(d, y, H), P(d, y, -H), fn, RISER, U4);
           M.aisle.flat(P(d, y, -H), P(d, y, H), P(d + dep / 2, y, H), P(d + dep / 2, y, -H), up, AISLE, U4);
-          M.aisle.flat(P(d + dep / 2, y, -H), P(d + dep / 2, y, H), P(d + dep / 2, y + rise / 2, H), P(d + dep / 2, y + rise / 2, -H), fn, AISLE_RISER, U4);
+          M.aisle.flat(P(d + dep / 2, y, -H), P(d + dep / 2, y, H), P(d + dep / 2, y + rise / 2, H), P(d + dep / 2, y + rise / 2, -H), fn, RISER, U4);
           M.aisle.flat(P(d + dep / 2, y + rise / 2, -H), P(d + dep / 2, y + rise / 2, H), P(d + dep, y + rise / 2, H), P(d + dep, y + rise / 2, -H), up, AISLE, U4);
         }
         // 통로 가운데 손잡이(다섯 줄에 세 줄 길이, 사이는 건너는 틈) — 잠실 아래층 통로에도 있다(Commons 'Doosan v LG Audience' 2008)
@@ -1347,10 +1366,10 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
           // 윗면은 그 줄 디딤판 위 0.9m 아래(뒷자리 시야). 옆벽 사이로 통로 계단이 보인다
           const d0 = band.d[0] + r0 * dep, y0 = band.y[0] + r0 * rise, D = 3 * dep, y2 = 2 * rise, T = y2 + 0.898, s = rise / dep, h = 0.896 - rise;
           const Q = (d, y, side) => { const f = d > dep ? y2 : 0, p = P(d0 + d, y0 + f, side); p[1] += y - f; return p; }; // 밑의 디딤판(첫 줄 · 셋째 줄)이 오른 만큼만 올린다 — 폴 쪽에서도 머리는 바닥 위 0.9m
-          for (const [a, b] of [[-0.62, -0.5], [0.5, 0.62]]) M.conc.prism(Q, [[0, 0], [dep, 0], [D, y2], [D, h + s * D], [0, h]], a, b, CREAM);
-          M.conc.prism(Q, [[D - 0.6, T - 0.14], [D - 0.6, T], [D, T], [D, y2], [D - 0.42, y2], [D - 0.42, T - 0.14]], -0.62, 0.62, CREAM);
+          for (const [a, b] of [[-0.62, -0.5], [0.5, 0.62]]) M.conc.prism(Q, [[0, 0], [dep, 0], [D, y2], [D, h + s * D], [0, h]], a, b, CREAM, 0.025);
+          M.conc.prism(Q, [[D - 0.6, T - 0.14], [D - 0.6, T], [D, T], [D, y2], [D - 0.42, y2], [D - 0.42, T - 0.14]], -0.62, 0.62, CREAM, 0.025);
           M.conc.flat(Q(D - 0.46, y2, -0.51), Q(D - 0.46, y2, 0.51), Q(D - 0.46, T - 0.13, 0.51), Q(D - 0.46, T - 0.13, -0.51), fn, KIND.screen[1]);
-          for (const e of [-0.47, 0.47]) M.steel.beam(Q(0.06, h - 0.05, e), Q(D - 0.57, h + s * (D - 0.63) - 0.05, e), 0.03, KIND.rail[1]);
+          for (const e of [-0.47, 0.47]) M.truss.beam(Q(0.06, h - 0.05, e), Q(D - 0.57, h + s * (D - 0.63) - 0.05, e), 0.03, KIND.rail[1]);
           return;
         }
         const dA = band.d[0] + r0 * dep, dB = dA + (HB / rise) * dep, yA = band.y[0] + r0 * rise, top = yA + HB, H = 0.62, col = KIND.box[1];
@@ -1370,13 +1389,15 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
     const ts = tSamples(g, tier.curve, cn.t[0], cn.t[1], d1, 2);
     sweep(M, g, tier.curve, ts, [
       jamsil ? { a: [back.d + 0.9, under(back.d + 0.9)], b: [d0, roofY], kind: 'roofUnder' } : { a: [d1, roofY], b: [d0, roofY], kind: 'roofUnder' },
-      { a: [d0, roofY + 0.3], b: [d1, roofY + 0.3], kind: 'roofTop' },
+      { a: [d0, roofY + 0.3], b: [d1, roofY + 0.3], kind: 'roofTop', v: [-1, -1] },
       { a: [d1, roofY + 0.3], b: [d1, roofY - 0.3], kind: 'beam' },
-      ...rect(d0 - 0.12, roofY + 0.05, 0.3, 0.6, 'beam').map((f, k) => (jamsil && (k === 1 || k === 2) ? { ...f, kind: 'purlin' } : f)), // 잠실: 지붕 밑에서 보이는 뒷면 · 아랫면은 지붕 위 탑의 빛을 받지 않는 뼈대 쪽으로
+      ...(jamsil ? [] : rect(d0 - 0.12, roofY + 0.05, 0.3, 0.6, 'beam')),
       ...(real ? [] : [0.04, 0.36, 0.68].flatMap((f) => rect(d0 + depth * f + 0.3, under(d0 + depth * f + 0.3) - 0.14, 0.16, 0.26, 'purlin'))),
       // 뒷벽 위쪽(지붕 밑까지): 기구의 빛 웅덩이가 떨어지는 밝은 판. 잠실은 낮은 벽 위가 트인 틈이라 0.9m 안쪽이 어둡고, 기둥 머리를 크림색 보가 잇는다
       ...(jamsil ? [{ a: [back.d + 0.9, wallY], b: [back.d + 0.9, under(back.d + 0.9)], kind: 'screen' }, ...rect(back.d + 0.35, pierY - 0.15, 0.4, 0.3, 'cream')] : [{ a: [back.d, wallY], b: [back.d, roofY], kind: 'panel' }]),
     ]);
+    // 잠실의 앞 테: 0.7m 마다 나눠 매끈하게 돌고, 앞 · 윗면은 스스로 어두운 색이다(탑 빛을 받으면 좌석 시야의 하늘에 흰 띠로 뜬다). 지붕 밑에서 보이는 뒷면 · 아랫면은 뼈대 쪽으로
+    if (jamsil) sweep(M, g, tier.curve, tSamples(g, tier.curve, cn.t[0], cn.t[1], d0, 0.7), rect(d0 - 0.12, roofY + 0.05, 0.3, 0.6, 'strip').map((f, k) => (k === 1 || k === 2 ? { ...f, kind: 'purlin' } : { ...f, col: ROOF_LIP })));
     for (const t of cn.t) {
       const q = g.pointAt(tier.curve, t, 0);
       M.conc.flat(F(tier.curve, t, back.d, wallY), F(tier.curve, t, d1, wallY), F(tier.curve, t, d1, roofY), F(tier.curve, t, back.d, roofY), [q.nz, 0, -q.nx], KIND.facade[1]);
@@ -1388,7 +1409,7 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
       const T = (f) => P(d0 + 0.5 + (back.d - 0.2 - d0 - 0.5) * f, roofY - 0.28), B = (f) => P(d0 + 0.5 + (back.d - 0.2 - d0 - 0.5) * f, roofY - 0.5 - 1.9 * f);
       if (!jamsil) M.steel.beam(P(d0, roofY + 0.33), P(d1, roofY + 0.33), 0.14, KIND.mast[1]); // 유리 판 이음(위에서 보이는 가는 살)
       const head = real ? pierY : under(back.d) + 0.05;
-      if (jamsil) M.conc.prism((d, y, side) => [q.x + q.nx * d + q.nz * side, y, q.z + q.nz * d - q.nx * side], [[back.d - 0.04, back.y], [back.d - 0.04, head], [back.d + 0.74, head], [back.d + 0.74, back.y]], -0.4, 0.4, KIND.cream[1]); // 보를 받는 콘크리트 기둥. 보 모형이 없는 화면에서는 밑면까지 올린다
+      if (jamsil) M.conc.prism((d, y, side) => [q.x + q.nx * d + q.nz * side, y, q.z + q.nz * d - q.nx * side], [[back.d - 0.04, back.y], [back.d - 0.04, head], [back.d + 0.74, head], [back.d + 0.74, back.y]], -0.4, 0.4, KIND.cream[1], 0.03); // 보를 받는 콘크리트 기둥. 보 모형이 없는 화면에서는 밑면까지 올린다
       else {
         M.truss.beam(T(0), P(d1 - 0.2, roofY - 0.28), 0.16, col);
         M.truss.beam(B(0), B(1), 0.16, col);
@@ -1433,17 +1454,18 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
     // w: 그 자리 외야 뒷벽 꼭대기(이음 곡선에서는 나란한 자리의 값) · u: 위층 지붕 끝 0 ~ 테가 외야 광고 띠에 내려앉는 자리 1(UJ 는 이음 곡선의 몫). 벽 꼭대기 · 바깥 모서리 · 내민 폭 · 앞 테 두께 · 띠의 아래 높이
     const UJ = 0.56, fas = (u) => Math.min(0.6 + 5 * u, 1.3, 0.3 + 4 * (1 - u)), top = (s) => mix(s.w + AD + fas(s.u), U.canopy.y + ROOF_LIFT + 0.3, (1 - s.u) ** 2.8), topOut = (s) => mix(top(s), s.w, THREE.MathUtils.smoothstep(s.u, 0.6, 1));
     const over = (u) => 0.3 + (U.back.d - U.canopy.d[0]) * (1 - u) ** 1.3, yB = (s) => Math.max(s.w, top(s) - fas(s.u) - 2.4 - AD); // 외야가 시작하는 자리(u 0.34)부터는 띠가 끝 줄 바로 위를 따라가고, 앞 테도 띠에 붙듯 내려온다(사진 11: 폴 옆의 어두운 틈이 띠 높이 하나쯤)
-    const run = (c, d, t0, t1, u) => { const ts = tSamples(g, c, Math.min(t0, t1), Math.max(t0, t1), d, 2); return (t0 < t1 ? ts : ts.reverse()).map((t) => ({ c, d, t, u: u(t), w: c === 'outfield' ? yO(t) : wJ(t) })); };
+    const run = (c, d, t0, t1, u) => { const ts = tSamples(g, c, Math.min(t0, t1), Math.max(t0, t1), d, 2 / 3); return (t0 < t1 ? ts : ts.reverse()).map((t) => ({ c, d, t, u: u(t), w: c === 'outfield' ? yO(t) : wJ(t) })); };
     const path = [run(j.curve, 0, 0, 1, (t) => t * UJ), run('outfield', O.back.d, j.merge, end, (t) => mix(UJ, 1, (t - j.merge) / (end - j.merge))), run('outfield', O.back.d, end, O.spans[side1][1 - side1], () => 1)];
     const quad = (mesh, a, b, c, d, nrm, kind) => mesh.flat(a, b, c, d, nrm, KIND[kind][1]);
     const floor = (t) => mix(deck, O.back.y, THREE.MathUtils.clamp((t - 0.45) / 0.15, 0, 1)), P = (s, d, y) => F(s.c, s.t, s.d + d, y);
+    const curb = (s) => 0.25 + 0.75 * s.u;
     let n = 0;
     for (const [part, ss] of path.entries()) for (let k = 0; k + 1 < ss.length; k++, n++) {
       const [a, b] = [ss[k], ss[k + 1]], q = g.pointAt(a.c, (a.t + b.t) / 2, a.d), out = [q.nx, 0, q.nz], inn = [-q.nx, 0, -q.nz];
       const [ta, tb, ba, bb] = [top(a), top(b), yB(a), yB(b)], [ca, cb] = [ta - fas(a.u), tb - fas(b.u)];
-      // 광고 띠: 어두운 판 위에 지어낸 상호의 광고를 48m 한 줄(24칸)씩 잇는다. 휴대폰은 판만
-      const pa = P(a, -0.06, ba), pb = P(b, -0.06, bb), rise = (p) => [p[0], p[1] + AD, p[2]], right = (pb[2] - pa[2]) * q.nx - (pb[0] - pa[0]) * q.nz > 0, v = 1 - ((Math.floor(n / 24) + 2 * side1) % 4) / 4, uu = (i) => (right ? i / 24 : 1 - i / 24);
-      if (real) M.rimAd.flat(pa, pb, rise(pb), rise(pa), inn, gray(1), [[uu(n % 24), v - 0.25], [uu((n % 24) + 1), v - 0.25], [uu((n % 24) + 1), v], [uu(n % 24), v]]);
+      // 광고 띠: 어두운 판 위에 지어낸 상호의 광고를 48m 한 줄(72칸)씩 잇는다. 휴대폰은 판만
+      const pa = P(a, -0.06, ba), pb = P(b, -0.06, bb), rise = (p) => [p[0], p[1] + AD, p[2]], right = (pb[2] - pa[2]) * q.nx - (pb[0] - pa[0]) * q.nz > 0, v = 1 - ((Math.floor(n / 72) + 2 * side1) % 4) / 4, uu = (i) => (right ? i / 72 : 1 - i / 72);
+      if (real) M.rimAd.flat(pa, pb, rise(pb), rise(pa), inn, gray(1), [[uu(n % 72), v - 0.25], [uu((n % 72) + 1), v - 0.25], [uu((n % 72) + 1), v], [uu(n % 72), v]]);
       else quad(M.steel, pa, pb, rise(pb), rise(pa), inn, 'roofUnder');
       quad(M.steel, rise(pa), rise(pb), P(b, 0.15, bb + AD), P(a, 0.15, ba + AD), up, 'roofUnder');
       if (part === 2) { quad(M.steel, P(a, 0.15, ba), P(b, 0.15, bb), P(b, 0.15, bb + AD), P(a, 0.15, ba + AD), out, 'roofUnder'); continue; }
@@ -1454,8 +1476,9 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
       quad(M.conc, P(a, 0.15, ba + AD), P(b, 0.15, bb + AD), P(b, 1.5, bb + AD), P(a, 1.5, ba + AD), up, 'screen');
       quad(M.steel, P(a, -over(a.u), ca), P(b, -over(b.u), cb), P(b, 1.5, cb), P(a, 1.5, ca), down, 'roofUnder');
       M.glow.flat(P(a, -over(a.u), ca), P(b, -over(b.u), cb), P(b, -over(b.u), tb - 0.3), P(a, -over(a.u), ta - 0.3), inn, FASCIA);
-      quad(M.steel, P(a, -over(a.u), ta - 0.3), P(b, -over(b.u), tb - 0.3), P(b, -over(b.u), tb + 0.15), P(a, -over(a.u), ta + 0.15), inn, 'beam');
-      M.glow.flat(P(a, -over(a.u), ta), P(b, -over(b.u), tb), P(b, RIM, topOut(b)), P(a, RIM, topOut(a)), up, WALK_LIT); // 항공 사진: 지붕이 좁아지며 외야 테로 이어지는 한 판. 탑 빛이 닿지 않아 외야 테 위 길과 같은 스스로 밝은 회색으로 깐다
+      M.glow.flat(P(a, -over(a.u), ta - 0.3), P(b, -over(b.u), tb - 0.3), P(b, -over(b.u), tb + 0.15), P(a, -over(a.u), ta + 0.15), inn, ROOF_LIP);
+      M.deck.flat(P(a, -over(a.u), ta), P(b, -over(b.u), tb), P(b, RIM, topOut(b)), P(a, RIM, topOut(a)), up, KIND.roofSkin[1].clone().lerp(KIND.deck[1], a.u), [[n, -1], [n + 1, -1], [n + 1, -1], [n, -1]]); // 항공 사진: 지붕이 좁아지며 외야 테로 이어지는 한 판. 골판 결이 이어지고 색은 외야 테 위 길로 옮겨 간다
+      for (const [d0, d1, y0, y1, nrm] of [[RIM - 0.36, RIM - 0.36, 0, 1, inn], [RIM - 0.36, RIM, 1, 1, up], [RIM, RIM, 1, 0, out]]) M.glow.flat(P(a, d0, topOut(a) + y0 * curb(a)), P(b, d0, topOut(b) + y0 * curb(b)), P(b, d1, topOut(b) + y1 * curb(b)), P(a, d1, topOut(a) + y1 * curb(a)), nrm, CURB); // 바깥 난간벽: 외야 쪽으로 갈수록 허리 높이까지 오른다
       // 외벽의 흰 띠 둘이 낮아지는 벽을 따라 외야까지 이어진다(항공 사진). 벽과 틈은 띠보다 0.35 안쪽이고, 외벽 꼭대기(wall — 이음 쪽은 아래 facade 의 높이)에 닿으면 아래 띠부터 사라진다
       const { upper, gap, lower, white } = JAM, W = RIM + 0.05, V = W - 0.35, wall = (s) => (part ? s.w : yO(j.merge)), lv = (s, h) => Math.max(wall(s), topOut(s) - h);
       for (const [h0, h1, d, col] of [[0, upper, W, white], [upper, gap, V, KIND.facade[1]], [gap, lower, W, white], [lower, 99, V, KIND.facade[1]]]) if (lv(a, h0) > wall(a)) M.face.flat(P(a, d, lv(a, h1)), P(b, d, lv(b, h1)), P(b, d, lv(b, h0)), P(a, d, lv(a, h0)), out, col);
@@ -1478,7 +1501,7 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
       }
     };
     const X0 = 4, XK = 17, X1 = 28, DEEP = 2.4, line = (x, xk, y) => y - Math.max(0, x - xk) * ((14.4 - deck) / 14), T = (x) => line(x, XK, 14.4), foot = (x) => floor(x / 60) - 0.05, wallTop = (x) => [0, yB({ u: (x / 60) * UJ, w: wJ(x / 60) })];
-    const parapet = (x0, x1, xk, y, h, d, w) => { for (const [a, b] of [[x0, xk], [xk, x1]]) { const lo = (x) => Math.max(deck, line(x, xk, y)), hi = (x) => line(x, xk, y) + h; strip(a, b, (x) => [d, lo(x)], (x) => [d, hi(x)], null, 'cream'); strip(a, b, (x) => [d, hi(x)], (x) => [d + w, hi(x)], up, 'cream'); strip(a, b, (x) => [d, lo(x)], (x) => [d + w, lo(x)], down, 'cream'); } };
+    const parapet = (x0, x1, xk, y, h, d, w, up1 = 0) => { for (const [a, b] of [[x0, xk], [xk, x1]]) { const lo = (x) => Math.max(deck, line(x, xk, y)), hi = (x) => line(x, xk, y) + h; strip(a, b, (x) => [d, lo(x)], (x) => [d, hi(x)], null, 'cream'); strip(a, b, (x) => [d, hi(x)], (x) => [d + w, hi(x) + up1], up1 ? null : up, 'cream'); strip(a, b, (x) => [d, lo(x)], (x) => [d + w, lo(x)], down, 'cream'); } };
     for (const [a, b, lo] of [[0, X0, foot], [X0, XK, T], [XK, X1, T], [X1, 60, foot]]) strip(a, b, (x) => [0, lo(x)], wallTop, null, 'cream');
     for (const [a, b] of [[X0, XK], [XK, X1]]) {
       strip(a, b, (x) => [0, T(x)], (x) => [0.35, T(x)], down, 'cream'); // 벽 두께
@@ -1490,7 +1513,7 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
       const q = g.pointAt(j.curve, x / 60, 0), o = g.pointAt(j.curve, x / 60 + 0.01, 0), l = Math.hypot(o.x - q.x, o.z - q.z) * k, W = (d, y) => F(j.curve, x / 60, d, y);
       for (const [d0, d1, h, kind] of [[0, 0.35, 0, 'cream'], [0.35, DEEP, 0.5, 'hall']]) quad(M.conc, W(d0, deck), W(d1, deck), W(d1, T(x) + h), W(d0, T(x) + h), [(o.x - q.x) / l, 0, (o.z - q.z) / l], kind);
     }
-    parapet(1, 36, XK, 14.4, 1.9, -0.5, 0.5);
+    parapet(1, 36, XK, 14.4, 1.9, -0.5, 0.5, 0.3); // 윗면은 벽 쪽으로 비스듬히 올라붙고 벽과 같은 빛을 받는다 — 평평하면 구역 보기에 어두운 점선으로 비친다
     parapet(X0, 18, 9, 11.2, 1.3, 1.1, 0.25);
     // 안쪽의 빛은 2층 앞벽 밑 복도와 같은 등(4m 마다)과 빛 웅덩이 그림이다(진짜 광원은 아니다). 그림의 가운데 줄만 써서 천장 밑이 옅게 밝고 아래로 고르게 스러진다
     if (!low) for (let x = X0; x < X1; x += 2) {
@@ -1518,7 +1541,7 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
     const rail = [0, R / 2, R - 1].map(Math.floor).map((r) => A(da(r), y(r)).map((v, i) => mix(v, B(db(r), y(r))[i], 0.5) + (i === 1 ? 0.95 : 0)));
     M.steel.beam(rail[0], rail[2], 0.05, KIND.rail[1]);
     for (const p of rail) M.steel.beam([p[0], p[1] - 0.95, p[2]], p, 0.05, KIND.rail[1]);
-    for (const [t, y, d, k] of [[0.17, 5.55, -0.85, 5], [0.48, 3.9, 0, 2]]) signBoard(j.curve, t, d, deck + y, 6.4, k);
+    for (const [t, y, d, k] of [[0.17, 5.55, -0.85, 5], [0.48, 4.25, 0, 2]]) signBoard(j.curve, t, d, deck + y, 6.4, k);
   }
   // ---- 구장마다 실물에서 가장 눈에 띄는 구조물(평가서 7). 실물 사진으로 확인한 것만 ----
   let roofRet = null; // 고유 지붕을 전체 보기에서 걷는 정도(0 덮음 ~ 1 걷음) — update 가 domeK 를 따라 움직인다
@@ -2416,7 +2439,15 @@ if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.dire
     mat.customProgramCacheKey = () => key;
     return mat;
   };
-  const conc = seatPaint(standard({ vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }), 'conc', `c0.g > 1.5 * max(c0.r, c0.b) ? ${glsl3(REAL.grass)} * cl / 0.154 : ${glsl3(REAL.conc)} * min(1.0, sqrt(cl / 0.07))`, shut(`mix(1.0, 0.25, smoothstep(${(TREAD * 1.03).toFixed(5)}, ${(TREAD * 1.08).toFixed(5)}, cl))`)); // 밝은 콘크리트만 주광을 덜 받는다 — 난간 강철은 그대로
+  const conc = seatPaint(standard({ vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }), 'conc', `c0.g > 1.5 * max(c0.r, c0.b) ? ${glsl3(REAL.grass)} * cl / 0.154 : ${glsl3(REAL.conc)} * min(1.0, sqrt(cl / 0.07)) * mix(uPale, 1.0, max(uFocus, uAll))`, shut(`mix(1.0, 0.25, smoothstep(${(TREAD * 1.03).toFixed(5)}, ${(TREAD * 1.08).toFixed(5)}, cl))`)); // 밝은 콘크리트만 주광을 덜 받는다 — 난간 강철은 그대로
+  { // uPale: 전체 보기에서만 통로와 벽의 콘크리트를 가라앉힌다(잠실) — 의자 줄보다 먼저 보이는 흰 띠가 되지 않게
+    const paint = conc.onBeforeCompile;
+    conc.onBeforeCompile = (sh) => {
+      paint(sh);
+      Object.assign(sh.uniforms, { uFocus: U.uFocus, uAll: U.uAll, uPale: { value: jamsil ? 0.6 : 1 } });
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFocus, uAll, uPale;');
+    };
+  }
   if (surf) {
     const paint = conc.onBeforeCompile;
     conc.onBeforeCompile = (sh) => {
@@ -2482,10 +2513,10 @@ if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.dire
   const CONC = `${glsl3(REAL.conc)} * diffuseColor.g / ${AISLE.g.toFixed(4)}`;
   const aisleMat = standard({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, emissive: 0xffffff, emissiveIntensity: GLOW * (low ? 1.4 : 1) }); // low 는 번짐이 약해 좌석 면이 어둡게 나온다 — 같은 밝기로 보이게 올린다
   aisleMat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, towerU, { uFocus: U.uFocus, uDeep: U.uDeep });
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vKey, vDeep;\nuniform float uDeep;' + TOWER_GLSL).replace('#include <begin_vertex>', '#include <begin_vertex>\nvKey = towerKey((modelMatrix * vec4(position, 1.0)).xyz, normalize(mat3(modelMatrix) * normal)) * uv.x;\nvDeep = ' + deep('uv.x', 'position', 'distance((modelMatrix * vec4(position, 1.0)).xyz, cameraPosition)') + ' * towerFlow((modelMatrix * vec4(position, 1.0)).xyz) * (1.0 - 0.35 * uFlow.x);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vKey, vDeep;\nuniform float uFocus;')
-      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb = ${CONC} * (1.0 - 0.65 * uFocus) * vDeep * (1.0 - 0.5 * uEaveOn * (1.0 - smoothstep(20.0, 45.0, length(vViewPosition))));`) // 콘크리트 색. 구역 보기에서는 흰 줄로 서지 않게, 잠실 좌석 시야의 가까운 계단은 흰 조각으로 타지 않게(104) 한 단 어둡게
+    Object.assign(sh.uniforms, towerU, { uFocus: U.uFocus, uDeep: U.uDeep, uAll: U.uAll, uStep: { value: jamsil ? 0.36 : 1 } }); // uStep: 계단 밝기 — 잠실은 콘크리트 중간 회색(구역 보기와 좌석 시야에는 제곱근만큼), 챌판도 덜 어두워 디딤판 끝이 흰 줄로 서지 않는다
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vKey, vDeep;\nuniform float uDeep;' + TOWER_GLSL).replace('#include <begin_vertex>', '#include <begin_vertex>\nvKey = towerKey((modelMatrix * vec4(position, 1.0)).xyz, normalize(mat3(modelMatrix) * normal)) * uv.x;\nvDeep = ' + deep('uv.x', 'position', 'distance((modelMatrix * vec4(position, 1.0)).xyz, cameraPosition)') + ' * towerFlow((modelMatrix * vec4(position, 1.0)).xyz);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vKey, vDeep;\nuniform float uFocus, uAll, uStep;')
+      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb = ${CONC} * mix(mix(uStep, sqrt(uStep), uAll), 0.5 * sqrt(uStep), uFocus) * vDeep * (1.0 - 0.5 * uEaveOn * (1.0 - smoothstep(20.0, 45.0, length(vViewPosition))));`) // 콘크리트 색. 구역 보기에서는 흰 줄로 서지 않게, 잠실 좌석 시야의 가까운 계단은 흰 조각으로 타지 않게(104) 한 단 어둡게
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= diffuseColor.rgb * smoothstep(25.0, 90.0, length(vViewPosition)) * vKey;');
     leaky(sh, leak('1.0', '1.0', '0.3'));
     if (surf) wearConc(sh, surf.u, 'aisle', 'diffuseColor.rgb');
@@ -2555,9 +2586,27 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   if (M.pool.count) group.add(new THREE.Mesh(M.pool.geometry(), basic({ map: poolTex, vertexColors: true, color: jamsil ? new THREE.Color(1.5, 1.2, 0.86) : new THREE.Color(0.95, 1.08, 1.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
   // 더그아웃 형광등 빛 자국은 줄 빛이라 둥근 번짐(glowTex) 그대로
   if (M.dpool.count) group.add(new THREE.Mesh(M.dpool.geometry(), basic({ map: glowTex, vertexColors: true, color: new THREE.Color(0.95, 1.08, 1.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
+  // 골판과 바닥판의 이음매: uv.x 정수마다 한 줄(화소보다 가늘어지면 옅어진다). uv.y 는 길의 안쪽 0 ~ 바깥 난간 1 — 안쪽 광고판과 난간벽 밑이 어둡고, 난간의 등(24m 마다) 밑이 옅게 밝다. 지붕은 -1 이라 이음매만 있다
+  const seamed = (mat) => {
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSeam;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeam = uv;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vSeam;').replace('#include <color_fragment>', `#include <color_fragment>
+float sw = fwidth(vSeam.x), seam = smoothstep(0.88 - 2.0 * sw, 1.0, abs(fract(vSeam.x) - 0.5) * 2.0) * min(1.0, 0.12 / max(sw, 1e-4));
+diffuseColor.rgb *= 1.0 - 0.45 * seam;
+diffuseColor.a = mix(diffuseColor.a, 1.0, 0.3 * seam);
+if (vSeam.y >= 0.0) {
+  diffuseColor.rgb *= mix(0.25, 1.0, smoothstep(0.0, 0.3, vSeam.y)) * mix(0.5, 1.0, smoothstep(0.0, 0.15, 1.0 - vSeam.y));
+  vec2 ld = vec2((fract(vSeam.x / 8.0) - 0.5) * 24.0, (1.0 - vSeam.y) * 7.5);
+  diffuseColor.rgb += vec3(0.05, 0.034, 0.018) * exp(-dot(ld, ld) / 14.0);
+}`);
+    };
+    mat.customProgramCacheKey = () => 'seam';
+    return mat;
+  };
+  if (M.deck.count) group.add(new THREE.Mesh(M.deck.geometry(), seamed(basic({ vertexColors: true }))));
   if (M.roofTop.count) {
     // 잠실은 청회색 골판: 좌석 위는 비쳐서 구역이 보이고 뒷벽 바깥은 jamWall 이 막힌 판을 깐다. 빛을 받지 않는 재질이다 — 바로 위 조명탑의 스포트가 얇은 판에 흰 얼룩으로 맺힌다
-    const top = roofTop = new THREE.Mesh(M.roofTop.geometry(), jamsil ? basic({ color: new THREE.Color(0.009, 0.02, 0.038), transparent: true, opacity: 0.5, depthWrite: false }) : standard({ color: 0x050b18, roughness: 0.35, envMapIntensity: 0.3, transparent: true, opacity: 0.4, depthWrite: false }));
+    const top = roofTop = new THREE.Mesh(M.roofTop.geometry(), jamsil ? seamed(basic({ color: new THREE.Color(0.009, 0.02, 0.038), transparent: true, opacity: 0.5, depthWrite: false })) : standard({ color: 0x050b18, roughness: 0.35, envMapIntensity: 0.3, transparent: true, opacity: 0.4, depthWrite: false }));
     top.renderOrder = 3;
     group.add(top);
   }

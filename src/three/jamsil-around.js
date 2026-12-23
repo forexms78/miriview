@@ -40,7 +40,7 @@ const SAND = [[-175, -291], [-135, -210], [-27, -264], [-4, -302], [-29, -362]],
 const EXITS = [[-100, -121], [-130, -72], [-174, -49], [-245, -36]]; // 종합운동장역 5 · 6 · 7 · 8번 출구
 const CAMPUS = [[308, 435], [273, 531], [201, 570], [46, 587], [-170, 593], [-275, 562], [-315, 516], [-522, 102], [-502, 67], [-264, -42], [54, -200], [284, 346]], SCHOOL = [[-200, -150], [-305, -350], [-350, -450], [-50, -470], [35, -300], [50, -262]];
 
-const NEAR = 75; // 나무를 촘촘한 면으로 짓는 거리(구장 벽에서)
+const NEAR = 110; // 나무를 촘촘한 면으로 짓는 거리(구장 벽에서)
 const inside = (poly, x, z) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [a, b] = poly[i], [d, e] = poly[j]; if (b > z !== e > z && x < ((d - a) * (z - b)) / (e - b) + a) c = !c; } return c; };
 const off = (line, x, z) => { let m = Infinity; for (let i = 1; i < line.length; i++) { const [a, b] = line[i - 1], u = line[i][0] - a, v = line[i][1] - b, t = Math.min(1, Math.max(0, ((x - a) * u + (z - b) * v) / (u * u + v * v))); m = Math.min(m, Math.hypot(x - a - u * t, z - b - v * t)); } return m; };
 const RIVER = [...BANK, ...EXPRESS.toReversed()], SHORE = [...TANCHEON, ...BANK.toReversed()]; // 하천 · 둔치(탄천동로와 물가 사이)
@@ -153,6 +153,22 @@ export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, 
   // 그림 끝은 불 꺼진 땅으로 잦아든다(그림 밖은 가장자리 색이 이어진다)
   const edge = c.createRadialGradient(center[0], center[2], R * 0.74, center[0], center[2], R * 0.985); edge.addColorStop(0, 'rgba(5,10,27,0)'); edge.addColorStop(1, 'rgba(5,10,27,1)'); c.fillStyle = edge; c.fillRect(center[0] - R, center[2] - R, 2 * R, 2 * R);
 
+  // 잎: 자리마다 다른 잔 덩이(0.6m · 0.25m)로 밝기를 가르고, 옆으로 도는 가장자리는 덩이 사이를 뚫어 둥근 윤곽을 잎 뭉치로 흩는다(그림도 삼각형도 늘지 않는다)
+  const leafy = new THREE.MeshBasicMaterial({ vertexColors: true });
+  leafy.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLeaf, vOut;').replace('#include <begin_vertex>', `#include <begin_vertex>
+vec4 lw = modelMatrix * instanceMatrix * vec4(position, 1.0);
+vLeaf = lw.xyz; vOut = mat3(instanceMatrix) * normal;`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vLeaf, vOut;
+float leafH(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float leafN(vec3 p) { vec3 i = floor(p), f = fract(p); f *= f * (3.0 - 2.0 * f);
+  return mix(mix(mix(leafH(i), leafH(i + vec3(1,0,0)), f.x), mix(leafH(i + vec3(0,1,0)), leafH(i + vec3(1,1,0)), f.x), f.y), mix(mix(leafH(i + vec3(0,0,1)), leafH(i + vec3(1,0,1)), f.x), mix(leafH(i + vec3(0,1,1)), leafH(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+float leaf = 0.55 * leafN(vLeaf * 1.7) + 0.45 * leafN(vLeaf * 4.3), rim = abs(dot(normalize(vOut), normalize(cameraPosition - vLeaf)));
+if (rim < 1.3 * (1.0 - leaf) - 0.25) discard;
+diffuseColor.rgb *= mix(0.45, 1.5, smoothstep(0.25, 0.75, leaf));`);
+  };
   // ---- 나무: 숲은 빽빽하게, 가로수는 줄로. 가까운 등의 빛을 받은 만큼 밝다(발광 지도와 같은 셈 — 등은 조명으로 켜지 않는다) ----
   const trees = [], tree = (x, z, r) => { if (beyond(x, z) > r + 6 && !ROADS.some(([p, w]) => off(p, x, z) < w / 2 + 1.5) && !blocked(x, z) && Math.hypot(x - GYM[0], z - GYM[1]) > GYM[2] + 5 && Math.hypot(x - MAIN[0], z - MAIN[1]) > MAIN[2] + 5) trees.push([x, z, r]); };
   for (const p of WOODS) {
@@ -180,7 +196,7 @@ export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, 
     crown.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
     crown.setAttribute('normal', new THREE.Float32BufferAttribute(out, 3)); // 재질은 안 쓰지만 맞닿는 곳의 어둠(GTAO)이 읽는다 — 없으면 나무가 통째로 새까매진다
     crown.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
-    const wood = new THREE.InstancedMesh(crown, new THREE.MeshBasicMaterial({ vertexColors: true }), list.length);
+    const wood = new THREE.InstancedMesh(crown, leafy, list.length);
     list.forEach(([x, z, r], i) => {
       const e = [0.09, 0.11, 0.15]; // 밤하늘과 도시의 옅은 빛
       for (const l of lamps) { const d2 = (l.x - x) ** 2 + (l.z - z) ** 2; if (d2 < 1600 && l.on) for (let n = 0; n < 3; n++) e[n] += ((l.rgb[n] / 255) ** 2.2 * l.on * 32) / (d2 + 70); }

@@ -110,12 +110,13 @@ if (uSurf > 0.0) { // 화소마다 갈리는 값으로 가르지 않는다 — �
   float grit = texture2D(tConc, cu / 1.6).r;
   vec3 mac = texture2D(tMacro, cu / 9.0).rgb - 0.5;
   vec3 cFloor = texture2D(tFloor, vec2(vCu.x + vCp.y * 0.93, vCu.y)).rgb / 0.302 * (1.0 + 0.12 * (grit - 0.5)) * (1.0 + 0.35 * mac.r); // 줄마다 높이만큼 밀어 같은 얼룩이 앞뒤로 줄 서지 않게
-  vec3 cBare = (an.y > 0.5 ? vec3(1.05, 0.99, 0.95) : vec3(1.04, 0.99, 0.89) * (1.0 + 1.2 * mac.b)) * (grit + 0.5) * (1.0 + 0.7 * mac.r); // 옆면에는 물이 흘러내린 자국
-  diffuseColor.rgb = mix(diffuseColor.rgb, dot(cb, vec3(0.2126, 0.7152, 0.0722)) * mix(cBare, cFloor * 0.6, tread), ${what === 'sweep' ? 'min(uSurf, 1.0 - 0.5 * isCream)' : 'uSurf'} * isConc); // 크림색 벽은 좌석 시야에서도 구역 보기만큼만 — 다 걸면 세로 물 자국이 벽보다 먼저 보인다
-${what === 'sweep' ? `  // 잠실의 크림색 벽: 2.4m 마다 거푸집 줄눈, 넓은 얼룩, 그라운드 빛을 받는 아래가 밝고 처마 밑으로 갈수록 어둡다
-  float jy = abs(fract(vCp.y / 2.4) - 0.5) * 2.4, jw = fwidth(vCp.y) + 0.02;
+  vec3 cBare = (an.y > 0.5 ? vec3(1.05, 0.99, 0.95) : vec3(1.04, 0.99, 0.89) * (1.0 + 0.25 * mac.b)) * (0.5 * grit + 0.75) * (1.0 + (an.y > 0.5 ? 0.7 : 0.3) * mac.r); // 옆면에는 물이 흘러내린 자국을 옅게만
+  diffuseColor.rgb = mix(diffuseColor.rgb, dot(cb, vec3(0.2126, 0.7152, 0.0722)) * mix(cBare, cFloor, tread), ${what === 'sweep' ? 'min(uSurf, 1.0 - 0.5 * isCream)' : 'uSurf'} * isConc); // 크림색 벽은 좌석 시야에서도 구역 보기만큼만 — 다 걸면 세로 물 자국이 벽보다 먼저 보인다
+${what === 'sweep' ? `  // 잠실의 크림색 벽: 1.8 x 2.4m 거푸집 줄눈과 판마다 조금씩 다른 빛깔, 넓고 옅은 얼룩, 그라운드 빛을 받는 아래가 밝고 처마 밑으로 갈수록 어둡다
+  vec2 form = vec2(1.8, 2.4), pn = cu / form, jw = fwidth(cu) + 0.015, jd = smoothstep(form * 0.5 - jw, form * 0.5, abs(fract(pn) - 0.5) * form) * min(vec2(1.0), 0.03 / jw);
   vec3 big = texture2D(tMacro, cu / 27.0).rgb - 0.5;
-  diffuseColor.rgb *= mix(1.0, (1.0 - 0.3 * smoothstep(1.2 - jw, 1.2, jy) * min(1.0, 0.04 / jw)) * (1.0 + 0.6 * big.r) * mix(1.12, 0.62, smoothstep(9.0, 26.0, vCp.y)), min(1.0, 2.0 * uSurf) * isCream * (1.0 - an.y));
+  float plate = fract(sin(dot(floor(pn), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+  diffuseColor.rgb *= mix(1.0, (1.0 - 0.4 * max(jd.x, jd.y)) * (1.0 + 0.12 * plate) * (1.0 + 0.25 * big.r) * mix(1.12, 0.62, smoothstep(9.0, 26.0, vCp.y)), min(1.0, 2.0 * uSurf) * isCream * (1.0 - an.y));
 ` : ''}}
 `,
     rough: 'roughnessFactor = mix(roughnessFactor, mix(0.92, 0.62, tread), uSurf * isConc);\n',
