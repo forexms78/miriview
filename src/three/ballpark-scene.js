@@ -711,7 +711,7 @@ const REAL = {
 const DIM = { overview: 0.75, preview: 0.75, section: 0.3, seat: 0.75 };
 // 그라운드만 따로 가라앉히는 배수: 전체 보기에서는 잔디가 혼자 튀지 않게, 구역 보기에서는 고른 구역의 절반 밑으로
 const BOWL_NEAR = 0.3; // 구역 · 좌석 보기에 남기는 탑 그늘(bowl)의 몫
-const LAWN = { overview: 0.64, section: 0.6, seat: 0.9 };
+const LAWN = { overview: 0.74, section: 0.6, seat: 0.9 };
 const STAGE = [1.2, 0.55]; // 의자 밝기 — 구역 보기: 고른 구역의 팔린 좌석 배수(옆 구역보다 앞선다. 센 색은 0.22 까지만 — 주황 의자가 고를 수 있는 청록보다 먼저 보이지 않게). 좌석 시야: 가까운 의자를 어둡게 하는 몫(잔디가 빛의 중심이다)
 const SKY = { overview: 0.4, preview: 0.4, section: 0.6, seat: 1 };
 // 반구광(하늘과 그라운드에서 되튀는 옅은 빛)
@@ -1006,7 +1006,7 @@ float underEave(vec3 w, float D, float eye, vec4 e) {
       all += share;
       hid += share * (1 - see);
     }
-    return Math.min(0.55, (0.95 * hid) / all);
+    return 0.55 * THREE.MathUtils.smoothstep(hid / all, 0.08, 0.5); // 담장 밑과 파울 지역은 가라앉고 외야 가운데는 그대로다
   };
   const bowled = (geo) => { const p = geo.attributes.position, a = new Float32Array(p.count); for (let i = 0; i < p.count; i++) a[i] = bowl(p.getX(i), p.getY(i) + 0.6, p.getZ(i)); geo.setAttribute('aBowl', new THREE.BufferAttribute(a, 1)); return geo; };
   const bowlK = { value: 1 }; // 거는 몫: 전체 보기 1, 가까이 보는 보기는 BOWL_NEAR(그림자를 드리우는 두 등이 이미 가린다) — update 가 비행과 같은 걸음으로 섞는다
@@ -1069,9 +1069,9 @@ float underEave(vec3 w, float D, float eye, vec4 e) {
     shadeTex.magFilter = shadeTex.minFilter = THREE.LinearFilter;
     shadeTex.needsUpdate = true;
     owned.push(shadeTex);
-    // 탑 그늘: 128² 한 장(한 칸 2m — 그늘이 6m 로 풀려 있어 더 곱게 셈해도 같다). 내야 흙과 마운드 둘레(마운드에서 16m 안)는 밝게 남긴다 — 야간 경기의 가장 밝은 자리다
+    // 탑 그늘: 128² 한 장(한 칸 2m — 그늘이 6m 로 풀려 있어 더 곱게 셈해도 같다). 내야 흙과 마운드 둘레(마운드에서 9m 안, 24m 까지 풀린다)는 밝게 남긴다 — 야간 경기의 가장 밝은 자리다
     const BN = 128, deep8 = new Uint8Array(BN * BN);
-    for (let n = 0; n < BN * BN; n++) { const x = rect.x + (((n % BN) + 0.5) * rect.side) / BN, z = rect.z + rect.side - ((Math.floor(n / BN) + 0.5) * rect.side) / BN; deep8[n] = Math.round(255 * bowl(x, 0, z) * THREE.MathUtils.smoothstep(Math.hypot(x, z + 18.44), 16, 34)); }
+    for (let n = 0; n < BN * BN; n++) { const x = rect.x + (((n % BN) + 0.5) * rect.side) / BN, z = rect.z + rect.side - ((Math.floor(n / BN) + 0.5) * rect.side) / BN; deep8[n] = Math.round(255 * bowl(x, 0, z) * THREE.MathUtils.smoothstep(Math.hypot(x, z + 18.44), 9, 24)); }
     const bowlTex = new THREE.DataTexture(deep8, BN, BN, THREE.RedFormat);
     bowlTex.magFilter = bowlTex.minFilter = THREE.LinearFilter;
     bowlTex.needsUpdate = true;
@@ -1373,7 +1373,7 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
         for (let k = 0; k + 1 < ls.length; k++) {
           const tm = (ls[k] + ls[k + 1]) / 2, w = (ls[k + 1] - ls[k]) / 2, q = g.pointAt(tier.curve, tm, 0), A = (t, d, y) => F(tier.curve, t, d, y), h = Math.abs((Math.sin(k * 12.9898) * 43758.5453) % 1);
           M.glow.flat(A(tm - w * 0.16, fw + 0.8, y1 - 0.02), A(tm + w * 0.16, fw + 0.8, y1 - 0.02), A(tm + w * 0.16, fw + 1.1, y1 - 0.02), A(tm - w * 0.16, fw + 1.1, y1 - 0.02), [0, -1, 0], lamp);
-          M.pool.flat(A(tm - 1.7 * w, fw + ROOM - 0.03, y0), A(tm + 1.7 * w, fw + ROOM - 0.03, y0), A(tm + 1.7 * w, fw + ROOM - 0.03, y1), A(tm - 1.7 * w, fw + ROOM - 0.03, y1), [-q.nx, 0, -q.nz], gray(0.8 + 0.2 * h), [[0, 0.1], [1, 0.1], [1, 0.85], [0, 0.85]]);
+          M.pool.flat(A(tm - 1.35 * w, fw + ROOM - 0.03, y0), A(tm + 1.35 * w, fw + ROOM - 0.03, y0), A(tm + 1.35 * w, fw + ROOM - 0.03, y1), A(tm - 1.35 * w, fw + ROOM - 0.03, y1), [-q.nx, 0, -q.nz], gray(0.75 + 0.25 * h), [[0, 0.1], [1, 0.1], [1, 0.85], [0, 0.85]]);
           if (k % 2) drops.push([A(tm, fw + 0.9, y1), [-q.nx * 0.6, -0.8, -q.nz * 0.6], 20, 0.1, 0.8]); // 아래층 맨 윗줄들에 떨어지는 몫
         }
       }
@@ -2509,7 +2509,7 @@ if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.dire
       sh.uniforms.uBowl = bowlK;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aBowl;\nvarying float vBowl;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBowl = aBowl;');
       sh.uniforms.uHush = U.uFocus; // 구역 보기: 벽 · 디딤판 · 층 앞 띠가 고른 구역의 의자보다 밝지 않게
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uHush, uBowl;\nvarying float vBowl;').replace('#include <lights_physical_fragment>', 'diffuseColor.rgb *= (1.0 - 0.5 * uHush) * (1.0 - uBowl * vBowl);\n#include <lights_physical_fragment>');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uHush, uBowl;\nvarying float vBowl;').replace('#include <lights_physical_fragment>', 'diffuseColor.rgb *= (1.0 - 0.68 * uHush) * (1.0 - uBowl * vBowl);\n#include <lights_physical_fragment>');
       wearConc(sh, surf.u, 'sweep');
       // 구역 보기의 크림색 벽과 콘코스 바닥: 54~86m 앞의 지붕 끝이 칼 같은 선으로 가로지른다(317) — 그라운드(uShadeOn)와 같은 까닭으로 실제 등판이면 십수 m 로 풀릴 선이다.
       // 그늘 지도 대신 고른 값(0.6 = 볕과 그늘의 사이)을 준다. 의자 밑 디딤판은 그대로 그늘을 받는다. isCream 은 wearConc 의 것
@@ -2637,10 +2637,10 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   // 기구 빛 자국: 위 가운데(기구 바로 밑)가 가장 밝고 아래로 부채꼴로 퍼지며 거리의 제곱으로 옅어진다. 윗선은 기구 원뿔이 벽을 자른 곡선(가운데가 높고 옆으로 처진다)
   const poolTex = paint(64, 128, (x) => {
     const img = x.createImageData(64, 128), S = THREE.MathUtils.smoothstep;
-    const wide = jamsil ? 0.09 : 0.025; // 번지는 넓이: 잠실은 벽을 타고 넓게 내려온다
+    const wide = jamsil ? 0.045 : 0.025; // 번지는 넓이: 잠실은 벽을 타고 넓게 내려온다
     for (let j = 0; j < 128; j++) for (let i = 0; i < 64; i++) {
       const u = (i + 0.5) / 64 - 0.5, v = 1 - (j + 0.5) / 128, dy = 0.84 - v;
-      img.data[(j * 64 + i) * 4 + 3] = 255 * S(dy - Math.hypot(u, 0.08), -0.15, 0.3) * (wide / (u * u + dy * dy + wide)) * S(0.5 - Math.abs(u), 0, jamsil ? 0.4 : 0.18) * S(v, 0, 0.25);
+      img.data[(j * 64 + i) * 4 + 3] = 255 * S(dy - Math.hypot(u, 0.08), -0.15, 0.3) * (wide / (u * u + dy * dy + wide)) * S(0.5 - Math.abs(u), 0, jamsil ? 0.3 : 0.18) * S(v, 0, 0.25);
     }
     img.data.forEach((_, n) => { if (n % 4 < 3) img.data[n] = 255; });
     x.putImageData(img, 0, 0);
