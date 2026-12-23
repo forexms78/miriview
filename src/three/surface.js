@@ -111,7 +111,7 @@ if (uSurf > 0.0) { // 화소마다 갈리는 값으로 가르지 않는다 — �
   vec3 mac = texture2D(tMacro, cu / 9.0).rgb - 0.5;
   vec3 cFloor = texture2D(tFloor, vec2(vCu.x + vCp.y * 0.93, vCu.y)).rgb / 0.302 * (1.0 + 0.12 * (grit - 0.5)) * (1.0 + 0.35 * mac.r); // 줄마다 높이만큼 밀어 같은 얼룩이 앞뒤로 줄 서지 않게
   vec3 cBare = (an.y > 0.5 ? vec3(1.05, 0.99, 0.95) : vec3(1.04, 0.99, 0.89) * (1.0 + 1.2 * mac.b)) * (grit + 0.5) * (1.0 + 0.7 * mac.r); // 옆면에는 물이 흘러내린 자국
-  diffuseColor.rgb = mix(diffuseColor.rgb, dot(cb, vec3(0.2126, 0.7152, 0.0722)) * mix(cBare, cFloor, tread), ${what === 'sweep' ? 'min(uSurf, 1.0 - 0.5 * isCream)' : 'uSurf'} * isConc); // 크림색 벽은 좌석 시야에서도 구역 보기만큼만 — 다 걸면 세로 물 자국이 벽보다 먼저 보인다
+  diffuseColor.rgb = mix(diffuseColor.rgb, dot(cb, vec3(0.2126, 0.7152, 0.0722)) * mix(cBare, cFloor * 0.6, tread), ${what === 'sweep' ? 'min(uSurf, 1.0 - 0.5 * isCream)' : 'uSurf'} * isConc); // 크림색 벽은 좌석 시야에서도 구역 보기만큼만 — 다 걸면 세로 물 자국이 벽보다 먼저 보인다
 ${what === 'sweep' ? `  // 잠실의 크림색 벽: 2.4m 마다 거푸집 줄눈, 넓은 얼룩, 그라운드 빛을 받는 아래가 밝고 처마 밑으로 갈수록 어둡다
   float jy = abs(fract(vCp.y / 2.4) - 0.5) * 2.4, jw = fwidth(vCp.y) + 0.02;
   vec3 big = texture2D(tMacro, cu / 27.0).rgb - 0.5;
