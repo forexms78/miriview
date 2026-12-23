@@ -188,10 +188,10 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   compileIn(composer.renderTarget1, passes);
   compileIn(null, new THREE.Mesh(flat, grade.material)); // 화면에 바로 그리는 마지막 패스는 나가는 색 공간이 달라 셰이더도 다르다
   if (blit) { compileIn(avg, new THREE.Mesh(flat, grade.material)); compileIn(null, new THREE.Mesh(flat, blit.material)); }
-  function compileIn(target, what) {
+  function compileIn(target, what, into) {
     const rt = renderer.getRenderTarget();
     renderer.setRenderTarget(target);
-    renderer.compile(what, camera);
+    renderer.compile(what, camera, into);
     renderer.setRenderTarget(rt);
   }
   // 화면 톤: 지금 값(lk)이 목표(lkTo)를 따라간다
@@ -443,7 +443,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     const dist = from.pos.distanceTo(restPose().pos);
     // 구역·좌석 사이는 서로 보이는 자리라 곧게 간다(솟아올랐다 내려오면 지붕을 뚫고 지나가 한 프레임이 하얗게 튄다)
     // 옆 좌석으로 옮기는 것만 짧게(0.6초), 나머지는 거리에 따라 0.8~1초 — 장면이 빛을 옮기는 시간(ballpark-scene 의 FLY)도 여기에 맞춰져 있다.
-    // 12m 는 자리 둘레에 관중을 비워 둔 거리(ballpark-scene 의 CLEAR)다. 더 멀리 짧게 날면 관중을 새 자리에 맞춰 바꾸기(0.4초) 전에 사람들 속을 뚫고 간다
+    // 12m 는 자리 둘레에 실물 의자를 놓는 거리(ballpark-scene 의 kitAt)다. 더 멀리 짧게 날면 의자를 새 자리로 옮기기(0.35초) 전에 옛 둘레를 벗어난다
     anim = { from, t0: performance.now(), dur: (wasLook && look && dist < 12 ? 600 : 800) + 200 * clamp(dist / 300, 0, 1), flat: wasNear && !!view, hook: wasLook !== !!look && !(wasNear && !!view) && (sc.hook ?? 90) };
     emit('modechange', { mode, settled: false });
   }
@@ -797,8 +797,9 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
         warm.traverse((o) => { if (o.isMesh) { own.set(o, o.material); o.material = gtao.normalMaterial; } });
         compileIn(composer.renderTarget2, warm);
         warm.fog = null; // 그림자는 안개 없이 굽는다
-        for (const [o, m] of own) if (o.castShadow && !Array.isArray(m)) o.material = o.customDepthMaterial ?? Object.assign(new THREE.MeshDepthMaterial(), { map: m.map ?? null, alphaMap: m.alphaMap ?? null, alphaTest: m.alphaTest, side: m.shadowSide ?? side[m.side] });
-        compileIn(composer.renderTarget2, warm);
+        const casters = Object.assign(new THREE.Group(), { children: [...own.keys()].filter((o) => o.castShadow && !Array.isArray(own.get(o))) }); // 그림자를 드리우는 것만 — 장면째 지으면 쓰지 않을 안개 없는 셰이더가 여덟 는다
+        for (const o of casters.children) { const m = own.get(o); o.material = o.customDepthMaterial ?? Object.assign(new THREE.MeshDepthMaterial(), { map: m.map ?? null, alphaMap: m.alphaMap ?? null, alphaTest: m.alphaTest, side: m.shadowSide ?? side[m.side] }); }
+        compileIn(composer.renderTarget2, casters, warm);
         for (const [o, m] of own) o.material = m;
       }
       // 처음 여는 사람은 셰이더를 GPU 쪽에서 새로 짓느라 0.4~3초가 든다. 다 지어질 때까지 앞 구장을 그리며 기다린다(3초까지만 — 그 뒤로는 되묻기가 기다린다)
