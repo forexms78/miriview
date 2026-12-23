@@ -1516,7 +1516,7 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
   const landmarks = {
     // 광주: 내야 위층 전체를 덮는 넓은 흰 지붕 막이 말굽을 따라 한 몸으로 이어지고, 양 끝 40m 에서 서서히 솟아(0→18m) 뾰족한 뿔로 끝난다.
     // 안쪽 끝은 흰 테, 바깥 면은 짙은 띠, 8m 마다 어두운 갈빗대(항공 사진). 기존 유리 지붕 바로 위에 불투명 막을 덮는다.
-    // 전체 보기에서는 위층 좌석을 고를 수 있게 막을 바깥 테 쪽으로 85% 걷는다(돔 껍질과 같은 생각 — 꼭짓점을 aDir 만큼 바깥으로 민다)
+    // 전체 보기에서는 위층 좌석을 고를 수 있게 막을 바깥 테 쪽으로 85% 걷는다(돔 껍질과 같은 생각 — 꼭짓점을 aDir 만큼 바깥으로 민다). 솟은 뿔도 그만큼 눕힌다 — 걷어서 가늘어진 채 서 있으면 철사로 읽힌다
     gwangju() {
       const tier = g.tiers.find((t) => t.canopy && t.curve === 'infield');
       if (!tier) return;
@@ -1529,7 +1529,7 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
       const sec = ts.map((t, k) => {
         const e = Math.min(sl[k], total - sl[k]), h = 1 - sm(e, 0, HORN), hn = 1 - sm(e, 10, 55), curl = 5 * (1 - sm(e, 0, 15)), w = D1 - D0;
         const dIn = D0 + w * (0.85 * hn + 0.13 * (1 - sm(e, 0, 6))) - curl, dOut = D1 - curl * 0.6, L = 18 * h * h * (3 - 2 * h);
-        return { t, s: sl[k], dIn, dInT: dIn, dOut, yT: roofY + 0.6 + L, yB: roofY + 0.15 + L };
+        return { t, s: sl[k], L, dIn, dInT: dIn, dOut, yT: roofY + 0.6 + L, yB: roofY + 0.15 + L };
       });
       const WHITE = color('#c4c9d2'), BAND = color('#1c2436');
       // 면 하나: 단면마다 두 점(across 0 바깥 ~ 1 안쪽)을 잇는 띠. 법선은 곡면대로(computeVertexNormals)
@@ -1540,7 +1540,7 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
           for (const [d, y, across] of pick(c)) {
             const q = g.pointAt(curve, c.t, d);
             pos.push(q.x, y, q.z);
-            dir.push((o.x - i.x) * 0.85, 0, (o.z - i.z) * 0.85);
+            dir.push((o.x - i.x) * 0.85, -c.L, (o.z - i.z) * 0.85);
             aS.push(c.s, across);
           }
         }
@@ -1560,7 +1560,7 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
         const v = [P(c.dIn, c.yB - 0.4), P(c.dOut, c.yB), P(c.dOut, c.yT), P(c.dIn, c.yB - 0.4), P(c.dOut, c.yT), P(c.dInT, c.yT)], across = [1, 0, 0, 1, 0, 1];
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(v.flat(), 3));
-        geo.setAttribute('aDir', new THREE.Float32BufferAttribute(v.map(() => [(o.x - i.x) * 0.85, 0, (o.z - i.z) * 0.85]).flat(), 3));
+        geo.setAttribute('aDir', new THREE.Float32BufferAttribute(v.map(() => [(o.x - i.x) * 0.85, -c.L, (o.z - i.z) * 0.85]).flat(), 3));
         geo.setAttribute('aS', new THREE.Float32BufferAttribute(across.map((a) => [c.s, a]).flat(), 2));
         geo.setAttribute('color', new THREE.Float32BufferAttribute(v.map(() => [WHITE.r, WHITE.g, WHITE.b]).flat(), 3));
         geo.computeVertexNormals();
@@ -1579,7 +1579,7 @@ diffuseColor.rgb *= (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep).r) * (1
         sh.uniforms.uRet = roofRet;
         sh.vertexShader = sh.vertexShader
           .replace('#include <common>', '#include <common>\nattribute vec3 aDir;\nattribute vec2 aS;\nuniform float uRet;\nvarying vec2 vS;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += aDir * uRet * aS.y;\nvS = aS;');
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += aDir * uRet * vec3(aS.y, 1.0, aS.y);\nvS = aS;');
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', '#include <common>\nvarying vec2 vS;')
           // 갈빗대: 8m 마다 폭 0.5m 의 어두운 선(화소보다 가늘어지면 평균으로 풀린다)
@@ -1593,19 +1593,30 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
   };
   landmarks[model.id]?.();
   const plainSlope = (l, kind, yFront, into = M) => {
-    const segs = [], col = into === M ? undefined : gray(0.007); // 잠실 백스크린의 검은 칠: 사진(2017)에서 잔디 밝기의 0.1 배
+    const dark = into === M && kind === 'screen', segs = [], col = into === M ? undefined : gray(0.007); // dark: 다른 구장의 중견수 뒤 판 — 빛을 받지 않는 외야 테의 어두운 바닥을 쓴다(칠은 탑 빛에 회색 판으로 뜬다). 잠실 백스크린의 검은 칠: 사진(2017)에서 잔디 밝기의 0.1 배
     let cur = [l.d[0] - 0.3, 0];
-    const to = (d, y, k) => { segs.push({ a: cur, b: [d, y], kind: k, col: k === 'screen' ? col : undefined }); cur = [d, y]; };
+    const to = (d, y, k) => { segs.push({ a: cur, b: [d, y], kind: dark ? 'deck' : k, col: k === 'screen' ? col : undefined }); cur = [d, y]; };
     to(cur[0], yFront, 'wall');
     to(l.d[0], yFront, 'cap');
     to(l.d[0], l.y[0], 'riser');
     to(l.d[1], l.y[1], kind);
-    to(l.d[1], l.y[1] + 1.3, into === M ? 'wall' : 'screen'); // 잠실 백스크린: 마지막 열 뒤에서 전광판 틀 밑까지 검게 선다
-    to(l.d[1] + 0.5, l.y[1] + 1.3, into === M ? 'cap' : 'screen');
+    if (kind !== 'lawn') to(l.d[1], l.y[1] + 1.3, into === M ? 'wall' : 'screen'); // 잠실 백스크린: 마지막 열 뒤에서 전광판 틀 밑까지 검게 선다
+    if (kind !== 'lawn') to(l.d[1] + 0.5, l.y[1] + 1.3, into === M ? 'cap' : 'screen');
+    else to(l.d[1] + 0.5, l.y[1], kind);
     to(l.d[1] + 0.5, 0, 'wall');
     sweep(into, g, l.curve, tSamples(g, l.curve, l.t[0], l.t[1], l.d[1], 2), segs);
-    endCap(into, g, l.curve, l.t[0], -1, segs, col);
-    endCap(into, g, l.curve, l.t[1], 1, segs, col);
+    // 잔디 언덕의 양옆은 벽으로 자르지 않고 땅까지 흘러내린다 — 액자에 끼운 판으로 읽히지 않게. 이웃 스탠드에 닿는 쪽은 그 밑으로 들어간다
+    if (kind === 'lawn') {
+      for (const [t, k] of [[l.t[0], -1], [l.t[1], 1]]) {
+        const q = g.pointAt(l.curve, t, l.d[1]), e = [-q.nz * k, 0, q.nx * k], P = (d, y, out) => { const p = F(l.curve, t, d, y); return [p[0] + e[0] * out, y, p[2] + e[2] * out]; };
+        const up = [e[0], 1, e[2]], a = P(l.d[0], l.y[0], 0), b = P(l.d[1] + 0.5, l.y[1], 0);
+        into.conc.flat(a, b, P(l.d[1] + 0.5, 0, l.y[1] * 1.3), P(l.d[0], 0, l.y[0] * 1.3), up, KIND.lawn[1]);
+      }
+      return;
+    }
+    const end = dark ? KIND.deck[1] : col;
+    endCap(into, g, l.curve, l.t[0], -1, segs, end);
+    endCap(into, g, l.curve, l.t[1], 1, segs, end);
   };
   for (const l of g.lawns) plainSlope(l, 'lawn', l.y[0] + 0.3);
   if (g.backscreen) {
@@ -1927,7 +1938,7 @@ float domeCut(vec3 p) {
       return mat;
     };
     // 단면 색: 잘린 틈으로 보이는 바깥 껍질의 뒷면(속을 채운 단면처럼)과 잘린 테두리 띠(차분한 중간 회색 — 화면에서 가장 흰 띠가 되지 않게)
-    const SECTION = 'vec3(0.78, 0.8, 0.84)', EDGE = 'vec3(0.4, 0.41, 0.43)';
+    const SECTION = 'vec3(0.78, 0.8, 0.84)', EDGE = 'vec3(0.17, 0.175, 0.19)';
 
     // 바깥 껍질: 은색 금속 판(metalness 0.55 · 거칠기 0.42). 벽은 4.6m 마다 가로 이음, 지붕은 겹친 판 세 단(위 판의 아래 끝이 들려 밑 빛을 받고 그 밑에 그늘 줄)과 옅은 방사 이음,
     // 꼭대기는 조금 밝은 타원 덮개. 이음은 색을 낮추고 거칠기를 올린다
@@ -1949,7 +1960,7 @@ float lap(float y, float s) { float d = y - s, w = fwidth(y); return smoothstep(
 float onCap = smoothstep(${f1(WTOP)}, ${f1(WTOP + 1)}, vSk.y), top = smoothstep(${f1(ARC * 0.9)}, ${f1(ARC * 0.9 + 0.4)}, vSk.y);
 float laps = lap(vSk.y, ${STEPS[0]}) + lap(vSk.y, ${STEPS[1]}) + lap(vSk.y, ${STEPS[2]}) + lap(vSk.y, ${f1(ARC * 0.9)});
 float joint = max(seam(vSk.y / 4.6, 0.035) * (1.0 - onCap), 0.4 * seam(vSk.x * 48.0, 0.008) * onCap * (1.0 - top) * (1.0 - smoothstep(${f1(ARC * 0.7)}, ${f1(ARC * 0.88)}, vSk.y)));
-diffuseColor.rgb *= (1.0 - 0.6 * joint) * (1.0 + 0.1 * top) * (1.0 + 0.35 * min(laps, 0.0)) * (0.98 + 0.04 * fract(sin(floor(vSk.y / 4.6) * 17.3 + floor(vSk.x * 48.0) * 3.1) * 4375.5));`)
+diffuseColor.rgb *= (1.0 - mix(0.22, 0.6, onCap) * joint) * mix(0.6, 1.0, onCap) * (1.0 + 0.1 * top) * (1.0 + 0.35 * min(laps, 0.0)) * (0.98 + 0.04 * fract(sin(floor(vSk.y / 4.6) * 17.3 + floor(vSk.x * 48.0) * 3.1) * 4375.5));`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.7, joint);')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 { vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), T = upV - normal * dot(upV, normal);
@@ -2118,7 +2129,7 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
     // 1층: 은색 판 밑으로 물린 불 켜진 유리 띠와 기둥(8m 마다 굵은 기둥), 판 아랫면, 판 아래 끝의 가는 빛 줄
     for (let i = 0; i < NA; i++) {
       const R = Rm(i), Rn = Rm(i + 1), g0 = at(i, { s: 1, d: -1.5, y: 0 }, R), g1 = at(i + 1, { s: 1, d: -1.5, y: 0 }, Rn);
-      const nn = [(g0[0] + g1[0]) / 2 - center[0], 0, (g0[2] + g1[2]) / 2 - center[2]], warm = i % 10 === 4 ? DOOR : GLASS[(i * 7) % GLASS.length].clone().multiplyScalar(i % 2 ? 9 : 7);
+      const nn = [(g0[0] + g1[0]) / 2 - center[0], 0, (g0[2] + g1[2]) / 2 - center[2]], warm = LOBBY[0].clone().multiplyScalar(i % 10 === 4 ? 2 : 0.8 + 0.12 * ((i * 7) % 5)); // 로비 불빛 한 가지 색 — 칸마다 색이 다르면 색종이 띠로 읽힌다
       M.glow.flat([g0[0], 0.3, g0[2]], [g1[0], 0.3, g1[2]], [g1[0], BASE - 0.6, g1[2]], [g0[0], BASE - 0.6, g0[2]], nn, warm);
       const c0 = at(i, { s: 1, d: 0, y: 0 }, R);
       M.conc.box(c0[0], BASE / 2, c0[2], 0.45, BASE / 2, 0.45, Math.atan2(nn[0], nn[2]), KIND.column[1]);
