@@ -968,7 +968,15 @@ float underEave(vec3 w, float D, float eye, vec4 e) {
     }
     return 0.55 * THREE.MathUtils.smoothstep(hid / all, 0.08, 0.5); // 담장 밑과 파울 지역은 가라앉고 외야 가운데는 그대로다
   };
-  const bowled = (geo) => { const p = geo.attributes.position, a = new Float32Array(p.count); for (let i = 0; i < p.count; i++) a[i] = bowl(p.getX(i), p.getY(i) + 0.6, p.getZ(i)); geo.setAttribute('aBowl', new THREE.BufferAttribute(a, 1)); return geo; };
+  // 꼭짓점이 많은 통로와 콘크리트(잠실 19만 개)는 2m 칸마다 한 번만 셈해 돌려 쓴다 — 그늘이 6m 로 풀려 있어 차이가 보이지 않는다
+  const HI = Math.max(1, Math.ceil((lidTop + 1) / LID)), cells = new Float32Array(LN * LN * HI).fill(-1);
+  const bowlAt = (x, y, z) => {
+    const i = Math.floor((x - center[0]) / LID + LN / 2), j = Math.floor((z - center[2]) / LID + LN / 2), h = Math.max(0, Math.floor(y / LID));
+    if (y >= lidTop || i < 0 || j < 0 || i >= LN || j >= LN) return 0;
+    const n = (h * LN + j) * LN + i;
+    return cells[n] < 0 ? (cells[n] = bowl(center[0] + (i + 0.5 - LN / 2) * LID, (h + 0.5) * LID, center[2] + (j + 0.5 - LN / 2) * LID)) : cells[n];
+  };
+  const bowled = (geo) => { const p = geo.attributes.position, a = new Float32Array(p.count); for (let i = 0; i < p.count; i++) a[i] = bowlAt(p.getX(i), p.getY(i) + 0.6, p.getZ(i)); geo.setAttribute('aBowl', new THREE.BufferAttribute(a, 1)); return geo; };
   const bowlK = { value: 1 }; // 거는 몫: 전체 보기 1, 가까이 보는 보기는 BOWL_NEAR(그림자를 드리우는 두 등이 이미 가린다) — update 가 비행과 같은 걸음으로 섞는다
 
   // ---- 그라운드: 잔디·흙·선은 색 지도, 밝기는 조명 ----
@@ -2363,7 +2371,8 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
         sh.uniforms.uHalo = haloRoot;
         sh.vertexShader = sh.vertexShader
           .replace('#include <common>', '#include <common>\nattribute vec3 facing;\nvarying float vFace;')
-          .replace('#include <project_vertex>', '#include <project_vertex>\nvFace = smoothstep(-0.25, 0.55, dot(normalize(cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz), facing));');
+          // 점은 가운데가 화면을 벗어나면 통째로 잘린다 — 비행이 곁을 스치는 가까운 탑(90m 안)은 화면 끝에 닿기 전에 서서히 끈다
+          .replace('#include <project_vertex>', '#include <project_vertex>\nvFace = smoothstep(-0.25, 0.55, dot(normalize(cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz), facing)) * (1.0 - smoothstep(0.6, 0.98, max(abs(gl_Position.x), abs(gl_Position.y)) / max(gl_Position.w, 0.001)) * (1.0 - smoothstep(90.0, 130.0, gl_Position.w)));');
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', '#include <common>\nvarying float vFace;\nuniform float uHalo;')
           .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor *= vFace * uHalo;');
