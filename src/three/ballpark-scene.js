@@ -594,9 +594,9 @@ float bowlLit(float a) { return 1.0 - uBowl * (0.25 + 0.8 * a); } // 탑 그늘(
 const rowShade = (a, b, lip) => `float rowS = mix(1.0, mix(0.16, 1.0, smoothstep(${a}, ${b}, vRow.x))${lip}, vRow.y);`;
 // 구역 보기의 빛 웅덩이: 고른 구역 앞 위(areaSpot 자리)에서 멀어질수록 의자가 어둡다 — 앞줄이 가장 밝고 뒷줄 · 옆 구역 · 위층으로 갈수록 가라앉는다. w 는 구역 가운데까지의 거리
 const POOLED = 'mix(1.0, clamp(1.4 * pow(uPool.w / max(distance(wp, uPool.xyz), 1.0), 2.2), 0.7, 1.4), uFocus)';
-// 잠실 좌석 시야의 먼 내야 스탠드(uDeep, 40~90m)는 높은 줄일수록, 지붕 밑으로 깊이 들어갈수록 어둡다. k 는 지붕 그늘(처마 1 → 6m 안쪽 0.3), w 는 자리.
+// 잠실 좌석 시야의 먼 내야 스탠드(uDeep, 40~90m)는 지붕 밑으로 깊이 들어갈수록 어둡다. low · up 은 1층 · 2층(y 13m 위)의 몫 — 2층은 지붕 그늘이 aLit 과 여기서 두 번 걸려 검게 묻히므로 올려, 맞은편이 잔디의 0.33(1층) · 0.17(2층)로 읽힌다. 통로 계단은 의자보다 밝은 줄로 서지 않게 덜 올린다. k 는 지붕 그늘(처마 1 → 6m 안쪽 0.3), w 는 자리.
 // 밤 사진의 건너편(잔디 1): 1층 앞 0.51~0.58 · 뒤 0.38~0.51, 2층 앞 0.18~0.34 · 뒤 0.15~0.23. 외야(z -70m 너머)는 사진에서 뒤 0.29 · 앞 0.34 라 거꾸로 그만큼 올린다
-const deep = (k, w, dist) => `mix(1.0, mix(1.8, (1.0 - 0.3 * smoothstep(2.0, 9.0, ${w}.y)) * (0.42 + 0.58 * ${k}), step(-70.0, ${w}.z)), uDeep * smoothstep(40.0, 90.0, ${dist}))`;
+const deep = (k, w, dist, low = '1.25', up = '4.0') => `mix(1.0, mix(1.8, mix(${low}, ${up}, smoothstep(9.0, 13.0, ${w}.y)) * (0.42 + 0.58 * ${k}), step(-70.0, ${w}.z)), uDeep * smoothstep(40.0, 90.0, ${dist}))`;
 const SEAT_VERT = `
 {
   vec4 sp = texelFetch(uSecTex, ivec2(int(aSeat.x + 0.5), 0), 0);
@@ -607,7 +607,7 @@ const SEAT_VERT = `
   c *= (sp.b < 0.25 ? 0.3 : (sp.b > 0.75 ? 1.25 : 1.0)) * mix(1.0, 0.8, uRest * (1.0 - sp.r)) * mix(1.0, 0.8, uFocus * (1.0 - sp.g));
   c /= mix(1.0, max(1.0, max(c.r, max(c.g, c.b)) / 0.12), uFocus * (1.0 - sp.g)); // 구역 보기: 고르지 않은 구역의 주황 같은 밝은 원색 의자는 센 색을 0.12 까지만 — 지붕 등 밑에서 고른 구역의 청록과 다투지 않게
   c *= mix(1.0, 0.6, uFocus * (1.0 - sp.g) * step(1.0, aSeat.w)); // 구역 보기: 고르지 않은 구역의 글자 좌석(흰 의자)은 고른 구역보다 밝지 않게 누른다 — 내려다보는 외야 구역에서 글자가 화면 가운데에 크게 걸린다. 바로 윗줄이 이미 묶으니 더 낮추면 옆의 초록 의자보다 어두운 검은 의자가 된다(0.6 이면 초록의 1.2 배)
-  c /= mix(1.0, max(1.0, max(c.r, max(c.g, c.b)) / 0.3), uClose * uGate * (1.0 - uFocus) * step(1.0, aSeat.w) * smoothstep(60.0, 110.0, distance((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, cameraPosition))); // 좌석 시야: 먼 스탠드의 글자 좌석(흰 의자)이 둘레보다 튀지 않게 밝기를 묶는다. 전체 보기의 글자는 그대로다
+  c /= mix(1.0, max(1.0, max(c.r, max(c.g, c.b)) / 0.2), uClose * uGate * (1.0 - uFocus) * step(1.0, aSeat.w) * smoothstep(60.0, 110.0, distance((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, cameraPosition))); // 좌석 시야: 먼 스탠드의 글자 좌석(흰 의자)이 둘레보다 튀지 않게 밝기를 묶는다. 전체 보기의 글자는 그대로다
   // 가까운 좌석(25m 안, 90m 까지 풀린다)은 스스로 빛나지 않는다 — 탑 빛을 받은 제 색 그대로 보인다(좌석 시야의 것이라 구역 보기에서는 끈다 — uDim: 구역 보기만 0).
   // 거리로 거르는 것들은 가까이 보는 동안과 전체 보기로 날아 나가는 동안에만 건다(uGate 1 — 나가는 동안 그대로라 카메라가 아직 곁에 있을 때 값이 바뀌지 않는다).
   // 전체 보기에 도착하면 uGate 가 0 으로 풀린다 — 끝까지 확대하고 고도를 낮추면 카메라 쪽 스탠드가 90m 안에 들어오는데, 그 좌석도 어두워지지 않고 가리킨 구역 색도 온전하다
@@ -628,13 +628,13 @@ const SEAT_VERT = `
   // 가리킨 구역 색도 카메라 곁에서는 안 입힌다 — 좌석에서 전체 보기로 나가면 앱이 방금 본 구역을 곧바로 가리켜 두는데(setHover), 그 첫 프레임들에 둘레 의자가 통째로 밝은 청록으로 덮였다.
   // 좌석 시야와 거기서 나가는 동안(gate 1)은 25~90m 로 풀어 구역을 벗어난 뒤에 켜지고, 구역 보기와 도착한 전체 보기(gate 0)는 5~15m 라 이웃 구역·카메라 쪽 구역을 가리키는 것이 그대로다
   float hov = sp.r * smoothstep(mix(5.0, 25.0, gate), mix(15.0, 90.0, gate), dist);
-  // 멀수록 채도가 0.7 배로 빠진다 — 건너편 스탠드가 원색 판으로 보이지 않게
-  c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), 0.3 * uClose * uGate * (1.0 - uFocus) * smoothstep(40.0, 90.0, dist));
-  // 좌석 시야의 먼 스탠드: 줄 밑 그늘(rowShade)을 여기까지 이어 줄과 줄이 한 판으로 붙지 않게 한다. 줄어드는 만큼 올려 스탠드의 평균 밝기는 그대로고, 앞줄이 밝고 윗줄로 갈수록 가라앉는다(1.3 → 0.55)
+  // 멀수록 채도가 0.85 배로 빠진다 — 건너편 스탠드가 원색 판으로 보이지 않게
+  c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), 0.15 * uClose * uGate * (1.0 - uFocus) * smoothstep(40.0, 90.0, dist));
+  // 좌석 시야의 먼 스탠드: 줄 밑 그늘(rowShade)을 여기까지 이어 줄과 줄이 한 판으로 붙지 않게 한다. 줄어드는 만큼보다 더 올려(2배) 맞은편 의자 색이 잔디 옆에서 살아나고, 앞줄이 밝고 윗줄로 갈수록 가라앉는다(1.3 → 0.55)
   float under = uClose * uGate * (1.0 - uFocus) * smoothstep(38.0, 60.0, dist);
   vRow.y = max(vRow.y, under);
   vRow.x = mix(vRow.x, 0.88 - 1.7 * (0.88 - vRow.x), under); // 낮은 눈높이에서는 앞줄 위로 등받이 윗부분만 나온다 — 그늘을 그만큼 끌어올려야 줄과 줄 사이가 갈린다
-  c *= (1.0 + 0.35 * under) * mix(1.0, 1.3 - 1.5 * fract(aSeat.w), under) * ${deep('aLit.x', 'wp', 'dist')};
+  c *= (1.0 + under) * mix(1.0, 1.3 - 1.5 * fract(aSeat.w), under) * ${deep('aLit.x', 'wp', 'dist')};
   // 열린 구역: 빈 좌석은 청록을 의자 면에 칠한 색(면 명암 그대로, 스스로 빛나는 몫은 조금), 팔린 좌석은 제 의자 색을 가라앉힌 것 — 색과 밝기 둘 다로 갈린다
   c = mix(c, mix(${glsl(SEAT.openFree)} * face, c * mix(0.38, uStage.x / max(1.0, uStage.x * max(c.r, max(c.g, c.b)) / 0.22), uFocus), sold), open);
   c = mix(c, ${glsl(SEAT.hover)} * face, hov);
@@ -2469,7 +2469,7 @@ if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.dire
     const paint = conc.onBeforeCompile;
     conc.onBeforeCompile = (sh) => {
       paint(sh);
-      Object.assign(sh.uniforms, { uFocus: U.uFocus, uAll: U.uAll, uPale: { value: 0.42 } });
+      Object.assign(sh.uniforms, { uFocus: U.uFocus, uAll: U.uAll, uPale: { value: 0.22 } });
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFocus, uAll, uPale;');
     };
   }
@@ -2550,10 +2550,10 @@ if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.dire
   const CONC = `${glsl3(REAL.conc)} * mix(diffuseColor.g / ${AISLE.g.toFixed(4)}, 1.0, uFocus)`; // 구역 보기에서는 챌판도 디딤판과 같은 콘크리트다 — 색까지 다르면 검은 줄과 흰 줄이 번갈아 선다(고척 207)
   const aisleMat = standard({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, emissive: 0xffffff, emissiveIntensity: GLOW * (low ? 1.4 : 1) }); // low 는 번짐이 약해 좌석 면이 어둡게 나온다 — 같은 밝기로 보이게 올린다
   aisleMat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, towerU, { uFocus: U.uFocus, uDeep: U.uDeep, uAll: U.uAll, uStep: { value: 0.36 } }); // uStep: 계단 밝기 — 콘크리트 중간 회색(좌석 시야에는 제곱근만큼, 구역 보기는 0.25), 챌판도 덜 어두워 디딤판 끝이 흰 줄로 서지 않는다
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aBowl;\nvarying float vKey, vDeep;\nuniform float uDeep;' + TOWER_GLSL).replace('#include <begin_vertex>', '#include <begin_vertex>\nvKey = towerKey((modelMatrix * vec4(position, 1.0)).xyz, normalize(mat3(modelMatrix) * normal)) * uv.x;\nvDeep = ' + deep('uv.x', 'position', 'distance((modelMatrix * vec4(position, 1.0)).xyz, cameraPosition)') + ' * bowlLit(aBowl);');
+    Object.assign(sh.uniforms, towerU, { uFocus: U.uFocus, uDeep: U.uDeep, uAll: U.uAll, uStep: { value: 0.18 } }); // uStep: 계단 밝기 — 콘크리트 중간 회색(좌석 시야에는 0.6, 구역 보기는 0.25), 챌판도 덜 어두워 디딤판 끝이 흰 줄로 서지 않는다
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aBowl;\nvarying float vKey, vDeep;\nuniform float uDeep;' + TOWER_GLSL).replace('#include <begin_vertex>', '#include <begin_vertex>\nvKey = towerKey((modelMatrix * vec4(position, 1.0)).xyz, normalize(mat3(modelMatrix) * normal)) * uv.x;\nvDeep = ' + deep('uv.x', 'position', 'distance((modelMatrix * vec4(position, 1.0)).xyz, cameraPosition)', '0.8', '2.0') + ' * bowlLit(aBowl);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vKey, vDeep;\nuniform float uFocus, uAll, uStep;')
-      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb = ${CONC} * mix(mix(uStep, sqrt(uStep), uAll), 0.25, uFocus) * vDeep * (1.0 - 0.5 * uEaveOn * (1.0 - smoothstep(20.0, 45.0, length(vViewPosition))));`) // 콘크리트 색. 구역 보기에서는 흰 줄로 서지 않게, 잠실 좌석 시야의 가까운 계단은 흰 조각으로 타지 않게(104) 한 단 어둡게
+      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb = ${CONC} * mix(mix(uStep, 0.6, uAll), 0.25, uFocus) * vDeep * (1.0 - 0.5 * uEaveOn * (1.0 - smoothstep(20.0, 45.0, length(vViewPosition))));`) // 콘크리트 색. 구역 보기에서는 흰 줄로 서지 않게, 잠실 좌석 시야의 가까운 계단은 흰 조각으로 타지 않게(104) 한 단 어둡게
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= diffuseColor.rgb * smoothstep(25.0, 90.0, length(vViewPosition)) * vKey;');
     leaky(sh, leak('1.0', '1.0', '0.3'));
     if (surf) wearConc(sh, surf.u, 'aisle', 'diffuseColor.rgb');
