@@ -670,7 +670,7 @@ const SEAT_VERT = `
   vRow.y = max(vRow.y, under);
   c *= (1.0 + 0.45 * under) * ${deep('aLit.x', 'wp', 'dist')};
   // 열린 구역: 빈 좌석은 청록을 의자 면에 칠한 색(면 명암 그대로, 스스로 빛나는 몫은 조금), 팔린 좌석은 제 의자 색을 가라앉힌 것 — 색과 밝기 둘 다로 갈린다
-  c = mix(c, mix(${glsl(SEAT.openFree)} * face, c * mix(0.38, uStage.x, uFocus), sold), open);
+  c = mix(c, mix(${glsl(SEAT.openFree)} * face, c * mix(0.38, uStage.x / max(1.0, uStage.x * max(c.r, max(c.g, c.b)) / 0.22), uFocus), sold), open);
   c = mix(c, ${glsl(SEAT.hover)} * face, hov);
   c = mix(c, ${glsl(SEAT.mine)} * face, mine);
   c = mix(c, ${glsl(SEAT.white)} * face, pick);
@@ -690,7 +690,7 @@ const SEAT_VERT = `
 // 화면 톤. 노출은 ACES 기준(조명 받은 면이 0.2~1, 발광체가 2 이상 — 블룸 문턱 1.3 을 발광체만 넘는다)
 const LOOKS = {
   overview: { exposure: 1.22, bloom: [0.5, 0.55, 1.3], fog: ['#1c232e', 0.0006], contrast: 1.03, saturation: 0.72, tint: [1, 1, 1], vignette: 0.6, grain: 0.012, ao: [1, 3] },
-  section: { exposure: 1.25, bloom: [0.45, 0.7, 1.3], fog: ['#3d4654', 0.002], contrast: 1.03, saturation: 0.72, tint: [1, 1, 1], vignette: 0.6, grain: 0.012, ao: [1, 1.2] },
+  section: { exposure: 1.55, bloom: [0.45, 0.7, 1.3], fog: ['#3d4654', 0.002], contrast: 1.03, saturation: 0.7, tint: [1, 1, 1], vignette: 0.45, grain: 0.012, ao: [1, 1.2] },
   seat: { exposure: 1.3, bloom: [0.45, 0.7, 1.3], fog: ['#3d4654', 0.003], contrast: 1.03, saturation: 0.7, tint: [1, 1, 1], vignette: 0.45, grain: 0.012, ao: [1, 1.8] },
 };
 // 경기장의 색(선형 반사율 · 빛 색) — 실제 야간 경기 사진에 맞췄다. 세 보기가 같은 값을 쓴다
@@ -703,7 +703,7 @@ const REAL = {
 const DIM = { overview: 0.75, preview: 0.75, section: 0.3, seat: 0.75 };
 // 그라운드만 따로 가라앉히는 배수: 전체 보기에서는 잔디가 혼자 튀지 않게, 구역 보기에서는 고른 구역의 절반 밑으로
 const LAWN = { overview: 0.5, section: 0.6, seat: 0.9 };
-const STAGE = [0.95, 0.55]; // 의자 밝기 — 구역 보기: 고른 구역의 팔린 좌석 배수(옆 구역보다 앞선다). 좌석 시야: 가까운 의자를 어둡게 하는 몫(잔디가 빛의 중심이다)
+const STAGE = [1.2, 0.55]; // 의자 밝기 — 구역 보기: 고른 구역의 팔린 좌석 배수(옆 구역보다 앞선다. 센 색은 0.22 까지만 — 주황 의자가 고를 수 있는 청록보다 먼저 보이지 않게). 좌석 시야: 가까운 의자를 어둡게 하는 몫(잔디가 빛의 중심이다)
 const SKY = { overview: 0.4, preview: 0.4, section: 0.6, seat: 1 };
 // 반구광(하늘과 그라운드에서 되튀는 옅은 빛)
 const HEMI = { overview: 0.3, preview: 0.3, section: 0.3, seat: 0.2 };
@@ -2421,6 +2421,8 @@ if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.dire
     const paint = conc.onBeforeCompile;
     conc.onBeforeCompile = (sh) => {
       paint(sh);
+      sh.uniforms.uHush = U.uFocus; // 구역 보기: 벽 · 디딤판 · 층 앞 띠가 고른 구역의 의자보다 밝지 않게
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uHush;').replace('#include <lights_physical_fragment>', 'diffuseColor.rgb *= 1.0 - 0.5 * uHush;\n#include <lights_physical_fragment>');
       wearConc(sh, surf.u, 'sweep');
       // 구역 보기의 크림색 벽과 콘코스 바닥: 54~86m 앞의 지붕 끝이 칼 같은 선으로 가로지른다(317) — 그라운드(uShadeOn)와 같은 까닭으로 실제 등판이면 십수 m 로 풀릴 선이다.
       // 그늘 지도 대신 고른 값(0.6 = 볕과 그늘의 사이)을 준다. 의자 밑 디딤판은 그대로 그늘을 받는다. isCream 은 wearConc 의 것
