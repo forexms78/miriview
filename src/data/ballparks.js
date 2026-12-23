@@ -24,7 +24,7 @@
 //              [{id, desc?, first?, to?}]: id 의 # 자리에 번호(#이 둘이면 두 자리), desc t 가 큰 쪽(1루·우측 폴)부터, first 시작 번호(1),
 //              to 이 묶음이 끝나는 곡선 t(없으면 끝까지). 끝 번호와 꼴은 구단 배치도, 근거: docs/seatmap-check.md
 //              sectionWidth 구역 폭(m, 첫 열 기준), defaultZone,
-//              canopy {depth, span?} 뒤쪽 지붕(깊이 m, 덮는 구간 — 없으면 층 전체)
+//              canopy {depth, span?} 뒤쪽 지붕(깊이 m, 덮는 구간 — 없으면 층 전체. 끝을 좌석보다 8m 쯤 들인다: 높이 뜬 판이라 전체 보기에서 좌석 끝 너머로 밀려 빈 칸이 보인다)
 //              같은 곡선의 층은 위에서 볼 때 겹치지 않게 offset 을 앞 층 뒷벽보다 뒤에 둔다
 //   lawns      잔디석(좌석 없음) [{curve, span, offset, depth, baseY, rake}]
 //   join       true 면 폴 옆에서 위층 끝과 외야 스탠드 끝을 한 테로 잇는다(model.geo.joins — 사진으로 확인한 구장만)
@@ -220,7 +220,7 @@ export const BALLPARKS = [
         id: 'U', tierLabel: '2층', curve: 'infield', span: [0.1, 0.9], gaps: [],
         offset: 28, baseY: 13.5, rows: 21, rowDepth: 0.85, rake: 32,
         rowBands: [], levels: [[{ id: '4##B', desc: true }]], sectionWidth: 9, defaultZone: 'sky',
-        canopy: { depth: 10 },
+        canopy: { depth: 10, span: [0.13, 0.87] },
       },
       {
         id: 'OF', tierLabel: '외야', curve: 'outfield', span: [0.04, 0.96], gaps: [[0.28, 0.455], [0.455, 0.545]],
@@ -293,7 +293,7 @@ export const BALLPARKS = [
         id: 'U', tierLabel: '2층', curve: 'infield', span: [0.07, 0.93], gaps: [],
         offset: 23.5, baseY: 13.5, rows: 18, rowDepth: 0.85, rake: 33,
         rowBands: [], levels: [4], sectionWidth: 9.5, defaultZone: 'sky',
-        canopy: { depth: 7 },
+        canopy: { depth: 7, span: [0.1, 0.9] },
       },
       // 실제 번호는 우익에만 있다(501 가운데 쪽 → 505 폴 쪽). 좌익은 번호 없는 잔디 자유석이라 대구와 같은 꼴 LF-1(폴 쪽)부터로 둔다
       {
@@ -358,7 +358,7 @@ export const BALLPARKS = [
         id: 'U', tierLabel: '2층', curve: 'infield', span: [0.08, 0.92], gaps: [],
         offset: 22, baseY: 12.5, rows: 16, rowDepth: 0.9, rake: 32,
         rowBands: [], levels: [4], sectionWidth: 9.5, defaultZone: 'upper',
-        canopy: { depth: 11 },
+        canopy: { depth: 11, span: [0.11, 0.89] },
       },
       {
         id: 'OF', tierLabel: '좌측 외야', curve: 'outfield', span: [0.04, 0.28], gaps: [],
@@ -434,7 +434,7 @@ export const BALLPARKS = [
         id: 'U', tierLabel: 'SKY', curve: 'infield', span: [0.05, 0.95], gaps: [],
         offset: 25, baseY: 15, rows: 21, rowDepth: 0.85, rake: 34,
         rowBands: [], levels: [[{ id: 'U#', desc: true }]], sectionWidth: 9, defaultZone: 'sky',
-        canopy: { depth: 10, span: [0.03, 0.62] },
+        canopy: { depth: 10, span: [0.08, 0.62] },
       },
       {
         id: 'OF', tierLabel: '외야', curve: 'outfield', span: [0.04, 0.96], gaps: [[0.44, 0.56], [0.7, 0.86]],
@@ -498,7 +498,7 @@ export const BALLPARKS = [
         id: 'U', tierLabel: '2층', curve: 'infield', span: [0.08, 0.92], gaps: [],
         offset: 26, baseY: 14, rows: 18, rowDepth: 0.85, rake: 32,
         rowBands: [], levels: [5], sectionWidth: 9.5, defaultZone: 'ev',
-        canopy: { depth: 12 },
+        canopy: { depth: 12, span: [0.11, 0.89] },
       },
       {
         id: 'OF', tierLabel: '외야', curve: 'outfield', span: [0.1, 0.9], gaps: [[0.42, 0.58]],
@@ -564,7 +564,7 @@ export const BALLPARKS = [
         id: 'U', tierLabel: '3층', curve: 'infield', span: [0.1, 0.9], gaps: [],
         offset: 26, baseY: 15, rows: 14, rowDepth: 0.9, rake: 33,
         rowBands: [], levels: [3], sectionWidth: 10, defaultZone: 'upper',
-        canopy: { depth: 8 },
+        canopy: { depth: 8, span: [0.13, 0.87] },
       },
       {
         id: 'OF', tierLabel: '외야', curve: 'outfield', span: [0.04, 0.96], gaps: [[0.44, 0.56]],
