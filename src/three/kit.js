@@ -92,7 +92,8 @@ function fixed(part, mats, list) {
   });
 }
 
-const NEAR = 4, MID = 12; // 내 자리에서 이 거리(m) 안은 자세한 의자, 그 밖은 중간 의자, 더 멀면 지금 의자
+const NEAR = 4;
+export const MID = 12; // 내 자리에서 이 거리(m) 안은 자세한 의자, 그 밖은 중간 의자, 더 멀면 지금 의자
 export const CAP = { near: 160, mid: 1100 }; // 한 번에 놓는 좌석 수의 위(아홉 구장 모든 좌석에서 넘지 않는다 — test/kit.test.js)
 
 // 가까운 의자. chairs = 모든 좌석의 인스턴스 메시(aSeat · aLit · instanceColor 를 여기서 옮겨 온다), mats = { seat_plastic: 좌석 셰이더, steel, plate }
@@ -113,7 +114,7 @@ export function kitSeats(kit, model, chairs, mats) {
         const x = N.getX(k), y = N.getY(k), z = N.getZ(k), f = (x * x * 0.6 + y * y * (y > 0 ? 1 : 0.35) + z * z * (z > 0 ? 0.7 : 0.5)) / (x * x + y * y + z * z);
         C.setXYZ(k, C.getX(k) * f, C.getY(k) * f, C.getZ(k) * f);
       }
-      for (const [key, w] of [['aSeat', 4], ['aLit', 2]]) geo.setAttribute(key, new THREE.InstancedBufferAttribute(new Float32Array(cap * w), w));
+      for (const [key, w] of [['aSeat', 4], ['aLit', 2], ['aBowl', 1]]) geo.setAttribute(key, new THREE.InstancedBufferAttribute(new Float32Array(cap * w), w));
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     }
     mesh.count = 0;
@@ -124,9 +125,9 @@ export function kitSeats(kit, model, chairs, mats) {
   });
   const put = (meshes, m4, i) => {
     for (const mesh of meshes) {
-      const k = mesh.count++, { aSeat, aLit } = mesh.geometry.attributes;
+      const k = mesh.count++, { aSeat, aLit, aBowl } = mesh.geometry.attributes;
       mesh.setMatrixAt(k, m4);
-      if (mesh.instanceColor) for (const [to, from] of [[aSeat, src.aSeat], [aLit, src.aLit], [mesh.instanceColor, src.tint]]) to.copyAt(k, from, i);
+      if (mesh.instanceColor) for (const [to, from] of [[aSeat, src.aSeat], [aLit, src.aLit], [aBowl, src.aBowl], [mesh.instanceColor, src.tint]]) to.copyAt(k, from, i);
     }
   };
   // [없음, 가까운 것, 중간 것]. 옆 받침은 한 줄에 좌석보다 하나 많다 — 끊긴 줄이 여럿이면 최대 좌석의 두 배
@@ -161,8 +162,8 @@ export function kitSeats(kit, model, chairs, mats) {
       }
     }
     for (const mesh of group.children) {
-      const { aSeat, aLit } = mesh.geometry.attributes;
-      for (const a of [mesh.instanceMatrix, mesh.instanceColor, aSeat, aLit]) if (a) a.needsUpdate = true;
+      const { aSeat, aLit, aBowl } = mesh.geometry.attributes;
+      for (const a of [mesh.instanceMatrix, mesh.instanceColor, aSeat, aLit, aBowl]) if (a) a.needsUpdate = true;
     }
     return hidden;
   };

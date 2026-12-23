@@ -15,6 +15,7 @@ const chairsOf = (m) => {
   const geo = new THREE.BufferGeometry(), chairs = new THREE.InstancedMesh(geo, mat, m.seatCount);
   geo.setAttribute('aSeat', new THREE.InstancedBufferAttribute(Float32Array.from({ length: m.seatCount * 4 }, (_, k) => [0, +((k >> 2) % 3 === 0), k >> 2, 0][k % 4]), 4));
   geo.setAttribute('aLit', new THREE.InstancedBufferAttribute(Float32Array.from({ length: m.seatCount * 2 }, (_, k) => k), 2));
+  geo.setAttribute('aBowl', new THREE.InstancedBufferAttribute(Float32Array.from({ length: m.seatCount }, (_, k) => k), 1));
   chairs.instanceColor = new THREE.InstancedBufferAttribute(Float32Array.from({ length: m.seatCount * 3 }, (_, k) => k), 3);
   return chairs;
 };
@@ -43,6 +44,7 @@ for (const [name, row, no] of [['5열 12번', 4, 11], ['줄 끝 1열 1번', 0, 0
     seen.push(i);
     assert.ok(v.distanceTo(new THREE.Vector3(...sb.subarray(i * 4, i * 4 + 3))) < 1e-4);
     assert.equal(p.geometry.attributes.aLit.getX(k), i * 2);
+    assert.equal(p.geometry.attributes.aBowl.getX(k), i);
     assert.equal(p.instanceColor.getX(k), i * 3);
   });
   assert.deepEqual(seen.sort((a, b) => a - b), hidden, '한 좌석에 의자 하나');

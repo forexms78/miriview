@@ -59,7 +59,7 @@ for (const id of ['jamsil', 'gocheok']) {
 
     // 탑 그늘(aBowl): 지붕 밑 홈 뒤 1층은 깊고 지붕 없는 외야는 거의 없다. 빛의 45% 는 어디서나 남는다
     let far;
-    sc.group.traverse((o) => { if (o.isInstancedMesh && o.name !== 'near' && o.geometry.attributes.aBowl) far = o; });
+    sc.group.traverse((o) => { if (o.isInstancedMesh && o.count === m.seatCount && o.geometry.attributes.aBowl) far = o; });
     const dark = far.geometry.attributes.aBowl.array, at = far.instanceMatrix.array, mean = (f) => { const v = [...dark].filter((_, i) => f(at[i * 16 + 13], at[i * 16 + 14])); return v.reduce((x, y) => x + y, 0) / v.length; };
     assert.ok(dark.every((v) => v >= 0 && v <= 0.5501), '탑 그늘이 0~0.55 밖이다');
     if (id === 'jamsil') assert.ok(mean((y, z) => z > 15 && y < 8) > 0.35 && mean((y, z) => z < -105) < 0.1, `홈 뒤 ${mean((y, z) => z > 15 && y < 8)} · 외야 ${mean((y, z) => z < -105)}`);
@@ -204,7 +204,7 @@ test('좌석 시야를 드나드는 비행은 끊기지 않는다', async (t) =>
     const sh = { uniforms: {}, vertexShader: '', fragmentShader: '' }; o.material.onBeforeCompile(sh);
     if (sh.uniforms.uPool) pool = sh.uniforms;
   });
-  const lights = () => [left, right].map((s) => { const p = pool.uPool.value, d = Math.hypot(p.x - s.center[0], p.y - s.center[1], p.z - s.center[2]); return 1 + pool.uFocus.value * (THREE.MathUtils.clamp(1.45 * (p.w / Math.max(d, 1)) ** 1.6, 0.5, 1.7) - 1); });
+  const lights = () => [left, right].map((s) => { const p = pool.uPool.value, d = Math.hypot(p.x - s.center[0], p.y - s.center[1], p.z - s.center[2]); return 1 + pool.uFocus.value * (THREE.MathUtils.clamp(1.4 * (p.w / Math.max(d, 1)) ** 2.2, 0.7, 1.4) - 1); });
   for (const [mode, s] of [['section', left], ['overview'], ['section', right], ['overview'], ['section', left]]) {
     if (s) sc.view(mode, { sectionId: s.id }, 1.6);
     sc.look(mode);
@@ -895,6 +895,21 @@ test('구역 보기: 고른 구역은 모두 가까운 의자다 — 먼 의자�
   }
 });
 
+test('좌석 시야: 모형 의자가 놓이는 12m 안에는 먼 의자도 가까운 의자도 남지 않는다', async () => {
+  for (const [id, ...sections] of [['jamsil', '203', '316'], ['daegu', '1-14']]) { // 10열 가운데는 둘레가 빽빽해 등 뒤 자리가 가까운 의자의 몫(1536석) 밖으로 밀리기 쉽다
+    const m = buildVenueModel(BALLPARKS.find((p) => p.id === id)), sc = await buildScene(m, { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+    const near = sc.group.getObjectByName('near'), plastic = [];
+    let chairs; sc.group.traverse((o) => { if (o.isInstancedMesh && o.count === m.seatCount) chairs = o; if (/^seat_.*seat_plastic$/.test(o.name)) plastic.push(o); });
+    for (const sectionId of sections) {
+      const at = { sectionId, row: 9, seat: m.sectionById[sectionId].rows[9] >> 1 }, me = new THREE.Vector3(...m.seatPosition(sectionId, at.row, at.seat)), inside = (o) => spots(o).filter((p) => p.distanceTo(me) < 12).length;
+      sc.view('seat', at, 1.6); sc.look('seat', true); sc.update(1 / 60, 0);
+      assert.ok(plastic.reduce((n, o) => n + inside(o), 0) > 500, `${id} ${sectionId}`);
+      assert.deepEqual([inside(near), inside(chairs)], [0, 0], `${id} ${sectionId}: 모형 자리에 옛 의자가 겹쳐 있다`);
+    }
+    sc.dispose();
+  }
+});
+
 test('휴대폰 좌석 시야: 바로 앞 몇 줄만(구역 보기는 고른 구역만) 두께 있는 의자로 바꾸고, 나오면 되돌린다', async () => {
   const m = buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil')), sc = await buildScene(m, { quality: 'low', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
   const near = sc.group.getObjectByName('near'), at = { sectionId: '101', row: 4, seat: 11 }, all = m.sections.reduce((a, s) => a + s.rows.reduce((x, n) => x + n, 0), 0), mat = new THREE.Matrix4();
@@ -907,6 +922,15 @@ test('휴대폰 좌석 시야: 바로 앞 몇 줄만(구역 보기는 고른 구
   sc.view('section', { sectionId: '101' }, 0.46); sc.look('section', true); sc.update(1 / 60, 0);
   assert.equal(near.count, m.sectionById['101'].seatCount, '구역 보기에서는 고른 구역만');
   assert.equal(hidden(), near.count);
+  // 집기도 보이는 의자와 같이 등받이의 위 모서리가 깎여 있다: 다섯째 줄 등받이 가운데를 앞에서 누르면 그 줄, 깎인 모서리를 누르면 그 틈으로 보이는 뒷줄이 잡힌다(뒷의자끼리의 틈에 걸리는 자리도 있다)
+  const s = m.sectionById['101'], from = s.firstSeatIndex + s.rows.slice(0, 4).reduce((a, n) => a + n, 0);
+  const rows = (side) => Array.from({ length: s.rows[4] }, (_, i) => {
+    const [x, y, z, yaw] = m.seatBuffer.subarray((from + i) * 4, (from + i) * 4 + 4), c = Math.cos(yaw), sn = Math.sin(yaw);
+    return sc.pickSeat(new THREE.Raycaster(new THREE.Vector3(x + side * c + 0.3 * sn, y + 0.87, z - side * sn + 0.3 * c), new THREE.Vector3(-sn, -0.05, -c).normalize()), '101')?.row;
+  });
+  assert.ok(rows(0).every((r) => r === 4));
+  const behind = [...rows(-0.2), ...rows(0.2)].filter((r) => r === 5).length;
+  assert.ok(behind > s.rows[4], `깎인 모서리를 눌렀는데 뒷줄이 잡힌 자리 ${behind} / ${2 * s.rows[4]}`);
   sc.look('overview', true); sc.update(1 / 60, 0);
   assert.equal(near.count, 0);
   assert.equal(hidden(), 0, '나오면 다 되돌아온다');
