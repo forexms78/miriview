@@ -1521,7 +1521,7 @@ diffuseColor.rgb *= 1.0 - 0.42 * pow(0.5 + 0.5 * sin(ply), 2.0) * step(dye - min
       M.glow.flat(P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1), up, new THREE.Color(0.1, 0.105, 0.11));
       M.glow.flat(P(i + 0.05, j + 0.04, 0.02), P(i + 0.95, j + 0.04, 0.02), P(i + 0.95, j + 0.96, 0.02), P(i + 0.05, j + 0.96, 0.02), up, new THREE.Color(0.012 * tone, 0.022 * tone, 0.052 * tone));
     }
-    if (kit) girders.push(kitSoffit(kit, g, tier, ts, under, { steel: kitMats.roof }));
+    if (kit) girders.push(kitSoffit(jamsil ? kit : { ...kit, roof_deck: {} }, g, tier, ts, under, { steel: jamsil ? kitMats.roof : kitMats.trim })); // 지붕 바로 위에 탑이 없는 구장은 지붕 위 빛을 가르는 셰이더(kitUnder)를 따로 짓지 않는다 — 처음 여는 화면이 늦는다. 골판(세모 2만)도 잠실만 — 다른 구장의 좌석에서는 있으나 없으나 같아 보인다
     for (let k = 0; k < ts.length; k += 4) {
       const t = ts[k], P = (d, y) => F(tier.curve, t, d, y), col = KIND.beam[1], q = g.pointAt(tier.curve, t, 0), yaw = Math.atan2(q.nx, q.nz);
       const T = (f) => P(d0 + 0.5 + (back.d - 0.2 - d0 - 0.5) * f, roofY - 0.28), B = (f) => P(d0 + 0.5 + (back.d - 0.2 - d0 - 0.5) * f, roofY - 0.5 - 1.9 * f);
@@ -1895,7 +1895,7 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     }
     if (!kit) for (let k = 0; k < ts.length; k += 3) { const q = g.pointAt('infield', ts[k], -1.82); M.steel.beam([q.x, 0, q.z], [q.x, 0.95 + dugUp, q.z], 0.07, KIND.rail[1]); }
     // 천장 형광등(지붕 밑 가운데 줄, 차가운 흰빛)과 그 빛이 뒷벽·벤치에 떨어진 자국(3m 마다 옅은 빛 웅덩이) — 밤 더그아웃은 안이 밝은 띠로 보인다
-    if (!kit) sweep(M, g, 'infield', ts, [{ a: [-0.6, 0.94 + dugUp], b: [-0.75, 0.94 + dugUp], kind: 'strip', col: new THREE.Color(1.05, 1.15, 1.25) }]);
+    if (!real) sweep(M, g, 'infield', ts, [{ a: [-0.6, 0.94 + dugUp], b: [-0.75, 0.94 + dugUp], kind: 'strip', col: new THREE.Color(1.05, 1.15, 1.25) }]);
     for (let k = 0; k + 3 < ts.length; k += 3) {
       const A = (i, d, y) => F('infield', ts[k + i], d + dugBack - 0.3, y), q = g.pointAt('infield', ts[k], 0);
       M.dpool.flat(A(0, 0.27, 0), A(3, 0.27, 0), A(3, 0.27, 0.93), A(0, 0.27, 0.93), [-q.nx, 0, -q.nz], gray(0.22), [[0, -0.2], [1, -0.2], [1, 1.0], [0, 1.0]]);
@@ -1913,7 +1913,8 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
       M.net.flat(P(-1.8, 0.92, -0.07), P(0.2, 0.92, -0.07), P(0.2, top, -0.07), P(-1.8, top, -0.07), P(0, 0, 1).map((v, i) => v - P(0, 0, 0)[i]), gray(0.5), [[0, 0], [2 / PERIOD.net, 0], [2 / PERIOD.net, (top - 0.92) / PERIOD.net], [0, (top - 0.92) / PERIOD.net]]);
     }
   }
-  if (kit) group.add(kitDugout(kit, g, dugUp, { ...kitMats, steel: kitMats.trim })); // 지붕 앞 테는 어두운 은색 — 철골 색이면 앞줄에서 번짐 문턱의 세 배로 탄다
+  const { lamp: tube, ...edge } = kit?.dugout_edge ?? {}; // 형광등 모형은 잠실에만: 다른 구장은 위의 빛나는 띠를 쓴다(셰이더 하나를 아낀다)
+  if (kit) group.add(kitDugout(real ? kit : { ...kit, dugout_edge: edge }, g, dugUp, { ...kitMats, steel: kitMats.trim })); // 지붕 앞 테는 어두운 은색 — 철골 색이면 앞줄에서 번짐 문턱의 세 배로 탄다
   // 홈 뒤 그물: 가장 앞 내야 층의 앞벽 위, 양쪽 더그아웃 사이(잠실은 더그아웃의 홈 쪽 끝까지). 5cm 눈의 옅은 그물 면(높이 5.5m) + 양 끝 기둥(사이 기둥은 좌석 시야를 세로로 가르고, 맨 위 줄은 하늘을 가른다 — 둘 다 두지 않는다)
   const SILVER = color('#aeb6c4'); // 그물 줄·기둥: 조명을 받는 은회색(검은 줄은 하늘에 걸린 전선으로 읽혔다)
   if (lowest && g.dugouts.length) {
@@ -2513,7 +2514,12 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
       BK.flat(W(x, top + h - 0.1, -0.6), W(x - 1.5, top + h - 0.75, -0.3), W(x - 1.5, top + h - 1.8, -0.3), W(x, top + h - 1.2, -0.6), [sn, 0, cs], color('#9aa1ab'));
     }
     // 거르지 않는다: 전체 보기의 그림자 범위 밖이라 빠지면, 외야로 날아가는 도중에 처음 그려져 멈칫한다
-    Object.assign(solid(BK.geometry(), Object.assign(standard({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }), { onBeforeCompile: matte })), { name: 'board_frame', frustumCulled: false });
+    // 잠실 밖은 모형과 같은 셰이더(한 개짜리 인스턴스 · 앞면만)로 그린다 — 양면 셰이더를 따로 지으면 처음 여는 화면이 0.1초 늦는다
+    const paint = Object.assign(kit && !jamsil ? kitMat([1, 1, 1], { roughness: 0.85 }) : standard({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }), { onBeforeCompile: matte });
+    const frame = kit && !jamsil ? new THREE.InstancedMesh(BK.geometry(), paint, 1) : new THREE.Mesh(BK.geometry(), paint);
+    if (frame.isInstancedMesh) frame.setMatrixAt(0, new THREE.Matrix4());
+    Object.assign(frame, { name: 'board_frame', frustumCulled: false, castShadow: true, receiveShadow: true });
+    group.add(frame);
     // 화면과 시계는 한 그림: 시계 줄은 캔버스 맨 아래 CLOCK
     const clock = new THREE.PlaneGeometry(3.2, 3.2 / 3).translate(-0.4, top + 0.9 - s.y - s.height / 2, 0), a = screen.attributes.uv, b = clock.attributes.uv;
     for (let i = 0; i < 4; i++) { a.setY(i, k + a.getY(i) * (1 - k)); b.setXY(i, (b.getX(i) * 3 * CLOCK) / board.W, b.getY(i) * k); }
@@ -2764,7 +2770,8 @@ if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.dire
       owned.push(map);
       // 기둥 + 담장 위아래를 무는 띠 둘 + 밑의 플랜지. 콘크리트 받침은 흙 위로 조금만 나온다
       const mat = standard({ map, color: color('#e8b52c').multiplyScalar(0.46), roughness: 0.42 }), ring = (r, h, at) => solid(new THREE.CylinderGeometry(r, r, h, 20).rotateY(yaw).translate(fp.x, at, fp.z), mat);
-      ring(0.14, fp.height, fp.height / 2); ring(0.165, 0.1, y - 0.3); ring(0.165, 0.1, y + 0.3); ring(0.24, 0.05, 0.12);
+      ring(0.14, fp.height, fp.height / 2).frustumCulled = false; // three 는 그림자 재질 하나를 나눠 써서, 모형(인스턴스) 다음에 처음 오는 보통 메시가 바뀌면 셰이더가 새로 걸린다 — 고척은 전체 보기에서 폴이 빠졌다가 구역으로 날아가는 도중에 멈칫한다
+      ring(0.165, 0.1, y - 0.3); ring(0.165, 0.1, y + 0.3); ring(0.24, 0.05, 0.12);
       M.conc.box(fp.x, 0.05, fp.z, 0.34, 0.05, 0.34, yaw, KIND.stair[1]);
     }
   }
@@ -3543,7 +3550,7 @@ if (vThick < 2.0) {
       if (netMat) netMat.opacity = 0.65 - 0.2 * cur.seat; // 노출이 높은 만큼 실을 옅게 — 하얀 창살이 되지 않게
       burn?.(1 + 1.0 * cur.seat); // 사진의 등은 낱개가 아니라 하얗게 탄 덩어리다
       haloRoot.value = 1 - 0.75 * cur.seat; // 좌석 시야의 빛무리는 stage 의 air 가 그린다
-      if (kit) eave.on.value = cur.seat; // 잠실 밖은 가까운 철물의 번쩍임을 묶는 몫(dull)만 — 탑의 eave 가 비어 빛은 그대로 지나간다
+      if (kit) eave.on.value = cur.seat; // 가까운 철물의 번쩍임을 묶는다(dull). 등이 지붕 위에 있는 구장(잠실 · 광주)은 제 지붕이 그 빛을 가리고, 나머지는 eave 가 비어 그대로 지나간다
       if (real) U.uDeep.value = cur.seat;
       // 가까이 보는 몫: 색과 빛은 세 보기가 같고, 그림자를 드리우는 두 등이 앞서는 것만 가까이 볼 때의 일이다
       cur.toneT = THREE.MathUtils.clamp(cur.toneT + (mode === 'seat' || mode === 'section' ? dt : -dt) / FLY, 0, 1);
