@@ -2,7 +2,10 @@
 // 네 변마다 주차장 · 숲 · 가로수를 씨앗으로 섞어 구장마다 다르게 앉힌다. 부품(주차장 · 차 · 가로등 · 나무 · 달리는 차)은 잠실 둘레의 것을 그대로 쓴다. 1 = 1m
 import { brush, fillLot, SODIUM, WARM } from './jamsil-around.js';
 
-const TOWNS = { daegu: { yaw: -0.16, seed: 7 } }; // yaw: 거리의 방향
+const TOWNS = { // yaw: 거리의 방향. seed: 네 변의 차례(여덟 가지)와 잔 배치 — 구장마다 다른 차례를 쓴다
+  daegu: { yaw: -0.16, seed: 7 }, munhak: { yaw: 0.22, seed: 20 }, suwon: { yaw: -0.5, seed: 1 }, sajik: { yaw: -0.3, seed: 18 },
+  gwangju: { yaw: 0.36, seed: 8 }, daejeon: { yaw: -0.55, seed: 30 }, changwon: { yaw: 0.55, seed: 12 }, gocheok: { yaw: 0.3, seed: 5 },
+};
 const EDGES = [[128, 24, 'lot'], [62, 13, 'row'], [92, 17, 'lot'], [104, 11, 'wood']]; // 블록의 네 변 [구장 벽에서 큰길 가운데까지, 길 폭, 채우는 것]
 const WALK = 26, BLOCK = [118, 84]; // 구장을 두르는 보행로 폭 · 그 너머 거리의 간격
 
@@ -25,6 +28,7 @@ export function townPlan(id, rnd, center, round, NA) {
     open: (x, z) => far(...Q(x, z)) < 0,
     street(x, z) {
       const [u, v] = Q(x, z);
+      if (Math.abs(u) > 1500 || Math.abs(v) > 1500) return false; // 그 너머는 점이 성겨 거리가 보이지 않는다
       return Math.abs(u - a.at) < a.w / 2 + 4 || Math.abs(u + b.at) < b.w / 2 + 4 || Math.abs(v - c.at) < c.w / 2 + 4 || Math.abs(v + d.at) < d.w / 2 + 4 || far(u, v) > 0 && (near(u - a.at, BLOCK[0]) < 6 || near(v - c.at, BLOCK[1]) < 6);
     },
   };
@@ -39,10 +43,11 @@ export function townAround({ town, c, low, R, center, pool, beyond, round, NA })
   c.fillStyle = '#0c0f16'; c.fillRect(center[0] - R, center[2] - R, 2 * R, 2 * R);
   const streets = [];
   for (let k = -6; k <= 6; k++) streets.push([P(a.at + k * BLOCK[0], -LONG), P(a.at + k * BLOCK[0], LONG)], [P(-LONG, cc.at + k * BLOCK[1]), P(LONG, cc.at + k * BLOCK[1])]);
-  for (const s of streets) line(s, 12, '#1d1e21');
-  for (const s of streets) line(s, 8, '#15161a');
+  const strokes = (list, w, s) => { c.beginPath(); for (const [p, q] of list) { c.moveTo(...p); c.lineTo(...q); } c.lineWidth = w; c.strokeStyle = s; c.stroke(); }; // 여러 줄을 한 획으로 — 줄마다 긋는 것보다 훨씬 싸다
+  strokes(streets, 12, '#1d1e21'); strokes(streets, 8, '#15161a');
   fill([P(a.at, cc.at), P(-b.at, cc.at), P(-b.at, -d.at), P(a.at, -d.at)], '#1b1c20');
-  for (let k = -400; k < 400; k += 7) { line([P(k, -400), P(k, 400)], 0.3, 'rgba(0,0,0,0.28)'); line([P(-400, k), P(400, k)], 0.3, 'rgba(0,0,0,0.28)'); } // 포장 줄눈(큰길과 주차장이 덮는다)
+  const joints = []; for (let k = -260; k < 260; k += 7) joints.push([P(k, -260), P(k, 260)], [P(-260, k), P(260, k)]);
+  strokes(joints, 0.3, 'rgba(0,0,0,0.28)'); // 포장 줄눈(큰길과 주차장이 덮는다)
   const mains = sides.map((s, k) => ({ ...s, p: [S(k, s.at, -LONG), S(k, s.at, LONG)] }));
   for (const m of mains) line(m.p, m.w + 8, '#28292b');
   for (const m of mains) line(m.p, m.w, m.w > 15 ? '#1c1d20' : '#191a1d');
@@ -80,14 +85,14 @@ export function townAround({ town, c, low, R, center, pool, beyond, round, NA })
   // 구장을 두르는 보행로와 얼룩
   for (let k = 0; k < 4; k++) { path(Array.from({ length: NA }, (_, i) => round(i, WALK - k * 1.5)), true); c.fillStyle = 'rgba(41,41,43,0.45)'; c.fill(); }
   for (const o of [6, 12, 18]) line(Array.from({ length: NA + 1 }, (_, i) => round(i, o)), 0.3, 'rgba(0,0,0,0.3)');
-  for (let i = 0; i < 1800; i++) { c.fillStyle = rnd() < 0.6 ? 'rgba(0,0,0,0.13)' : 'rgba(150,150,150,0.045)'; c.beginPath(); c.arc(...P((rnd() - 0.5) * 560, (rnd() - 0.5) * 560), 0.5 + rnd() * 2.4, 0, 7); c.fill(); }
+  for (const [n, tone] of [[1080, 'rgba(0,0,0,0.13)'], [720, 'rgba(150,150,150,0.045)']]) { c.beginPath(); for (let i = 0; i < n; i++) { const [x, z] = P((rnd() - 0.5) * 560, (rnd() - 0.5) * 560), q = 0.5 + rnd() * 2.4; c.moveTo(x + q, z); c.arc(x, z, q, 0, 7); } c.fillStyle = tone; c.fill(); }
   // 네 모서리의 횡단보도
   for (const [i, j] of [[0, 2], [0, 3], [1, 2], [1, 3]]) {
     const m = sides[i], n = sides[j], u = i ? -m.at : m.at, v = j === 3 ? -n.at : n.at, su = Math.sign(-u), sv = Math.sign(-v), [ex, ez] = [Math.cos(town.yaw), Math.sin(town.yaw)];
     zebra(...P(u, v + sv * (n.w / 2 + 5)), ex, ez, m.w, 2); zebra(...P(u + su * (m.w / 2 + 5), v), -ez, ex, n.w, 2);
   }
   // ---- 불빛: 길 · 주차장 · 보행로. 세기 · 넓이 · 색 온도가 자리마다 다르다 ----
-  for (const m of mains) { const big = m.w > 15; road(m.p, big ? 34 : 38, m.w / 2 + 1.5, big ? 11 : 8, big ? 14 : 9, big ? 0.36 : 0.24, SODIUM, 0.25); if (big) road(m.p, 37, -m.w / 2 - 1.5, 11, 14, 0.34, SODIUM, 0.3); }
+  for (const m of mains) { const big = m.w > 15; road(m.p, big ? 30 : 27, m.w / 2 + 1.5, big ? 11 : 8, big ? 16 : 13, big ? 0.45 : 0.42, SODIUM, 0.25); if (big) road(m.p, 32, -m.w / 2 - 1.5, 11, 16, 0.43, SODIUM, 0.3); }
   for (const s of streets) along(s, 46, 0.3, 5, (x, z) => { if (far(...Q(x, z)) > 14 && Math.hypot(x - center[0], z - center[2]) < R) lamp(x, z, 7, 7, 0.24, SODIUM, 0.15); });
   for (const [k, u0, u1, v0, v1] of plots) for (let u = u0 + 12; u < u1; u += 34) for (let v = v0 + 14; v < v1; v += 33) lamp(...S(k, u + 5 * rnd(), v + 5 * rnd()), 12, 24, 0.17, WARM, 0.85);
   for (let u = 0; u < NA;) { const [x, z] = round(u, 9 + 11 * rnd()), busy = z > center[2]; lamp(x, z, 5, busy ? 7 : 4.5, busy ? 0.32 : 0.22, WARM, busy ? 0.5 : 0.15); u += (busy ? 3.6 : 7) * (0.55 + 0.9 * rnd()); }

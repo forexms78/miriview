@@ -937,15 +937,15 @@ test('잠실 외야는 폴 쪽으로 갈수록 끝 줄이 높고, 좌석 · 통�
   assert.ok(heads > 8, `출입구 ${heads}`);
 });
 
-test('잠실 둘레: 나무 · 가로등은 묶음 두셋이고 구장과 올림픽로 차로에 서지 않는다. 다른 구장은 나무 쉰네 그루 한 묶음이다', async () => {
-  for (const [id, quality, n] of [['jamsil', 'high', 3], ['jamsil', 'low', 2], ['suwon', 'high', 1], ['suwon', 'low', 1]]) {
+test('잠실 둘레: 나무 · 가로등은 묶음 두셋이고 구장과 올림픽로 차로에 서지 않는다. 다른 구장은 나무만 한두 묶음이다', async () => {
+  for (const [id, quality, n] of [['jamsil', 'high', 3], ['jamsil', 'low', 2], ['suwon', 'high', 2], ['suwon', 'low', 1]]) {
     const sc = await buildScene(buildVenueModel(BALLPARKS.find((p) => p.id === id)), { quality, signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
     const found = []; sc.group.traverse((o) => { if (['trees', 'lamp_posts'].includes(o.name)) found.push(o); });
     assert.equal(found.length, n, id);
     for (const o of found) assert.ok(o.geometry.attributes.normal, `${o.name} 법선이 없으면 맞닿는 곳의 어둠이 통째로 까맣게 칠한다`);
-    if (id !== 'jamsil') { assert.equal(found[0].count, 54); continue; } // 셋씩 뭉친 열여덟 뭉치
     const tris = found.reduce((a, o) => a + ((o.geometry.index ?? o.geometry.attributes.position).count / 3) * o.count, 0);
-    assert.ok(tris < (quality === 'high' ? 1e5 : 4e4), `${quality} 둘레 삼각형 ${tris}`);
+    assert.ok(tris < (quality === 'high' ? 1e5 : 4e4), `${id} ${quality} 둘레 삼각형 ${tris}`);
+    if (id !== 'jamsil') continue; // 자리는 지어낸 거리 시험이 본다
     const m = new THREE.Matrix4(), p = new THREE.Vector3();
     for (const o of found) for (let i = 0; i < o.count; i++) {
       o.getMatrixAt(i, m); p.setFromMatrixPosition(m);
@@ -994,20 +994,25 @@ test('도시 건물: 잠실은 바닥이 길에 걸치지 않고, 다른 구장�
     for (let i = 0; i < red.count; i++) assert.ok(tops.some(([x, y, z]) => Math.hypot(x - red.getX(i), z - red.getZ(i)) < 0.01 && Math.abs(y + 1.2 - red.getY(i)) < 0.01), `${id} 허공의 장애등 ${i}`);
   }
   const hash = createHash('md5'), cm = (a) => Buffer.from(Int32Array.from(a, (v) => Math.round(v * 100)).buffer);
-  for (const { id } of BALLPARKS) if (!['jamsil', 'daegu'].includes(id)) for (const quality of ['high', 'low']) { const { dots, base } = await city(id, quality); hash.update(cm(base)).update(cm(dots.array)); }
-  assert.equal(hash.digest('hex'), 'cee22aec13cfa5664595d31bdac8674f'); // 고리 길 둘레를 쓰는 일곱 구장 배치 전부(1cm 까지) — 둘레 길 밖 36m 는 주차장, 건물은 거기서 60m 더 물린 배치. 일부러 바꿀 때만 고친다
+  for (const { id } of BALLPARKS) if (id !== 'jamsil') for (const quality of ['high', 'low']) { const { dots, base } = await city(id, quality); hash.update(cm(base)).update(cm(dots.array)); }
+  assert.equal(hash.digest('hex'), 'da13dfa1d316cfdd7c43c18ba34c079d'); // 여덟 구장 배치 전부(1cm 까지) — 큰길이 두른 블록을 비우고, 건물은 구장 벽에서 154m 밖. 일부러 바꿀 때만 고친다
 });
 
-test('지어낸 거리(대구): 나무와 세워 둔 차는 길 위에도 구장 벽에도 서지 않고, 도시는 블록 안을 비운다', async () => {
+test('지어낸 거리(잠실 밖 여덟 구장): 배치가 서로 다르고, 나무와 세워 둔 차는 길 위에도 구장 벽에도 서지 않고, 도시는 블록 안을 비운다', async () => {
   const { townPlan, townAround } = await import('../src/three/town-around.js'), { random } = await import('../src/three/util.js');
   const center = [3, 0, -50], round = (u, o) => { const a = (u / 120) * Math.PI * 2; return [center[0] + Math.sin(a) * (130 + o), center[2] + Math.cos(a) * (130 + o)]; }, beyond = (x, z) => Math.hypot(x - center[0], z - center[2]) - 130;
   const c = new Proxy({}, { get: (t, k) => t[k] ?? (() => ({ addColorStop() {} })), set: (t, k, v) => { t[k] = v; return true; } });
   assert.equal(townPlan('jamsil', random, center, round, 120), null);
-  const town = townPlan('daegu', random, center, round, 120), { lamps, cars, lights, trees } = townAround({ town, c, low: false, R: 380, center, pool() {}, beyond, round, NA: 120 });
-  const still = cars.slice(0, cars.length - lights.length); // 달리는 차는 뒤에 붙는다
-  assert.ok(trees.length > 200 && still.length > 300 && lamps.length > 80, `${trees.length} ${still.length} ${lamps.length}`);
-  for (const [x, z] of [...trees, ...still]) { assert.ok(!town.street(x, z), `길 위 ${x} ${z}`); assert.ok(beyond(x, z) > 20, `구장 벽에서 ${beyond(x, z)}`); }
-  for (let i = 0; i < 120; i++) assert.ok(town.open(...round(i, 30)));
+  const orders = new Set(); // 네 변의 차례
+  for (const { id } of BALLPARKS) if (id !== 'jamsil') {
+    const town = townPlan(id, random, center, round, 120), { lamps, cars, lights, trees } = townAround({ town, c, low: false, R: 380, center, pool() {}, beyond, round, NA: 120 });
+    orders.add(town.sides.map((s) => s.at).join());
+    const still = cars.slice(0, cars.length - lights.length); // 달리는 차는 뒤에 붙는다
+    assert.ok(trees.length > 200 && still.length > 300 && lamps.length > 80, `${id} ${trees.length} ${still.length} ${lamps.length}`);
+    for (const [x, z] of [...trees, ...still]) { assert.ok(!town.street(x, z), `${id} 길 위 ${x} ${z}`); assert.ok(beyond(x, z) > 20, `${id} 구장 벽에서 ${beyond(x, z)}`); }
+    for (let i = 0; i < 120; i++) assert.ok(town.open(...round(i, 30)));
+  }
+  assert.equal(orders.size, 8);
 });
 
 test('구역 보기: 고른 구역은 모두 가까운 의자다 — 먼 의자는 앉는 판이 펼쳐져 있어 섞이면 구역 안에 금이 간다', async () => {
