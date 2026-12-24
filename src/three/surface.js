@@ -134,8 +134,8 @@ if (uSurf > 0.0) {
   vec3 ga = texture2D(tMacro, vMowW.xz / 37.0).rgb - 0.5, gb = texture2D(tMacro, vMowW.xz / 11.3 + 0.37).rgb - 0.5;
   float gd = smoothstep(1.05, 1.35, diffuseColor.r / max(diffuseColor.g, 0.001));
   diffuseColor.rgb *= mix(1.0, 1.0 + mix(0.30, 0.34, gd) * ga.r + mix(0.22, 0.10, gd) * gb.g, min(uSurf, 0.5) * (1.0 - isLine)); // 좌석 시야에서도 구역 보기만큼만 — 다 걸면 줄무늬보다 얼룩이 먼저 보인다
-  // 구역 보기(uSurf 0.5)에서만: 코앞의 워닝트랙은 갈퀴로 고른 결과 굵은 알갱이, 발자국에 눌린 얼룩이 보인다. 좌석 시야(1)는 그대로다
-  float gk = 4.0 * uSurf * (1.0 - uSurf) * (1.0 - isLine) * gd;
+  // 구역 보기(uFocus)에서만: 코앞의 워닝트랙은 갈퀴로 고른 결과 굵은 알갱이, 발자국에 눌린 얼룩이 보인다. 좌석 시야와 드나드는 비행에는 걸지 않는다
+  float gk = uFocus * min(1.0, 2.0 * uSurf) * (1.0 - isLine) * gd;
   if (gk > 0.0) {
     float rake = texture2D(tMacro, vec2(dot(vMowW.xz, vec2(0.92, 0.39)) / 0.8, dot(vMowW.xz, vec2(-0.39, 0.92)) / 9.0)).g - 0.5, grain = texture2D(tMacro, vMowW.xz / 1.1).b - 0.5, foot = smoothstep(0.58, 0.74, texture2D(tMacro, vMowW.xz / 3.7 + 0.21).r);
     diffuseColor.rgb *= 1.0 + gk * (0.55 * rake + 0.6 * grain - 0.22 * foot);

@@ -498,7 +498,7 @@ float grid = mix(0.6, max(1.0, away / 600.0), uTone); // 지어낸 도시는 칸
 vGain = 1.0 + uTone * 2.2 * smoothstep(250.0, 1000.0, away);
 vWin = vec3(mix(lp.x, lp.z, sideX) / (2.4 * grid), lp.y / (3.1 * grid), (1.0 - step(0.5, normal.y)) * (float(gl_InstanceID) + 1.0 + 0.25 * sideX + 0.5 * step(0.0, normal.x + normal.z)));`);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vWin;\nvarying float vFlood, vGain;\nuniform float uCity, uNear, uTone, uSeat;\nfloat hh(float n) { return fract(sin(n) * 43758.5453); }\nvec3 sil = vec3(0.0);\nfloat wall = 1.0;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWin;\nvarying float vFlood, vGain;\nuniform float uCity, uNear, uTone, uSeat;\nfloat hh(float n) { return fract(sin(n) * 43758.5453); }\nvec3 paneTone(float p, float warm) { return p < warm ? vec3(0.27, 0.19, 0.105) : p < warm + 0.6 * (1.0 - warm) ? vec3(0.2, 0.205, 0.21) : vec3(0.12, 0.16, 0.25); }\nvec3 sil = vec3(0.0);\nfloat wall = 1.0;')
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 if (vWin.z > 0.5) {
   vec2 cell = floor(vWin.xy), f = fract(vWin.xy), w = fwidth(vWin.xy);
@@ -521,8 +521,8 @@ if (vWin.z > 0.5) {
   float lit = mix(on * m, ratio * mix(0.07, 0.25, uTone), smoothstep(0.25, 0.7, max(w.x, w.y))); // 창이 화소보다 작아지면 평균 밝기로(반짝이지 않게)
   vec3 tone = mix(vec3(0.1, 0.15, 0.27), vec3(0.26, 0.19, 0.11), step(0.75, hh(vWin.z * 2.9)));
   // 실제 지도 구장(uTone): 집은 전구색이 많고 사무실은 흰빛이 많다 — 건물마다 그 비율이 다르고 창마다 갈린다
-  float pick = hh(vWin.z * 3.7 + cell.y * 2.3 + mix(cell.x, home, step(0.5, uSeat)) * 7.9), warm = 0.15 + 0.7 * hh(floor(vWin.z) * 2.9);
-  tone = mix(tone, pick < warm ? vec3(0.27, 0.19, 0.105) : pick < warm + 0.6 * (1.0 - warm) ? vec3(0.2, 0.205, 0.21) : vec3(0.12, 0.16, 0.25), uTone);
+  float base = vWin.z * 3.7 + cell.y * 2.3, warm = 0.15 + 0.7 * hh(floor(vWin.z) * 2.9);
+  tone = mix(tone, mix(paneTone(hh(base + cell.x * 7.9), warm), paneTone(hh(base + home * 7.9), warm), uSeat), uTone);
   vec3 pane = tone * lit * vGain * uCity * (1.0 + 0.8 * uNear) * mix(0.3 + 1.4 * hh(vWin.z * 1.7 + cell.y * 4.1 + cell.x * 9.7), 1.0, uTone); // 지어낸 도시는 창마다 세기를 흩어 층이 줄무늬로 서지 않게
   totalEmissiveRadiance += pane;
   sil = pane;
@@ -674,7 +674,7 @@ const SEAT_VERT = `
 // ---- 장면 ----
 
 // grain 0.012: 멈춘 화면은 10장의 평균이라 결이 √10 배 옅어진다 — 그래도 8비트 한 단(1/255)이 남아 하늘에 띠가 서지 않는 가장 낮은 값이다
-// 화면 톤. 노출은 ACES 기준(조명 받은 면이 0.2~1, 발광체가 2 이상 — 블룸 문턱 1.3 을 발광체만 넘는다)
+// 화면 톤. 노출은 ACES 기준(조명 받은 면이 0.2~1, 발광체가 2 이상 — 블룸 문턱 1.2~1.3 을 발광체만 넘는다)
 const LOOKS = {
   overview: { exposure: 1.6, bloom: [0.85, 0.7, 1.2], fog: ['#1c232e', 0.0006], contrast: 1.06, saturation: 0.92, tint: [1, 1, 1], vignette: 0.5, grain: 0.012, ao: [1, 3] },
   section: { exposure: 2.5, bloom: [0.5, 0.7, 1.3], fog: ['#3d4654', 0.002], contrast: 1.08, saturation: 0.7, tint: [1, 1, 1], vignette: 0.45, grain: 0.012, ao: [1, 1.2] },
@@ -1100,7 +1100,7 @@ float underEave(vec3 w, float D, float eye, vec4 e) {
       sh.uniforms.tBowl = { value: bowlTex };
       sh.uniforms.uShadeOn = shadeOn;
       sh.uniforms.uPaint = { value: +jamsil };
-      if (surf) Object.assign(sh.uniforms, surf.u);
+      if (surf) Object.assign(sh.uniforms, surf.u, { uFocus: U.uFocus });
       sh.uniforms.uDirt = { value: model.data.lights.at ? 0.7 : 1 }; // 탑을 실제 자리에 둔 구장은 내야가 외야만큼 밝다 — 어두운 내야에 맞춰 둔 흙 색을 낮춘다(사진의 흙 ÷ 잔디 1.1)
       // 깎은 결(5.4m 줄무늬 두 방향): 색 지도에는 3~5% 만 들어 있고, 낮게 보는 좌석 시야와 구역 보기에서만 uMow 로 8~10% 까지 올린다(uMow 0.2 = 밝은 줄과 어두운 줄의 차 — 겹친 두 방향 가운데 굵은 쪽 기준. 멀어 줄이 화소보다 가늘어지면 사라진다)
       // 결의 밝고 어둠은 보는 방향을 따른다: 잔디가 눕는 쪽(깎은 방향)에서 보면 밝고 마주 보면 어둡다 — 줄마다 깎은 방향이 반대라 같은 줄이 보는 쪽에 따라 뒤바뀐다.
@@ -1111,7 +1111,7 @@ float underEave(vec3 w, float D, float eye, vec4 e) {
 varying vec3 vMowW;
 uniform sampler2D uGrain, uShade, tBowl;
 uniform float uGrainRep, uMow, uLawn, uBowl, uPaint, uDirt, uAll;
-uniform vec2 uShadeOn;${surf ? '\nuniform sampler2D tMacro;\nuniform float uSurf;' : ''}
+uniform vec2 uShadeOn;${surf ? '\nuniform sampler2D tMacro;\nuniform float uSurf, uFocus;' : ''}
 float mowStripe(float v) { float w = fwidth(v) * 1.5, f = abs(fract(v) - 0.5); return (smoothstep(0.25 - w, 0.25 + w, f) - 0.5) * (1.0 - smoothstep(0.2, 0.5, w)); }`)
         // 잔디 · 흙 색: 색 지도는 예전 남색 빛에 맞춰 그린 짙은 색이라, 지도의 결(밝기 차)만 남기고 색을 옮긴다. 흙은 붉은 몫, 잔디는 초록 몫으로 가르고 흰 선은 번지지 않게 누른다.
         // uPaint 1(잠실): 흙보다 r/g 가 훨씬 큰 자리는 붉은 우레탄 길이고, 1 안팎은 그 길이 잔디와 섞인 가장자리다(0.625 는 뒤에 곱하는 밝기의 위 끝 1.6 을 되돌리는 값)
@@ -2549,7 +2549,7 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
         sh.vertexShader = sh.vertexShader
           .replace('#include <common>', '#include <common>\nattribute vec3 facing;\nvarying float vFace;')
           // 점은 가운데가 화면을 벗어나면 통째로 잘린다 — 비행이 곁을 스치는 가까운 탑(90m 안)은 화면 끝에 닿기 전에 서서히 끈다
-          .replace('#include <project_vertex>', '#include <project_vertex>\nvFace = smoothstep(-0.25, 0.55, dot(normalize(cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz), facing)) * (1.0 - smoothstep(0.6, 0.98, max(abs(gl_Position.x), abs(gl_Position.y)) / max(gl_Position.w, 0.001)) * (1.0 - smoothstep(90.0, 130.0, gl_Position.w)));');
+          .replace('#include <project_vertex>', '#include <project_vertex>\nfloat edgeK = 1.0 - smoothstep(0.6, 0.98, max(abs(gl_Position.x), abs(gl_Position.y)) / max(gl_Position.w, 0.001)) * (1.0 - smoothstep(90.0, 130.0, gl_Position.w));\nvFace = smoothstep(-0.25, 0.55, dot(normalize(cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz), facing)) * edgeK;');
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', '#include <common>\nvarying float vFace;\nuniform float uHalo;')
           .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor *= vFace * uHalo;');
@@ -2577,7 +2577,7 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
         .replace('#include <common>', '#include <common>\nuniform float uHaze, uPx;\nvarying float vNear;')
         .replace('#include <fog_vertex>', `#include <fog_vertex>
 vNear = smoothstep(0.5, 1.0, uHaze);
-vFace = max(vFace, 0.62 * (1.0 - vNear)); // 등지고 선 탑도 제 빛에 둘레 공기가 뜬다(좌석 시야는 그대로)
+vFace = max(vFace, 0.62 * (1.0 - vNear) * edgeK); // 등지고 선 탑도 제 빛에 둘레 공기가 뜬다(좌석 시야는 그대로). 화면 끝에서 끄는 몫은 남긴다
 gl_PointSize = max(gl_PointSize * (2.0 - vNear), 40.0 * uPx);`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying float vNear;')
@@ -2829,7 +2829,7 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   if (M.pool.count) group.add(new THREE.Mesh(M.pool.geometry(), basic({ map: poolTex, vertexColors: true, color: jamsil ? new THREE.Color(1.5, 1.2, 0.86) : new THREE.Color(0.95, 1.08, 1.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
   // 더그아웃 형광등 빛 자국은 줄 빛이라 둥근 번짐(glowTex) 그대로
   if (M.dpool.count) group.add(new THREE.Mesh(M.dpool.geometry(), basic({ map: glowTex, vertexColors: true, color: new THREE.Color(0.95, 1.08, 1.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
-  // 골판과 바닥판의 이음매: uv.x 정수마다 한 줄(화소보다 가늘어지면 옅어진다). uv.y 는 길의 안쪽 0 ~ 바깥 난간 1 — 안쪽 광고판과 난간벽 밑이 어둡고, 난간의 등(24m 마다) 밑이 옅게 밝다. 지붕은 0.5 라 이음매만 있다
+  // 골판과 바닥판의 이음매: uv.x 정수마다 한 줄(화소보다 가늘어지면 옅어진다). uv.y 는 길의 안쪽 0 ~ 바깥 난간 1 — 안쪽 광고판과 난간벽 밑이 어둡고, 난간의 등(24m 마다) 밑이 옅게 밝다. 지붕의 v 는 0.5 ~ 0.5012 에 몰아 두고(처마 0.5 → 뒤 0.501, 뒷벽 바깥 0.5012) 셰이더가 rd 로 펴서 골 · 겹침 · 탑 빛을 입힌다
   const seamed = (mat) => {
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, towerU);
@@ -2850,7 +2850,11 @@ if (rd > -0.01 && rd < 1.21) { // 지붕(항공 사진): 1.4m 마다 솟은 이�
     vec3 A = normalize(uTowerA[i] - uTowerP[i].xyz);
     lit += uTowerP[i].w * (1.3 * exp(-d * d / 420.0) + smoothstep(0.55, 0.95, dot(-D / d, A)) * (0.10 + 1.4 * max(D.y / d, 0.0)) * 90.0 / max(d, 45.0)); // 제 등 둘레로 새는 빛 + 맞은편 탑이 스치는 빛
   }
-  diffuseColor.rgb = vec3(0.105, 0.135, 0.165) * worn * (1.0 + 0.55 * rib) * (1.0 - 0.35 * lap) * (0.13 + 1.5 * lit);
+  float roofK = 1.0;
+#ifdef USE_COLOR
+  roofK -= smoothstep(0.0, 0.55, distance(vColor.rgb, ${glsl(KIND.roofSkin[1])}) / ${KIND.roofSkin[1].clone().sub(KIND.deck[1]).toArray().reduce((n, v) => Math.hypot(n, v), 0).toFixed(5)}); // 지붕이 외야 테로 이어지는 판은 색이 바닥판으로 옮겨 가는 만큼 풀리고, v 가 0.5 를 지나는 다른 바닥판에는 걸리지 않는다
+#endif
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.105, 0.135, 0.165) * worn * (1.0 + 0.55 * rib) * (1.0 - 0.35 * lap) * (0.13 + 1.5 * lit), roofK);
 }`);
     };
     mat.customProgramCacheKey = () => 'seam';
