@@ -1212,6 +1212,12 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(1.15, 1.0, 0.5), uAll * isGrass * (1.0 -
     // 반사를 끈다(matte) — 스치는 각에서 검은 얼룩이 흙보다 밝은 띠가 된다. 탑 빛이 닿지 않는 면은 환한 잔디 · 흙이 되쏘는 빛을 받는다(없으면 흰 바지 안쪽이 새까맣다)
     team.material.onBeforeCompile = (sh) => {
       matte(sh);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCloth = position;');
+      // 천의 주름: 색기가 없는 옷(흰 · 회색 · 검정)에만 비스듬한 골의 명암. 한 골이 두 화소보다 작아지면 사라져 먼 야수가 자글거리지 않는다
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;')
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+float ply = vCloth.y * 34.0 + 9.0 * (vCloth.x + vCloth.z) + 2.4 * sin(vCloth.x * 13.0 - vCloth.y * 5.0) + 2.0 * sin(vCloth.z * 15.0 + vCloth.y * 7.0), dye = max(vColor.r, max(vColor.g, vColor.b));
+diffuseColor.rgb *= 1.0 - 0.42 * pow(0.5 + 0.5 * sin(ply), 2.0) * step(dye - min(vColor.r, min(vColor.g, vColor.b)), 0.12 * dye) * (1.0 - smoothstep(1.2, 3.0, fwidth(ply)));`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(0.4, 0.38, 0.22) * (0.5 - 0.5 * dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));')
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a = clamp(diffuseColor.a, 0.0, 1.0);'); // 다중표본은 삼각형 밖에서도 값을 읽는다 — 얼룩 테의 불투명도가 0 아래로 가면 뒤가 두 배로 밝아져 점이 튄다
     };
@@ -1221,7 +1227,7 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(1.15, 1.0, 0.5), uAll * isGrass * (1.0 -
   const callTeam = async () => {
     if (!team || teamAt.state) return;
     teamAt.state = 'loading';
-    const got = await loadPlayers(lineup(g.curves.outfield));
+    const got = await loadPlayers(lineup(g.curves.outfield), posts, (x, z) => 0.254 * (1 - THREE.MathUtils.smoothstep(Math.hypot(x, z + 18.44), 0.9, 2.74)));
     teamAt.state = got ? 'ready' : ''; // 못 받았으면 다음 좌석에서 다시
     if (!got) return;
     team.geometry.dispose();
