@@ -917,20 +917,27 @@ test('도시 건물: 잠실은 바닥이 길에 걸치지 않고, 다른 구장�
   const city = async (id, quality) => {
     const sc = await buildScene(buildVenueModel(BALLPARKS.find((p) => p.id === id)), { quality, signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
     let blocks, dots; sc.group.traverse((o) => { if (o.name === 'city_blocks') blocks = o; else if (o.isPoints && o.geometry.attributes.aux?.count > (dots?.count ?? 0)) dots = o.geometry.attributes.position; });
-    return { blocks, dots };
+    // 덧댄 토막(단차 · 옥상 계단실)은 바닥보다 위(y > 0)에 두고 원래 상자 뒤에 몰아 둔다 — 자리를 지키는 것은 원래 상자다
+    const at = [...blocks.instanceMatrix.array], n = Array.from({ length: blocks.count }, (_, i) => at[i * 16 + 13]).filter((y) => y === 0).length;
+    assert.ok(at.slice(0, n * 16).every((y, i) => i % 16 !== 13 || y === 0));
+    return { blocks, dots, base: at.slice(0, n * 16) };
   };
   const m = new THREE.Matrix4(), p = new THREE.Vector3();
   for (const quality of ['high', 'low']) {
-    const { blocks, dots } = await city('jamsil', quality), n = blocks.count - jamsilBlocks.length; // 끝의 이웃 건물은 단지 안 제자리에 선다
+    const { blocks, dots, base } = await city('jamsil', quality), n = base.length / 16 - jamsilBlocks.length; // 끝의 이웃 건물은 단지 안 제자리에 선다
     assert.ok(n > (quality === 'high' ? 3200 : 20), `${quality} 도시 건물 ${n}`);
     for (let i = 0; i < n; i++) {
       blocks.getMatrixAt(i, m);
       for (const u of [-0.5, 0.5]) for (const v of [-0.5, 0.5]) { p.set(u, 0, v).applyMatrix4(m); assert.ok(!jamsilRoad(p.x, p.z), `${quality} ${i} 가 길에 걸친다 ${p.x} ${p.z}`); }
     }
     for (let i = 0; i < dots.count; i += 7) assert.ok(!jamsilRoad(dots.getX(i), dots.getZ(i)), `${quality} 길 위의 창 불빛 ${i}`);
+    // 구역 → 좌석 비행에서 창이 한 장에 툭 바뀌지 않는다: uSeat 는 섞는 몫으로만 쓰고 문턱(step · 비교)에 넣지 않는다
+    const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; blocks.material.onBeforeCompile(sh);
+    const body = sh.fragmentShader.replace(/\/\/.*|uniform float [^;]*uSeat;/g, ''), blends = body.match(/, uSeat\);|\+= uSeat \*/g);
+    assert.ok(blends?.length >= 3); assert.equal(body.split(/\buSeat\b/).length - 1, blends.length);
   }
   const hash = createHash('md5'), cm = (a) => Buffer.from(Int32Array.from(a, (v) => Math.round(v * 100)).buffer);
-  for (const { id } of BALLPARKS) if (id !== 'jamsil') for (const quality of ['high', 'low']) { const { blocks, dots } = await city(id, quality); hash.update(cm(blocks.instanceMatrix.array)).update(cm(dots.array)); }
+  for (const { id } of BALLPARKS) if (id !== 'jamsil') for (const quality of ['high', 'low']) { const { dots, base } = await city(id, quality); hash.update(cm(base)).update(cm(dots.array)); }
   assert.equal(hash.digest('hex'), '78bf79c14eaa96caced3a5899118388d'); // 여덟 구장 배치 전부(1cm 까지) — 둘레 길 밖 36m 는 주차장, 건물은 거기서 60m 더 물린 배치. 일부러 바꿀 때만 고친다
 });
 

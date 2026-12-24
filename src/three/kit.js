@@ -41,17 +41,17 @@ export const loadKit = () => load(new URL('./kit.bin', import.meta.url));
 
 // 그라운드의 열한 사람(players.bin — 타자 · 포수 · 주심 · 투수 · 야수): 홈플레이트 원점, -Z 가 중견수, 우타자. [모형, x, z, 도는 각, 발밑 높이, 키]
 // 야수 하나를 일곱 자리(1루 · 2루 · 유격 · 3루, 좌 · 중 · 우)에 세우고 홈을 보게 돌린다. 외야는 그 구장 담장까지의 거리에서 셈한다(잠실 88 · 98m 안팎). 같은 자세가 복제로 보이지 않게 방향과 키를 조금씩 흔든다
-// 투수는 뒷발이 투수판 앞 모서리에 닿는 자리(마운드 꼭대기 0.254)에서 홈을 옆으로 보고 고개를 돌린다
+// 투수는 던지기 직전 — 뒷발은 투수판 앞 모서리, 앞발은 홈 쪽으로 1.2m 내디뎌 비탈에 닿는다. 발밑 높이는 두 발이 딛는 높이(0.254 · 0.22)의 가운데
 const FIELDERS = [[37, 32, 4, 1.01], [16, 42, -6, 0.98], [-16, 42, 7, 1], [-37, 32, -3, 1.025], [-27, 0.77, 5, 0.985], [0, 0.78, -5, 1.02], [27, 0.77, -8, 0.99]]; // [홈에서 본 각(°, + 는 1루 쪽), 거리(m, 1 아래는 담장까지의 몫), 흔든 각(°), 키]
 export function lineup({ x, z }) { // 외야 담장 선
   const fence = (a) => { let best = 0, gap = 9; for (let i = 0; i < x.length; i++) { const e = Math.abs(Math.atan2(x[i], -z[i]) - a); if (e < gap) { gap = e; best = Math.hypot(x[i], z[i]); } } return best; };
   return [
-    ['batter', -0.82, -0.1, Math.PI / 2], ['catcher', 0, 1.4, Math.PI], ['umpire', -0.28, 2.3, Math.PI], ['pitcher', 0, -18.14, -Math.PI / 2, 0.254],
+    ['batter', -0.82, -0.1, Math.PI / 2], ['catcher', 0, 1.4, Math.PI], ['umpire', -0.28, 2.3, Math.PI], ['pitcher', 0, -17.84, -Math.PI / 2, 0.235],
     ...FIELDERS.map(([deg, r, turn, tall]) => { const a = (deg * Math.PI) / 180, d = r < 1 ? r * fence(a) : r, px = d * Math.sin(a), pz = -d * Math.cos(a); return ['fielder', px, pz, Math.atan2(-px, -pz) + (turn * Math.PI) / 180, 0, tall]; }),
   ];
 }
-// 메시 하나로 합친 모양(위치 · 법선 · 색 rgba). 발밑에는 짙은 얼룩을 깐다: 탑 여섯이 사방에서 비춰 한쪽으로 늘어지는 그늘은 없다. kit 이 없으면 셰이더만 데울 빈 모양
-export function kitPlayers(kit, men) {
+// 메시 하나로 합친 모양(위치 · 법선 · 색 rgba). lights 는 조명탑 자리 [{x, y, z}], ground(x, z) 는 바닥 높이. kit 이 없으면 셰이더만 데울 빈 모양
+export function kitPlayers(kit, men, lights = [], ground = () => 0) {
   const P = [], N = [], C = [], I = [], v = new THREE.Vector3();
   const put = (m4, n, p, nor, col, idx) => {
     const k0 = P.length / 3;
@@ -62,13 +62,32 @@ export function kitPlayers(kit, men) {
   else for (const pass of [0, 1]) for (const [name, x, z, yaw, y = 0, tall = 1] of men) { // 얼룩을 모두 먼저 — 투명 재질은 삼각형 차례로 겹친다
     const { position, normal, color } = kit[name].cloth.attributes, idx = kit[name].cloth.index.array, p = position.array, m4 = at(x, y, z, yaw).scale(v.setScalar(tall));
     if (pass) { put(m4, position.count, p, normal.array, (k) => [color.array[k * 3], color.array[k * 3 + 1], color.array[k * 3 + 2], 1], idx); continue; }
-    let x0 = 9, x1 = -9, z0 = 9, z1 = -9; // 신발이 놓인 네모
-    for (let k = 0; k < p.length; k += 3) if (p[k + 1] < 0.1) { x0 = Math.min(x0, p[k]); x1 = Math.max(x1, p[k]); z0 = Math.min(z0, p[k + 2]); z1 = Math.max(z1, p[k + 2]); }
-    const M = 20, rings = [[0, 0.6], [0.5, 0.56], [0.78, 0.4], [1, 0]], bp = [], bi = [];
-    for (const [r] of rings) for (let k = 0; k < M; k++) { const a = (k / M) * 2 * Math.PI; bp.push((x0 + x1) / 2 + r * ((x1 - x0) / 2 + 0.22) * Math.cos(a), 0.03, (z0 + z1) / 2 + r * ((z1 - z0) / 2 + 0.26) * Math.sin(a)); }
-    for (let j = 0; j < 3; j++) for (let k = 0; k < M; k++) { const a = j * M + k, b = j * M + ((k + 1) % M); if (j) bi.push(a, b + M, b); bi.push(a, a + M, b + M); }
-    for (let k = 0; k < bi.length; k += 3) [bi[k + 1], bi[k + 2]] = [bi[k + 2], bi[k + 1]];
-    put(m4, bp.length / 3, bp, bp.map((_, k) => +(k % 3 === 1)), (k) => [0, 0, 0, rings[Math.floor(k / M)][1]], bi);
+    // 그늘 두 가지: 탑마다 몸 윤곽을 바닥에 눕힌 옅은 그림자(짙기는 그 탑이 바닥에 주는 빛의 몫, 멀어질수록 풀린다), 그 위에 발마다 맞닿는 어둠. 겹쳐도 깜빡이지 않게 한 겹에 5mm 씩 올린다
+    const body = [], shoe = []; let lift = 0.02;
+    for (let k = 0; k < p.length; k += 3) { v.fromArray(p, k).applyMatrix4(m4); body.push([v.x - x, v.y - y, v.z - z]); if (v.y - y < 0.1) shoe.push([v.x - x, v.z - z]); }
+    const lay = (rows, close) => { // rows: [[옆으로, 앞으로, 짙기]…] 를 줄마다 이은 천
+      const n = rows[0].length, bp = [], ba = [], bi = [];
+      for (const row of rows) for (const [dx, dz, a] of row) { bp.push(x + dx, ground(x + dx, z + dz) + lift, z + dz); ba.push(a); }
+      for (let r = 0; r + 1 < rows.length; r++) for (let k = 0; k + 1 < n + close; k++) { const a = r * n + k, b = r * n + ((k + 1) % n); for (const t of [[a, b, a + n], [b, b + n, a + n]]) { const [e, f, h] = t.map((q) => q * 3); if ((bp[f + 2] - bp[e + 2]) * (bp[h] - bp[e]) < (bp[f] - bp[e]) * (bp[h + 2] - bp[e + 2])) t.reverse(); bi.push(...t); } }
+      put(new THREE.Matrix4(), bp.length / 3, bp, bp.map((_, k) => +(k % 3 === 1)), (k) => [0, 0, 0, ba[k]], bi);
+      lift += 0.005;
+    };
+    const rays = lights.map((l) => { const dx = x - l.x, dz = z - l.z, d = Math.hypot(dx, dz); return { ux: dx / d, uz: dz / d, run: d / l.y, e: l.y / Math.hypot(d, l.y) ** 3 }; }), sum = rays.reduce((n, r) => n + r.e, 0);
+    for (const { ux, uz, run, e } of rays) {
+      const flat = body.map(([a, h, b]) => [a * ux + b * uz + h * run, b * ux - a * uz]), s0 = Math.min(...flat.map((q) => q[0])), len = Math.max(...flat.map((q) => q[0])) - s0, n = Math.ceil(len / 0.22), span = Array.from({ length: n + 1 }, () => [9, -9]);
+      for (const [s, w] of flat) { const c = Math.round(((s - s0) / len) * n), q = span[c]; q[0] = Math.min(q[0], w); q[1] = Math.max(q[1], w); }
+      span.forEach((q, c) => { if (q[0] > q[1]) span[c] = [...(span[c - 1] ?? span[c + 1])]; });
+      lay(span.map(([lo, hi], c) => {
+        const s = s0 + (len * c) / n, soft = 0.03 + 0.05 * Math.max(0, s), a = c % n ? Math.min(0.6, 2.8 * (e / sum)) * (1 - c / n) : 0, mid = (lo + hi) / 2, half = Math.max(0.08, (hi - lo) / 2 - soft);
+        return [[mid - half - 2 * soft, 0], [mid - half, a], [mid + half, a], [mid + half + 2 * soft, 0]].map(([w, k]) => [s * ux - w * uz, s * uz + w * ux, k]);
+      }), 0);
+    }
+    const two = [shoe[0], shoe.reduce((m, q) => (Math.hypot(q[0] - shoe[0][0], q[1] - shoe[0][1]) > Math.hypot(m[0] - shoe[0][0], m[1] - shoe[0][1]) ? q : m))]; // 두 발로 가른다
+    const feet = two.map((c, k) => shoe.filter((q) => (Math.hypot(q[0] - c[0], q[1] - c[1]) < Math.hypot(q[0] - two[1 - k][0], q[1] - two[1 - k][1]))));
+    for (const [list, pad, dark] of [[shoe, 0.2, 0.4], ...feet.map((f) => [f, 0.09, 0.8])]) {
+      const [x0, x1, z0, z1] = [0, 1].flatMap((k) => [Math.min(...list.map((q) => q[k])), Math.max(...list.map((q) => q[k]))]);
+      lay([[0, 1], [0.6, 0.85], [0.82, 0.4], [1, 0]].map(([r, a]) => Array.from({ length: 16 }, (_, k) => [(x0 + x1) / 2 + r * ((x1 - x0) / 2 + pad) * Math.cos(k * Math.PI / 8), (z0 + z1) / 2 + r * ((z1 - z0) / 2 + pad) * Math.sin(k * Math.PI / 8), a * dark])), 1);
+    }
   }
   const g = new THREE.BufferGeometry();
   for (const [key, a, w] of [['position', P, 3], ['normal', N, 3], ['color', C, 4]]) g.setAttribute(key, new THREE.Float32BufferAttribute(a, w));
@@ -76,7 +95,7 @@ export function kitPlayers(kit, men) {
   g.computeBoundingSphere();
   return g;
 }
-export const loadPlayers = (men) => load(new URL('./players.bin', import.meta.url), (kit) => kitPlayers(kit, men));
+export const loadPlayers = (...at) => load(new URL('./players.bin', import.meta.url), (kit) => kitPlayers(kit, ...at));
 
 const at = (x, y, z, yaw) => new THREE.Matrix4().makeRotationY(yaw).setPosition(x, y, z);
 
