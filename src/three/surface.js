@@ -129,7 +129,7 @@ export const GROUND = `
 if (uSurf > 0.0) {
   vec3 ga = texture2D(tMacro, vMowW.xz / 37.0).rgb - 0.5, gb = texture2D(tMacro, vMowW.xz / 11.3 + 0.37).rgb - 0.5;
   float gd = smoothstep(1.05, 1.35, diffuseColor.r / max(diffuseColor.g, 0.001));
-  diffuseColor.rgb *= mix(1.0, 1.0 + mix(0.30, 0.34, gd) * ga.r + mix(0.22, 0.10, gd) * gb.g, uSurf * (1.0 - isLine));
+  diffuseColor.rgb *= mix(1.0, 1.0 + mix(0.30, 0.34, gd) * ga.r + mix(0.22, 0.10, gd) * gb.g, min(uSurf, 0.5) * (1.0 - isLine)); // 좌석 시야에서도 구역 보기만큼만 — 다 걸면 줄무늬보다 얼룩이 먼저 보인다
 }
 `;
 
