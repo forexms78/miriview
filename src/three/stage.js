@@ -28,9 +28,9 @@
 //     update(dt, time)              그리는 프레임마다(섞는 값, 시계). 야구장은 멈추면 그리기를 끄므로(wake) 저절로 움직이는 것을 두지 않는다
 //     look(mode, instant)           (없어도 된다) → 그 모드의 화면 톤. 모드에 들어갈 때마다 한 번 부르고 stage 가 카메라 이동과 함께 부드럽게 옮긴다.
 //                                     instant 는 카메라가 날지 않고 바로 옮겨질 때 true(처음 그릴 때·reducedMotion) — 안 써도 된다
-//                                     { exposure, bloom:[strength, radius, threshold], fog:[hex, density], contrast, saturation, tint:[r,g,b], vignette, grain, ao:[세기, 반지름 m] }
+//                                     { exposure, bloom:[strength, radius, threshold], fog:[hex, density], contrast, saturation, tint:[r,g,b], vignette, grain, air, ao:[세기, 반지름 m] }
 //                                     빠진 키는 stage 기본값(LOOK0 — look 이 없던 때의 값 그대로: 노출 1.05, 블룸 0.75/0.55/1.0, 안개 #070b16 0.0009,
-//                                     대비 1, 채도 1, 색조 1·1·1, 비네트 0, 낟알 0, ao 0·1). fog density 는 상한이다(멀리 물러나면 0.45/거리로 더 옅어진다)
+//                                     대비 1, 채도 1, 색조 1·1·1, 비네트 0, 낟알 0, 공기 0, ao 0·1). fog density 는 상한이다(멀리 물러나면 0.45/거리로 더 옅어진다)
 //     overview(aspect)              (없어도 된다) → 전체 보기 구도 { elevation(라디안), fill(화면 반폭 대비 경기장 반폭 0~1), azimuth(라디안),
 //                                     frame([[x, z]...] 땅 위의 점 — 좌석 면 말고도 화면 안에 넣을 것), xfill(frame 이 들어갈 반폭, 없으면 1) }
 //                                     fill 을 주면 좌석 면 밖의 것(돔·행사장 테두리)도 그 폭 안에 넣는다. azimuth 를 주면 세로 화면에서도 그 방위를 쓴다
@@ -44,6 +44,7 @@
 //     environment                   (없어도 된다) 반사용 환경 그림 — 등장방형(mapping = EquirectangularReflectionMapping) 텍스처 한 장.
 //                                     stage 는 scene.environment 에 걸기만 한다(three 가 처음 쓸 때 PMREM 으로 바꾸고, 텍스처를 dispose 하면 같이 버린다).
 //                                     만들고 버리는 것은 장면 몫이다. 표준 재질(MeshStandardMaterial)만 영향을 받는다
+//     air                           (없어도 된다) 공기에 번지는 등 [[x, y, z, 세기]…] 여덟까지. look 의 air(0 이면 끔)가 켜는 보기에서만 쓴다
 //     busy                          (없어도 된다) 늦게 받은 그림을 올리거나 빛 · 색을 섞는 중이면 true — 그동안은 가만히 있어도 stage 가 그리기를 끄지 않는다
 //     shadowDirty                   (없어도 된다) 그림자를 다시 구워야 하면 true 로 둔다 — stage 가 다음 프레임에 한 번 굽고 false 로 돌린다
 //   데우기: setVenue 는 새 장면의 첫 프레임 전에 group 안 모든 재질(visible=false 인 것도)의 셰이더를 미리 짓는다.
@@ -92,7 +93,7 @@ const DRAG = 6; // 이만큼(px) 움직이면 클릭이 아니라 끌기
 const OVERVIEW_FOV = 34;
 const EL = [25 * D2R, 75 * D2R];
 const OVERVIEW0 = { elevation: 34 * D2R, fill: 0.84, azimuth: 0.42 }; // 홈 뒤에서 3루 쪽으로 조금 돈 자리
-const LOOK0 = { exposure: 1.05, bloom: [0.75, 0.55, 1.0], fog: [NIGHT, 0.0009], contrast: 1, saturation: 1, tint: [1, 1, 1], vignette: 0, grain: 0, ao: [0, 1] };
+const LOOK0 = { exposure: 1.05, bloom: [0.75, 0.55, 1.0], fog: [NIGHT, 0.0009], contrast: 1, saturation: 1, tint: [1, 1, 1], vignette: 0, grain: 0, air: 0, ao: [0, 1] };
 const LIFT = 0.07; // 전체 보기: 바라보는 점을 거리×LIFT 만큼 내려 경기장을 화면 가운데보다 조금 위에 둔다(아래 HUD 줄을 피한다)
 const YAW_MAX = 110 * D2R;
 const PITCH = [-35 * D2R, 25 * D2R];
@@ -117,6 +118,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: low ? 2 : 4 }));
   // 다중표본은 장면을 그리는 대상(renderTarget2)에만. 그늘·번짐을 얹는 대상까지 다중표본이면 전체 화면 패스마다 네 배 크기를 읽고 쓴다(2160x1350 에서 한 장 2~4.5ms)
   Object.assign(composer.renderTarget1, { samples: 0, depthBuffer: false });
+  // 등 둘레의 공기(grade 의 air)가 화소마다 거리를 읽는다. 공기를 켠 보기에서만 깊이를 옮겨 적는다(applyLook)
+  composer.renderTarget2.depthTexture = new THREE.DepthTexture(1, 1);
   composer.addPass(new RenderPass(scene, camera));
   // 맞닿는 곳의 어둠: 깊이·법선을 그릴 때 그늘을 만들면 안 되는 것(투명 재질·noAO)을 잠깐 숨긴다(점·선은 패스가 스스로 뺀다)
   const gtao = low ? null : new GTAOPass(scene, camera);
@@ -141,12 +144,29 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     uniforms: {
       tDiffuse: { value: null }, exposure: { value: 1 }, contrast: { value: 1 }, saturation: { value: 1 },
       tint: { value: new THREE.Vector3(1, 1, 1) }, vignette: { value: 0 }, grain: { value: 0 }, seed: { value: 0 }, part: { value: 1 },
+      air: { value: 0 }, tDepth: { value: composer.renderTarget2.depthTexture }, lamps: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, camW: { value: camera.matrixWorld }, projInv: { value: camera.projectionMatrixInverse },
     },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform sampler2D tDiffuse; uniform float exposure, contrast, saturation, vignette, grain, seed, part; uniform vec3 tint; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float exposure, contrast, saturation, vignette, grain, seed, part, air; uniform vec3 tint; varying vec2 vUv;
+      uniform highp sampler2D tDepth; uniform vec4 lamps[8]; uniform mat4 camW, projInv;
+      // 등에서 나와 공기에 흩어진 빛을 보는 줄을 따라 더한 값(점 광원의 해석해): 줄이 등 곁을 지날수록 짙고, 앞을 막는 것이 있으면 거기까지만 쌓인다 — 하늘의 빛무리와 스탠드 위의 옅은 연무가 한 식에서 나온다
+      float glow() {
+        vec4 v = projInv * vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2.0 - 1.0, 1.0);
+        float end = length(v.xyz / v.w), sum = 0.0;
+        vec3 dir = mat3(camW) * normalize(v.xyz / v.w);
+        for (int i = 0; i < 8; i++) if (lamps[i].w > 0.0) {
+          vec3 q = camW[3].xyz - lamps[i].xyz;
+          float b = dot(q, dir), h = sqrt(max(dot(q, q) - b * b, 0.0) + 64.0); // 64 = 등판 반폭 8m 의 제곱
+          float low = q.y + dir.y * clamp(-b, 0.0, end); // 줄이 등에 가장 가까운 자리의 높이 — 등판은 아래를 비추니 빛의 공기는 그라운드 쪽으로 넓다
+          sum += lamps[i].w * (atan((end + b) / h) - atan(b / h)) / h * (0.03 + exp(-h / mix(38.0, 20.0, smoothstep(-20.0, 10.0, low))));
+        }
+        return sum;
+      }
       vec3 fit(vec3 v) { vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081; return a / b; }
       void main() {
-        vec3 c = texture2D(tDiffuse, vUv).rgb * exposure / 0.6;
+        vec3 c = texture2D(tDiffuse, vUv).rgb;
+        if (air > 0.0) c += vec3(0.88, 0.94, 1.0) * air * glow();
+        c *= exposure / 0.6;
         c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c;
         c = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * fit(c);
         c = clamp(c, 0.0, 1.0);
@@ -208,7 +228,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     const k = !lk ? 1 : anim?.k ?? 1 - Math.exp(-dt * 5);
     const mix = (a, b) => a + (b - a) * k;
     lk ??= { bloom: [], tint: [], ao: [] };
-    for (const key of ['exposure', 'contrast', 'saturation', 'vignette', 'grain']) lk[key] = mix(lk[key] ?? 0, lkTo[key]);
+    for (const key of ['exposure', 'contrast', 'saturation', 'vignette', 'grain', 'air']) lk[key] = mix(lk[key] ?? 0, lkTo[key]);
     for (let i = 0; i < 3; i++) { lk.bloom[i] = mix(lk.bloom[i] ?? 0, lkTo.bloom[i]); lk.tint[i] = mix(lk.tint[i] ?? 0, lkTo.tint[i]); }
     lk.fog = mix(lk.fog ?? 0, lkTo.fog[1]);
     lk.ao[0] = mix(lk.ao[0] ?? 0, lkTo.ao[0]);
@@ -223,6 +243,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     if (low) { bloom.radius *= 0.3; bloom.strength *= 0.8; } // 절반 해상도라 같은 반지름이 화면에서는 두 배로 퍼진다 — 좁혀서 high 와 같은 번짐 폭으로
     const u = grade.uniforms;
     u.exposure.value = lk.exposure; u.contrast.value = lk.contrast; u.saturation.value = lk.saturation;
+    u.air.value = lk.air < 0.001 ? 0 : lk.air;
+    composer.renderTarget2.resolveDepthBuffer = u.air.value > 0;
     u.vignette.value = lk.vignette; u.grain.value = lk.grain; u.tint.value.fromArray(lk.tint);
     u.seed.value = (u.seed.value + 7.31) % 100;
   }
@@ -843,6 +865,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       model = next;
       scene.add(sc.group);
       scene.environment = sc.environment ?? null;
+      grade.uniforms.lamps.value.forEach((v, i) => { const l = sc.air?.[i]; if (l) v.set(...l); else v.w = 0; });
       // 빛 수만 먼저 채워 둔다 — render 는 그림자 굽기가 빛 정리보다 앞이라, 이것이 없으면 첫 굽기의 깊이 셰이더가 앞 구장의 빛 수로 지어졌다가 다음 굽기에서 다시 지어진다
       renderer.compile(new THREE.Group(), camera, scene);
       hoverPtr.section = hoverPtr.seat = null;

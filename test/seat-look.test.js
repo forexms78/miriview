@@ -249,6 +249,10 @@ test('셰이더에 구장마다 다른 값을 글자로 박지 않는다', async
   for (const [n, p] of BALLPARKS.entries()) {
     globalThis.window.devicePixelRatio = 1 + n % 2; // 화소 비율이 다른 화면으로 옮긴 뒤 구장을 바꾸는 경우까지
     const sc = await buildScene(buildVenueModel(p), { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+    // 공기에 번지는 등(stage 의 grade)은 여덟 칸이고 좌석 시야에서만 켠다
+    assert.ok(sc.air.length && sc.air.length <= 8 && sc.air.flat().every(Number.isFinite), `${p.id}: 공기의 등 ${sc.air.length}`);
+    sc.view('seat', { sectionId: buildVenueModel(p).sections.find((s) => s.kind === 'seats').id, row: 0, seat: 0 }, 1.6);
+    assert.deepEqual(['overview', 'section', 'seat'].map((mode) => sc.look(mode, true).air > 0), [false, false, true]);
     const mats = new Set();
     sc.group.traverse((o) => { for (const m of [o.material, o.customDepthMaterial].flat()) if (m && Object.hasOwn(m, 'onBeforeCompile')) mats.add(m); });
     for (const m of mats) {
