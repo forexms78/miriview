@@ -122,7 +122,42 @@ diffuseColor.rgb *= mix(0.45, 1.5, smoothstep(0.25, 0.75, leaf));`);
 }
 // 차 한 대: 땅 그림에는 밑의 그늘만 칠하고 자리를 돌려준다(차는 carPark 가 한 메시로 세운다)
 const CAR = [[0.62, 0.63, 0.63], [0.55, 0.55, 0.53], [0.6, 0.6, 0.6], [0.36, 0.37, 0.38], [0.3, 0.3, 0.31], [0.15, 0.155, 0.165], [0.13, 0.13, 0.14], [0.04, 0.04, 0.045], [0.05, 0.053, 0.06], [0.035, 0.037, 0.04], [0.05, 0.07, 0.13], [0.12, 0.03, 0.028]]; // 흰 · 은 · 회 · 검정이 거의 다다
-export function parked(c, x, z, yaw, rnd) { c.save(); c.translate(x, z); c.rotate(yaw); c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(-1.15, -2.5, 2.3, 5); c.restore(); return [x, z, -yaw, Math.floor(rnd() * CAR.length)]; }
+const BODY = [[1, 1, 1], [1.04, 1.24, 1.02], [0.86, 1.05, 0.8], [1.05, 1.45, 1.12]]; // 승용차 · SUV · 경차 · 승합차 [폭, 높이, 길이]
+export function parked(c, x, z, yaw, rnd) { // 줄에 맞춰 선 차도 앞뒤 · 삐딱한 정도 · 크기가 제각각이다. 후진으로 댄 차는 거꾸로 선다
+  const k = rnd(), body = k < 0.52 ? 0 : k < 0.8 ? 1 : k < 0.92 ? 2 : 3, a = yaw + 0.07 * (rnd() - 0.5), s = 0.7 * (rnd() - 0.5), X = x - Math.sin(a) * s, Z = z + Math.cos(a) * s, [w, , l] = BODY[body];
+  c.save(); c.translate(X, Z); c.rotate(a); c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(-1.15 * w, -2.45 * l, 2.5 * w, 5.1 * l); c.restore();
+  return [X, Z, -a + (rnd() < 0.4 ? Math.PI : 0), Math.floor(rnd() * CAR.length), body];
+}
+// 주차장 하나(윤곽 p, 차 줄 방향 (ux, uz), 찬 만큼 full)를 칠하고 차를 cars 에, 섬의 나무를 trees 에 넣는다.
+// 등을 맞댄 두 줄(폭 10.8) 사이가 차로(6.1)이고, 46m 마다 가로지르는 차로(7)가 끊는다. 두 줄의 끝마다 연석을 두른 섬이 있다
+export function fillLot({ c, p, ux, uz, full, rnd, cars, trees }) {
+  const xs = p.map((q) => q[0]), zs = p.map((q) => q[1]), mx = (Math.min(...xs) + Math.max(...xs)) / 2, mz = (Math.min(...zs) + Math.max(...zs)) / 2, H = Math.hypot(Math.max(...xs) - mx, Math.max(...zs) - mz);
+  const at = (u, v) => [mx + ux * u - uz * v, mz + uz * u + ux * v], fits = (u, v, m) => [-m, m].every((d) => inside(p, ...at(u, v + d))) && inside(p, ...at(u - 1.3, v)) && inside(p, ...at(u + 1.3, v));
+  const stroke = (a, b, w, s) => { c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.lineWidth = w; c.strokeStyle = s; c.stroke(); }, SPAN = 46, LANE = 7, PITCH = 16.9, off = SPAN * rnd(), seed = 100 * rnd();
+  const noise = (u, v) => { const h = (i, j) => { const t = Math.sin(i * 127.1 + j * 311.7 + seed) * 43758.5453; return t - Math.floor(t); }, a = u / 17, i = Math.floor(a), f = a - i; return h(i, v) * (1 - f) + h(i + 1, v) * f; }; // 줄마다 따로, 17m 결로 몰려 찬다
+  c.save(); c.lineCap = 'butt';
+  c.beginPath(); p.forEach(([x, z], i) => (i ? c.lineTo(x, z) : c.moveTo(x, z))); c.closePath(); c.clip();
+  for (let v0 = -H; v0 < H; v0 += PITCH) {
+    stroke(at(-H, v0 + 2.7), at(H, v0 + 2.7), 10.8, 'rgba(12,13,17,0.42)'); // 차가 서는 자리는 기름때로 어둡고 차로는 닳아 밝다
+    stroke(at(-H, v0 + 11.1), at(H, v0 + 11.1), 3.4, 'rgba(160,160,165,0.07)');
+  }
+  for (let u = -H - off; u < H; u += SPAN) stroke(at(u + LANE / 2, -H), at(u + LANE / 2, H), LANE, '#2b2d33');
+  for (let v0 = -H, n = 0; v0 < H; v0 += PITCH, n++) {
+    for (let u = -H - off; u < H; u += SPAN) for (const e of [LANE + 1.5, SPAN - 1.5]) { // 섬
+      if (!fits(u + e, v0 + 2.7, 5.4)) continue;
+      stroke(at(u + e, v0 - 2.2), at(u + e, v0 + 7.6), 2.7, '#4a4c50'); stroke(at(u + e, v0 - 1.8), at(u + e, v0 + 7.2), 1.9, '#0f1814');
+      for (const d of [0.2, 5.2]) if (rnd() < 0.6) trees.push([...at(u + e, v0 + d), 1.5 + 0.9 * rnd()]);
+    }
+    for (const row of [0, 1]) for (let u = -H + 1.3; u < H; u += 2.6) {
+      const m = (((u + H + off) % SPAN) + SPAN) % SPAN, v = v0 + 5.4 * row;
+      if (m < LANE + 4.2 || m > SPAN - 4.2 || !fits(u, v, 3)) continue;
+      stroke(at(u + 1.3, v - 2.4), at(u + 1.3, v + 2.4), 0.16, 'rgba(200,200,196,0.4)');
+      if (rnd() > full * (0.25 + 1.25 * noise(u, n * 2 + row))) continue;
+      cars.push(parked(c, ...at(u, v), Math.atan2(uz, ux), rnd));
+    }
+  }
+  c.restore();
+}
 // 차 목록 [x, z, 도는 각, 색 번호]를 스스로 빛나는 메시(out)에 그대로 넣는다 — 따로 세우면 셰이더가 하나 는다. 면마다 밝기(지붕 1 · 옆 0.38 · 유리)를 두고, 가까운 가로등과 구장에서 새는 빛은 차마다 한 번 셈한다(나무와 같은 셈). 앞이 +z
 const SIDE = [0.38, 0.38, 0.38], PANE = [0.09, 0.1, 0.115];
 const CAR_FACES = [ // [네 점, 법선, 밝기]. 밑면은 뺀다
@@ -133,10 +168,10 @@ const CAR_FACES = [ // [네 점, 법선, 밝기]. 밑면은 뺀다
   [[[-0.68, 1.44, 0.2], [0.68, 1.44, 0.2], [0.68, 1.44, -1.3], [-0.68, 1.44, -1.3]], [0, 1, 0], [1, 1, 1]],
 ];
 export function carPark(out, list, lamps, beyond) {
-  for (const [x, z, yaw, tone] of list) {
+  for (const [x, z, yaw, tone, body = 0] of list) {
     const leak = 0.3 * Math.exp(-Math.max(0, beyond(x, z)) / 45), e = [0.09 + leak, 0.1 + leak * 0.96, 0.125 + leak * 0.86], sn = Math.sin(yaw), cs = Math.cos(yaw), turn = ([a, h, b]) => [a * cs + b * sn, h, b * cs - a * sn];
     for (const l of lamps) { const d2 = (l.x - x) ** 2 + (l.z - z) ** 2; if (d2 < 1600 && l.on) for (let n = 0; n < 3; n++) e[n] += ((l.rgb[n] / 255) ** 2.2 * l.on * 34) / (d2 + 70); }
-    for (const [quad, nrm, v] of CAR_FACES) out.flat(...quad.map((p) => { const [a, h, b] = turn(p); return [x + a, h, z + b]; }), turn(nrm), new THREE.Color(...CAR[tone].map((c, n) => c * e[n] * v[n])));
+    for (const [quad, nrm, v] of CAR_FACES) out.flat(...quad.map((p) => { const [a, h, b] = turn(p.map((k, i) => k * BODY[body][i])); return [x + a, h, z + b]; }), turn(nrm), new THREE.Color(...CAR[tone].map((c, n) => c * e[n] * v[n])));
   }
 }
 
@@ -180,16 +215,9 @@ export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, 
   const zebra = (x, z, ux, uz, len, w) => { for (let s = -len / 2; s < len / 2; s += 1.5) line([[x + ux * s - uz * w, z + uz * s + ux * w], [x + ux * s + uz * w, z + uz * s - ux * w]], 0.75, 'rgba(205,204,200,0.6)'); };
   for (const [x, z, ux, uz, len] of [[-172, -97, 0.9, -0.44, 22], [35, -231, -0.42, -0.9, 34], [66, -212, 0.9, -0.35, 12], [-203, -160, 0.9, -0.44, 12], [-80, 92, 0.9, -0.44, 20], [-90, 158, 0.7, 0.7, 15]]) zebra(x, z, ux, uz, len, 2);
   c.beginPath(); c.arc(...CIRCLE, 19, 0, 7); c.fillStyle = '#0d1017'; c.fill(); c.beginPath(); c.arc(...CIRCLE, 10, 0, 7); c.fillStyle = '#0c1512'; c.fill(); c.lineWidth = 0.8; c.strokeStyle = '#2a2e38'; c.stroke();
-  LOT_ROWS.forEach(([ux, uz, full], k) => {
-    const p = LOTS[k], xs = p.map((q) => q[0]), zs = p.map((q) => q[1]), mx = (Math.min(...xs) + Math.max(...xs)) / 2, mz = (Math.min(...zs) + Math.max(...zs)) / 2, H = Math.hypot(Math.max(...xs) - mx, Math.max(...zs) - mz);
-    for (let v = -H, row = 0; v < H; v += row++ % 2 ? 11.5 : 5.4) for (let u = -H; u < H; u += 2.6) {
-      const x = mx + ux * u - uz * v, z = mz + uz * u + ux * v;
-      if (!inside(p, x, z) || !inside(p, x - uz * 3, z + ux * 3) || !inside(p, x + uz * 3, z - ux * 3)) continue;
-      line([[x + ux * 1.3 - uz * 2.4, z + uz * 1.3 + ux * 2.4], [x + ux * 1.3 + uz * 2.4, z + uz * 1.3 - ux * 2.4]], 0.18, 'rgba(190,190,188,0.34)');
-      if (rnd() > full * (1.15 + Math.sin(x * 0.043 + 2 * Math.sin(z * 0.031)) * 0.45)) continue; // 드나드는 데 가까운 쪽부터 몰려 찬다
-      cars.push(parked(c, x, z, Math.atan2(uz, ux), rnd));
-    }
-  });
+  const isles = []; // 주차장 섬의 나무
+  LOT_ROWS.forEach(([ux, uz, full], k) => fillLot({ c, p: LOTS[k], ux, uz, full, rnd, cars, trees: isles }));
+
 
   // ---- 불빛: 실제로 등이 서는 길 · 광장 · 주차장 · 출구에만. 자리마다 세기 · 넓이 · 색 온도가 다르고 몇은 꺼져 있다 ----
   const lamps = [], WHITE = [222, 228, 238], WARM = [255, 214, 164], SODIUM = [255, 178, 104], blocked = (x, z) => beyond(x, z) < 3 || BLOCKS.some(([p]) => inside(p, x, z));
@@ -250,6 +278,7 @@ export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, 
       if (rnd() < (low ? 0.5 : 0.86) && inside(p, a, b)) tree(a, b, 2.7 + 2.3 * rnd());
     }
   }
+  for (const t of isles) tree(...t);
   for (const [p, every] of ROWS) along(p, every, 0.2, 0, (x, z) => tree(x, z, 2.3 + 1.2 * rnd()));
   for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) tree(-132 + i * 9.5 + j * 4.3, -78 - i * 4.7 + j * 9 - 14, 2 + 0.6 * rnd()); // 역 앞 광장의 나무 격자
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), near = low ? [] : trees.filter(([x, z]) => beyond(x, z) < NEAR), woods = grove(near, trees.filter((t) => !near.includes(t)), lamps, rnd);

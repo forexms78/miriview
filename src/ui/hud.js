@@ -102,7 +102,7 @@ export const nameInWay = (s, height, narrow) => s.phase === 'section' && height 
 
 export function infoView(s, fullscreen) {
   const fs = document.fullscreenEnabled
-    ? `<button type="button" class="btn outline fs" data-act="fullscreen" data-key="fs">${icon(fullscreen ? 'shrink' : 'expand')}${fullscreen ? '전체 화면 끄기' : '전체 화면'}</button>`
+    ? `<button type="button" class="btn outline fs" data-act="fullscreen" data-key="fs">${icon(fullscreen ? 'shrink' : 'expand')}<span class="t">${fullscreen ? '전체 화면 끄기' : '전체 화면'}</span></button>`
     : '';
   const sec = s.model.sectionById[s.route.sectionId];
   let main;
