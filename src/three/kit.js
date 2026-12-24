@@ -68,15 +68,15 @@ export function kitPlayers(kit, men, lights = [], ground = () => 0, club = {}) {
     for (const i of idx) I.push(k0 + i);
   };
   if (!kit) put(new THREE.Matrix4(), 1, [0, -1, 0], [0, 1, 0], () => [0, 0, 0, 0], [0, 0, 0]);
-  else for (const pass of [0, 1]) for (const [name, x, z, yaw, y, tall, who, flip] of men) { // 얼룩을 모두 먼저 — 투명 재질은 삼각형 차례로 겹친다
+  else for (const pass of [0, 1]) for (const [nth, [name, x, z, yaw, y, tall, who, flip]] of men.entries()) { // 얼룩을 모두 먼저 — 투명 재질은 삼각형 차례로 겹친다
     const { position, normal, color } = kit[name].cloth.attributes, idx = kit[name].cloth.index.array, p = position.array, m4 = at(x, y, z, yaw).scale(v.set(flip ? -tall : tall, tall, tall));
     if (pass) { // 묶음의 정점 색은 [부위, 어둠] 이다
       const paint = Array.from({ length: 11 }, (_, z) => zoneColor(z, name, who, club)), dim = name === 'lean' ? 0.45 : 1; // 더그아웃 지붕 밑은 탑 빛이 닿지 않는다(그림자 지도가 없어 셰이더는 모른다)
       put(m4, position.count, p, normal.array, (k) => { const a = color.array[k * 3 + 1] * dim, c = paint[color.array[k * 3]]; return [c[0] * a, c[1] * a, c[2] * a, 1]; }, flip ? idx.map((_, k) => idx[k - (k % 3) + 2 - (k % 3)]) : idx);
       continue;
     }
-    // 그늘 두 가지: 탑마다 몸 윤곽을 바닥에 눕힌 옅은 그림자(짙기는 그 탑이 바닥에 주는 빛의 몫, 멀어질수록 풀린다), 그 위에 발마다 맞닿는 어둠. 더그아웃 지붕 밑에는 탑 그림자가 없다. 겹쳐도 깜빡이지 않게 한 겹에 5mm 씩 올린다
-    const body = [], shoe = []; let lift = 0.02;
+    // 그늘 두 가지: 탑마다 몸 윤곽을 바닥에 눕힌 옅은 그림자(짙기는 그 탑이 바닥에 주는 빛의 몫, 멀어질수록 풀린다), 그 위에 발마다 맞닿는 어둠. 더그아웃 지붕 밑에는 탑 그림자가 없다. 겹쳐도 깜빡이지 않게 분필 선(2cm) 위에서 한 겹에 5mm 씩 올리고, 이웃한 사람끼리는 그 사이로 엇갈린다
+    const body = [], shoe = []; let lift = 0.025 + (nth % 4) * 0.00125;
     for (let k = 0; k < p.length; k += 3) { v.fromArray(p, k).applyMatrix4(m4); if (k % 9 === 0) body.push([v.x - x, v.y - y, v.z - z]); if (v.y - y < 0.1) shoe.push([v.x - x, v.z - z]); } // 윤곽은 세 점에 하나면 된다
     const lay = (rows, close) => { // rows: [[옆으로, 앞으로, 짙기]…] 를 줄마다 이은 천
       const n = rows[0].length, bp = [], ba = [], bi = [];
@@ -128,8 +128,6 @@ const NEAR = 4;
 export const MID = 12; // 내 자리에서 이 거리(m) 안은 자세한 의자, 그 밖은 중간 의자, 더 멀면 지금 의자
 export const CAP = { near: 160, mid: 1100 }; // 한 번에 놓는 좌석 수의 위(아홉 구장 모든 좌석에서 넘지 않는다 — test/kit.test.js)
 
-// 가까운 의자. chairs = 모든 좌석의 인스턴스 메시(aSeat · aLit · instanceColor 를 여기서 옮겨 온다), mats = { seat_plastic: 좌석 셰이더, steel, plate }
-// place(내 좌석 번호) 는 메시를 새로 만들지 않고 값만 바꾸며, 지금 의자를 숨길 좌석 번호를 돌려준다(-1 이면 모두 치운다). 좌석 상태가 바뀌면 같은 번호로 다시 부른다
 // 좌석 시야의 앞 의자가 고른 색 한 면으로 읽히지 않게 꼭짓점마다 굽는 그늘 aShade(밝기 배수 - 1, 좌석 셰이더가 16m 안에서만 건다): 판과 등받이가 만나는 골 · 팔걸이 밑과 옆 의자 쪽 · 등 뒤 아래가 그늘지고, 둥글게 말린 등받이 테가 빛을 받는다. 등 뒤는 그라운드의 되쏨으로 조금 뜬다(홈 뒤 자리는 앞 의자의 등만 보인다)
 export function seatShade(geo) {
   const { smoothstep: ss, lerp } = THREE.MathUtils, { position: P, normal: N } = geo.attributes;
@@ -140,6 +138,8 @@ export function seatShade(geo) {
   }), 1));
 }
 
+// 가까운 의자. chairs = 모든 좌석의 인스턴스 메시(aSeat · aLit · instanceColor 를 여기서 옮겨 온다), mats = { seat_plastic: 좌석 셰이더, steel, plate }
+// place(내 좌석 번호) 는 메시를 새로 만들지 않고 값만 바꾸며, 지금 의자를 숨길 좌석 번호를 돌려준다(-1 이면 모두 치운다). 좌석 상태가 바뀌면 같은 번호로 다시 부른다
 export function kitSeats(kit, model, chairs, mats) {
   const sb = model.seatBuffer, count = model.seatCount, group = new THREE.Group(), src = { ...chairs.geometry.attributes, tint: chairs.instanceColor };
   const first = new Uint8Array(count + 1); // 줄의 첫 좌석(1). 끝에 하나 더 둔다

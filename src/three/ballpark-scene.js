@@ -450,16 +450,16 @@ async function cityLights(cx, cz, clear, low, px, glowTex, towers, step, blocks 
   }
   boxes.push(...blocks);
   // 상자마다 윤곽을 가르는 토막을 덧댄다: 판상형 아파트는 한쪽이 몇 층 높고 줄마다 계단실, 탑상형과 사무실은 튀어나온 가운데 칸과 옥상 기계실. 원래 상자는 y 0 에, 덧댄 것은 그 위에 둔다
-  const ra = random(191), parts = [], kinds = [], more = []; // kinds: [건물 번호, 갈래 0 판상형 1 탑상형 2 사무실 3 옥상]
+  const ra = random(191), parts = [], kinds = [], more = []; // kinds: [건물 번호, 갈래 0 · 0.25 판상형 1 탑상형 2 사무실 3 옥상]
   boxes.forEach(([x, z, w, h, d, yaw], i) => {
-    const long = Math.max(w, d), thin = Math.min(w, d), a = ra(), b = ra(), c = ra(), kind = h > 100 || h < 45 && a < 0.35 ? 2 : long > thin * 1.9 && h < 100 ? 0 : 1;
-    kinds.push([i, kind]);
-    let top = h;
-    const add = (u, v, y, pu, pv, ph, k) => { const [px, pz, sx, sz] = w >= d ? [u, v, pu, pv] : [v, u, pv, pu]; parts.push([x + px * Math.cos(yaw) + pz * Math.sin(yaw), z - px * Math.sin(yaw) + pz * Math.cos(yaw), sx, ph, sz, yaw, y]); more.push([i, k]); top = Math.max(top, y + ph); };
+    const long = Math.max(w, d), thin = Math.min(w, d), a = ra(), b = ra(), c = ra(), kind = h > 100 || h < 45 && a < 0.35 ? 2 : long > thin * 1.9 && h < 100 ? 0 : 1, slab = w >= d ? 0 : 0.25; // slab: 판상형이 z 로 길면 0.25 — 창 없는 옆면을 고른다
+    kinds.push([i, kind || slab]);
+    let top = h, tip = [x, z];
+    const add = (u, v, y, pu, pv, ph, k) => { const [px, pz, sx, sz] = w >= d ? [u, v, pu, pv] : [v, u, pv, pu]; const p = [x + px * Math.cos(yaw) + pz * Math.sin(yaw), z - px * Math.sin(yaw) + pz * Math.cos(yaw)]; parts.push([...p, sx, ph, sz, yaw, y]); more.push([i, k]); if (y + ph > top) { top = y + ph; tip = p; } };
     if (h >= 15 && thin > 6 && Math.hypot(x - cx, z - cz) < h * 28) { // 올려본 각 2도 밑은 스탠드에 가려 보이지 않는다
       if (kind === 0) {
         const cut = 0.3 + 0.35 * b, side = c < 0.5 ? -1 : 1, up = a < 0.7 ? 2.8 * (1 + Math.floor(c * 5.9) % 3) : 0, n = Math.min(5, Math.max(1, Math.round(long / 17)));
-        if (up) add(side * long * (0.5 - cut / 2) + side, 0, 0.02, long * cut, thin + 2.6, h + up, 0);
+        if (up) add(side * long * (0.5 - cut / 2) + side, 0, 0.02, long * cut, thin + 2.6, h + up, slab);
         for (let j = 0; j < n; j++) { const u = long * ((j + 0.5) / n - 0.5); add(u, thin * 0.1, h, 5 + 2 * b, thin * 0.5, 3.4 + 1.8 * c + (up && side * u > long * (0.5 - cut) ? up : 0), 3); }
       } else {
         if (b < 0.75) add((c - 0.5) * long * 0.3, 0, 0.02, long * (0.35 + 0.25 * a), thin + 3, h - 3 * Math.floor(1 + c * 3), kind);
@@ -467,7 +467,7 @@ async function cityLights(cx, cz, clear, low, px, glowTex, towers, step, blocks 
         if (h > 60 && c > 0.6) add((b - 0.5) * long * 0.5, 0, h, 0.9, 0.9, 9 + 7 * a, 3); // 통신 기둥
       }
     }
-    if (h > (blocks.length ? 100 : 40)) red.push(x, top + 1.2, z); // 높은 건물 옥상의 항공 장애등
+    if (h > (blocks.length ? 100 : 40)) red.push(tip[0], top + 1.2, tip[1]); // 높은 건물 꼭대기의 항공 장애등
   });
   boxes.push(...parts);
   kinds.push(...more);
@@ -520,7 +520,7 @@ vGain = 1.0 + uTone * 2.2 * smoothstep(250.0, 1000.0, away);
 vWin = vec3(mix(lp.x, lp.z, sideX) / (2.4 * grid), lp.y / (3.1 * grid), (1.0 - step(0.5, normal.y)) * (float(gl_InstanceID) + 1.0 + 0.25 * sideX + 0.5 * step(0.0, normal.x + normal.z)));
 vec3 size = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
 vFace = vec4((mix(position.x, position.z, sideX) + 0.5) * mix(size.x, size.z, sideX), lp.y, mix(size.x, size.z, sideX), size.y);
-vKind = vec3(aKind.x, aKind.y < 0.5 && vFace.z < min(14.0, max(size.x, size.z) - 0.1) ? -1.0 : aKind.y, max(1.0, away / 700.0)); // 판상형의 좁은 옆면(-1)은 창 없는 벽이다. 먼 건물은 몇 칸을 한 칸으로 묶는다`);
+vKind = vec3(aKind.x, aKind.y < 0.5 && vFace.z < 14.0 && (sideX > 0.5) == (aKind.y < 0.1) ? -1.0 : aKind.y, max(1.0, away / 700.0)); // 판상형의 좁은 옆면(-1)은 창 없는 벽이다. 먼 건물은 몇 칸을 한 칸으로 묶는다`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWin, vKind;\nvarying vec4 vFace;\nvarying float vFlood, vGain;\nuniform float uCity, uNear, uTone, uSeat;\nfloat hh(float n) { return fract(sin(n) * 43758.5453); }\nvec3 paneTone(float p, float warm) { return p < warm ? vec3(0.27, 0.19, 0.105) : p < warm + 0.6 * (1.0 - warm) ? vec3(0.2, 0.205, 0.21) : vec3(0.12, 0.16, 0.25); }\nvec3 sil = vec3(0.0);\nfloat wall = 1.0;')
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -674,7 +674,7 @@ const SEAT_VERT = `
   c = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.12), 0.0) * 0.72; // 밤 보정(night)이 뺀 채도를 되돌리고, 등판이 잔디의 0.15~0.31 배인 사진 값으로 낮춘다
   float age = fract(sin(aSeat.z * 78.233) * 43758.5453);
   c *= mix(1.0, 0.7 + 0.5 * age + 0.2 * step(0.95, age), uFocus); // 구역 보기: 의자마다 볕에 바랜 정도가 다르고, 스무 개에 하나는 새로 갈아 끼운 것이다
-  float shade = 1.0 + aShade * uAll * (1.0 - smoothstep(6.0, 16.0, dist)); // 앞 의자의 골 그늘과 테의 빛(seatShade) — 의자 메시가 바뀌는 자리(12m · 20m 안팎) 전에 풀어 금이 서지 않는다
+  float shade = 1.0 + aShade * uAll * (1.0 - smoothstep(6.0, SHADE_END, dist)); // 앞 의자의 골 그늘과 테의 빛(seatShade) — 먼 의자로 바뀌는 자리(high 20m 안팎, low 10m) 전에 풀어 금이 서지 않는다
   c *= shade * (1.0 + 1.6 * uAll * (1.0 - smoothstep(6.0, 16.0, dist)) * (1.0 - smoothstep(0.05, 0.075, dot(instanceColor.rgb, vec3(0.2126, 0.7152, 0.0722))))); // 제 색이 다른 의자의 절반 밝기인 남색(잠실 3층)은 앞에서도 검게 묻힌다 — 의자로 읽히게 올린다
   face *= form * shade;
   vRow = vec3(position.y, uFocus * smoothstep(15.0, 25.0, dist), aLit.x);
@@ -3031,10 +3031,10 @@ if (vThick < 2.0) {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aSeat;\nattribute vec2 aLit;\nattribute float aBowl, aShade;\nuniform sampler2D uSecTex;\nuniform float uRest, uFocus, uSeat, uGlow, uDim, uGate, uClose, uDeep;\nuniform vec4 uPool;\nuniform vec2 uStage;\nuniform float uAll, uAside;\nvarying vec3 vGlow;\nvarying vec3 vRow;' + TOWER_GLSL)
-      .replace('#include <color_vertex>', '#include <color_vertex>\n' + SEAT_VERT)
-      // 좌석 시야: 먼 의자(판 앞 끝이 z 0.24 인 것은 이 모양뿐)는 넷에 셋이 판을 접는다 — 가까운 의자와 같은 모습이고, 줄 끝마다 같은 판이 되풀이되지 않는다
-      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nfloat fold = uAll * step(aSeat.y, 0.5) * step(fract(fract(aSeat.z * 0.7549) * 97.31), 0.75);\nobjectNormal = mix(objectNormal, vec3(0.0, 0.1, 0.995), fold * step(0.99, normal.y) * step(abs(position.y - 0.45), 0.0005) * step(abs(abs(position.x) - 0.21), 0.0005));')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.yz = mix(transformed.yz, vec2(0.68, -0.11), fold * step(0.235, position.z));');
+      .replace('#include <color_vertex>', '#include <color_vertex>\n' + SEAT_VERT.replace('SHADE_END', low ? '10.0' : '16.0'))
+      // 좌석 시야: 먼 의자(판 윗면의 네 귀가 이 자리인 것은 이 모양뿐)는 넷에 셋이 판을 접는다. 뒤 끝을 올리고 앞 끝을 내려 판 윗면이 앞을 본다(거꾸로 접으면 뒤집힌 면이 된다) — 가까운 의자와 같은 모습이고, 줄 끝마다 같은 판이 되풀이되지 않는다
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nfloat fold = uAll * step(aSeat.y, 0.5) * step(fract(fract(aSeat.z * 0.7549) * 97.31), 0.75) * step(abs(position.y - 0.45), 0.0005) * step(abs(abs(position.x) - 0.21), 0.0005) * step(abs(abs(position.z - 0.045) - 0.195), 0.0005);\nobjectNormal = mix(objectNormal, vec3(0.0, 0.2, 0.98), fold * step(0.99, normal.y));')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.yz = mix(transformed.yz, position.z > 0.0 ? vec2(0.46, -0.1) : vec2(0.7, -0.15), fold);');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGlow;\nvarying vec3 vRow;\nuniform float uFocus;')
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + rowShade('0.46', '0.86', ' + 0.8 * smoothstep(0.845, 0.865, vRow.x)') + (low ? '\nrowS *= gl_FrontFacing ? 1.0 : 0.5; // 한 장짜리 등받이의 뒷면(가까운 의자 뒷면에 구운 밝기와 같다)' : '') + '\ndiffuseColor.rgb = clamp(diffuseColor.rgb, 0.0, 1.0) * rowS;') // 묶는 까닭: 화소보다 작은 삼각형은 보간값이 꼭짓점 범위 밖으로 튄다(다중 표본) — 비행 가운데 흰 점으로 반짝인다
@@ -3437,7 +3437,9 @@ if (vThick < 2.0) {
         // 앞쪽 줄은 눈이 낮아 시선이 들리고 화면 절반이 빈 하늘이 된다 — 수평에서 1.7° 아래를 넘지 않게
         let ty = Math.min(f[1] + dist * 0.06, eye - dist * 0.03);
         const up = cn && tm >= cn.t[0] && tm <= cn.t[1] && d > cn.d[0] ? Math.atan2(cn.y + ROOF_LIFT - eye, d - cn.d[0]) - 22 * D2R : 1;
-        if (up < 12 * D2R) ty = Math.max(ty, eye + dist * Math.tan(Math.min(8 * D2R, up)));
+        // 홈플레이트(원점)는 화면 높이의 76% 위에 남긴다 — 3층 뒷줄에서 8° 를 다 들면 홈이 아래 글자에 가리고 화면 절반이 하늘이다
+        const ux = f[0] - q[0], uz = f[2] - 12 - q[2], run = Math.hypot(ux, uz), home = run * Math.tan(16 * D2R - Math.atan2(eye, -(q[0] * ux + q[2] * uz) / run));
+        if (up < 12 * D2R) ty = Math.max(ty, eye + Math.min(dist * Math.tan(Math.min(8 * D2R, up)), home));
         return { position: [q[0], eye, q[2]], target: [f[0], ty, f[2] - 12], fov: 58, look: true };
       }
       // 구역 보기: 그라운드 쪽에서 구역을 정면에서 옆으로 12° 비껴 본다(계단 선이 모이고 띠 전광판이 기운다). 고른 구역이 화면 가운데에 오고, 높이가 화면의 30% 가 되게 다가간다(폭은 16~45%, 세로 화면은 절반)
