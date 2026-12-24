@@ -1219,8 +1219,10 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(1.15, 1.0, 0.5), uAll * isGrass * (1.0 -
   team.name = 'players';
   team.renderOrder = -1; // 앞에 오는 그물 · 연무보다 먼저
   // 난반사만 — 옷에는 반사가 없고, 반사 식이 없는 셰이더라 첫 화면과 한 장이 싸다. 탑 빛이 닿지 않는 면은 환한 잔디 · 흙이 되쏘는 빛을 받는다(없으면 흰 바지 안쪽이 새까맣다)
+  // capped 는 잠실만 — 처마 · 주광 · 번짐 묶기가 다른 구장에서는 모두 0 이고, 그라운드는 탑에서 60m 밖이다. 빼면 처음 짓는 셰이더가 짧다
+  team.material.customProgramCacheKey = () => `team${jamsil}`;
   team.material.onBeforeCompile = (sh) => {
-    capped(sh);
+    if (jamsil) capped(sh);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCloth = position;');
     // 천의 주름: 색기가 없는 옷(흰 · 회색 · 검정)에만 비스듬한 골의 명암. 군데군데 끊어 줄무늬 옷으로 읽히지 않게 한다. 한 골이 두 화소보다 작아지면 사라져 먼 야수가 자글거리지 않는다
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;')
