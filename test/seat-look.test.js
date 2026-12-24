@@ -969,6 +969,20 @@ test('구역 보기: 고른 구역은 모두 가까운 의자다 — 먼 의자�
   }
 });
 
+test('아홉 구장 내야의 어느 줄에 앉아도 홈플레이트가 아래 글자(화면 높이의 79% 부터) 위에 보인다', async () => {
+  for (const { id } of BALLPARKS) {
+    const m = buildVenueModel(BALLPARKS.find((p) => p.id === id)), sc = await buildScene(m, { quality: 'low', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+    const cam = new THREE.PerspectiveCamera(58, 1.6, 0.1, 5000), low = [];
+    for (const s of m.sections) if (s.kind === 'seats' && /내야/.test(s.area ?? '')) for (let row = 0; row < s.rows.length; row++) for (const seat of [0, s.rows[row] - 1]) {
+      const v = sc.view('seat', { sectionId: s.id, row, seat }, 1.6), home = new THREE.Vector3();
+      cam.position.set(...v.position); cam.lookAt(...v.target); cam.updateMatrixWorld();
+      if (home.applyMatrix4(cam.matrixWorldInverse).z < 0) { const y = 0.5 - home.applyMatrix4(cam.projectionMatrix).y / 2; if (y > 0.79 && Math.abs(home.x) < 1) low.push(`${s.id} ${row + 1}열 ${y.toFixed(2)}`); }
+    }
+    assert.deepEqual(low, [], id);
+    sc.dispose();
+  }
+});
+
 test('좌석 시야의 먼 의자: 접힌 판은 앞을 보고, 가까운 의자 모형은 접지 않는다. 앞 의자의 그늘은 먼 의자로 바뀌기 전에 풀린다', async () => {
   for (const quality of ['high', 'low']) {
     const sc = await buildScene(buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil')), { quality, signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });

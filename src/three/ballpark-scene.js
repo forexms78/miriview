@@ -3433,7 +3433,9 @@ if (vThick < 2.0) {
         // 앞쪽 줄은 눈이 낮아 시선이 들리고 화면 절반이 빈 하늘이 된다 — 수평에서 1.7° 아래를 넘지 않게
         let ty = Math.min(f[1] + dist * 0.06, eye - dist * 0.03);
         const up = cn && tm >= cn.t[0] && tm <= cn.t[1] && d > cn.d[0] ? Math.atan2(cn.y + ROOF_LIFT - eye, d - cn.d[0]) - 22 * D2R : 1;
-        if (up < 12 * D2R) ty = Math.max(ty, eye + dist * Math.tan(Math.min(8 * D2R, up)));
+        // 홈플레이트(원점)는 화면 높이의 76% 위에 남긴다 — 3층 뒷줄에서 8° 를 다 들면 홈이 아래 글자에 가리고 화면 절반이 하늘이다
+        const ux = f[0] - q[0], uz = f[2] - 12 - q[2], home = 16 * D2R - Math.atan2(eye, -(q[0] * ux + q[2] * uz) / Math.hypot(ux, uz));
+        if (up < 12 * D2R) ty = Math.max(ty, eye + dist * Math.tan(Math.min(8 * D2R, up, home)));
         return { position: [q[0], eye, q[2]], target: [f[0], ty, f[2] - 12], fov: 58, look: true };
       }
       // 구역 보기: 그라운드 쪽에서 구역을 정면에서 옆으로 12° 비껴 본다(계단 선이 모이고 띠 전광판이 기운다). 고른 구역이 화면 가운데에 오고, 높이가 화면의 30% 가 되게 다가간다(폭은 16~45%, 세로 화면은 절반)
