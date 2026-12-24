@@ -28,6 +28,8 @@
 //              같은 곡선의 층은 위에서 볼 때 겹치지 않게 offset 을 앞 층 뒷벽보다 뒤에 둔다
 //   lawns      잔디석(좌석 없음) [{curve, span, offset, depth, baseY, rake}]
 //   join       true 면 폴 옆에서 위층 끝과 외야 스탠드 끝을 한 테로 잇는다(model.geo.joins — 사진으로 확인한 구장만)
+//   poleEnd    폴 옆 마감(잠실 밖). seats [3루, 1루] 쪽에 고를 수 없는 의자로 스탠드를 잇는다 — 1층 끝 토막의 줄 수 비율(1 이면 1층과 같은 줄 수, 0 이면 잇지 않는다) · level 외야 단을 당겨 오지 않고 1층 높이로 외야 끝까지(당기면 1층 끝 구역의 그라운드를 9% 가린다) · wall 1층 끝의 비스듬한 끝벽 색 · rail 그 위 손잡이 색 ·
+//              door 폴 옆 담장의 어두운 출입구 · screen 1루 폴 옆 가림벽 색 · lawn 1루 빈터 바닥이 잔디인지 · hut 1루 폴 뒤 어두운 구조물(사진으로 확인한 것만, 안쪽 · 깊이처럼 짐작한 것은 어둡고 단순하게)
 //   zoneRules  위에서부터 처음 맞는 규칙의 등급 {zoneId, tier?, band?, from, to}. from~to 는 구역 가운데의 곡선 t
 //              참고(내야 곡선): 홈 뒤 0.43~0.57, 1·3루 베이스 옆 0.31·0.69, 파울라인 45m 0.235·0.765
 //   scoreboard 전광판 {at(외야 곡선 t), width, height, y?(화면 밑 높이 — 없으면 스탠드 뒤에 맞춘다)}
@@ -142,6 +144,7 @@ export const BALLPARKS = [
       left: 99, leftCenter: 113, center: 122, rightCenter: 113, right: 99,
       fenceHeight: 4, fenceStyle: 'smooth', highWalls: [], turf: 'artificial',
     },
+    poleEnd: { wall: '#4c5160', door: true },
     foul: { wHome: 15, wPole: 4, fillet: 14 },
     tiers: [
       {
@@ -209,6 +212,7 @@ export const BALLPARKS = [
       left: 95, leftCenter: 115, center: 120, rightCenter: 115, right: 95,
       fenceHeight: 2.8, fenceStyle: 'smooth', highWalls: [], turf: 'grass',
     },
+    poleEnd: { seats: [0.68, 0.68] },
     foul: { wHome: 17, wPole: 5, fillet: 16 },
     tiers: [
       {
@@ -282,6 +286,7 @@ export const BALLPARKS = [
       left: 98, leftCenter: 115, center: 120, rightCenter: 115, right: 98,
       fenceHeight: 4, fenceStyle: 'smooth', highWalls: [], turf: 'grass',
     },
+    poleEnd: { seats: [1, 0], wall: '#4c4f55', hut: true },
     foul: { wHome: 16, wPole: 4.5, fillet: 15 },
     tiers: [
       {
@@ -347,6 +352,7 @@ export const BALLPARKS = [
       left: 99, leftCenter: 115, center: 122, rightCenter: 112, right: 95,
       fenceHeight: 3, fenceStyle: 'angular', highWalls: [{ from: 15, to: 45, height: 8 }], turf: 'grass',
     },
+    poleEnd: { wall: '#6a6b6c', rail: '#b9521c' },
     foul: { wHome: 15, wPole: 4, fillet: 14 },
     tiers: [
       {
@@ -420,6 +426,7 @@ export const BALLPARKS = [
       fenceHeight: 3.6, fenceStyle: 'angular', highWalls: [], turf: 'grass',
       corners: [[-45, 99.5], [-22.5, 107.5], [-7, 122], [7, 122], [22.5, 107.5], [45, 99.5]],
     },
+    poleEnd: { wall: '#74767a', screen: '#1c3f7a' },
     foul: { shape: 'octagon', wHome: 16, wPole: 4.5, fillet: 15 },
     tiers: [
       {
@@ -487,6 +494,7 @@ export const BALLPARKS = [
       left: 99, leftCenter: 117, center: 121.9, rightCenter: 117, right: 99,
       fenceHeight: 3.4, fenceStyle: 'smooth', highWalls: [], turf: 'grass',
     },
+    poleEnd: { wall: '#86888a', lawn: true },
     foul: { wHome: 16, wPole: 4.5, fillet: 15 },
     tiers: [
       {
@@ -553,6 +561,7 @@ export const BALLPARKS = [
       left: 101, leftCenter: 123, center: 122, rightCenter: 123, right: 101,
       fenceHeight: 3.3, fenceStyle: 'angular', highWalls: [], turf: 'grass',
     },
+    poleEnd: { wall: '#5b5e64' },
     foul: { wHome: 14, wPole: 4, fillet: 13 },
     tiers: [
       {
@@ -614,6 +623,7 @@ export const BALLPARKS = [
       left: 95, leftCenter: 113, center: 118, rightCenter: 113, right: 95,
       fenceHeight: 4.8, fenceStyle: 'smooth', highWalls: [], turf: 'grass',
     },
+    poleEnd: { seats: [1, 1], level: true },
     foul: { wHome: 18, wPole: 6, fillet: 16, wrap: 90 },
     tiers: [
       {

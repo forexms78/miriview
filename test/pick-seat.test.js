@@ -26,7 +26,7 @@ for (const park of BALLPARKS) {
     const m = buildVenueModel(park), sb = m.seatBuffer;
     const sc = await buildScene(m, { quality: 'high', signage: {}, step: async () => true });
     let chairs;
-    sc.group.traverse((o) => { if (o.isInstancedMesh && o.count === m.seatCount) chairs = o; });
+    sc.group.traverse((o) => { if (o.name === 'chairs') chairs = o; });
     const geo = chairs.geometry.index ? chairs.geometry.toNonIndexed() : chairs.geometry, pos = geo.attributes.position, tris = [];
     for (let i = 0; i < pos.count; i += 3) tris.push([0, 1, 2].map((j) => new THREE.Vector3().fromBufferAttribute(pos, i + j)));
     // 먼 의자는 삼각형을 아끼려고 판은 앞으로, 등받이는 아래로 갈수록 얇게 그리고 판 밑은 비운다. 구역 보기에서 고르는 의자(가까운 의자)와 집기는 막혀 있고 두께가 고르니, 그 자리를 채우고 견준다

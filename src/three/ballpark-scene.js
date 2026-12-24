@@ -44,6 +44,7 @@ const KIND = {
   strip: ['glow', new THREE.Color(1.5, 1.62, 1.9)],
   cream: ['conc', color('#6a675d')], stair: ['conc', color('#1f2126')], stairFace: ['conc', color('#2a2d34')], hall: ['conc', color('#1f2126')], // 잠실의 크림색 콘크리트 벽과 그 계단, 벽 구멍 안쪽(바깥벽의 절반 밝기 — 콘크리트 색은 제곱근으로 옮겨진다)
 };
+const HUT = new THREE.Color(0.01, 0.0105, 0.012); // 수원 1루 폴 뒤 구조물: 폭과 깊이를 사진으로 못 재 어둡고 단순하게
 const FASCIA = new THREE.Color(0.018, 0.02, 0.025); // 폴 옆으로 이어지는 지붕 앞 테: 밤 사진에서 하늘보다 어둡다
 const CURB = new THREE.Color(0.005, 0.0055, 0.007), ROOF_LIP = new THREE.Color(0.045, 0.049, 0.057); // 잠실 외야 테의 난간(위에서 보면 구장을 닫는 어두운 선) · 지붕 앞 테의 윗선. 탑 빛을 받지 않는다
 const TOWER_LEG = [0.42, 0.28]; // 지붕 위 탑 다리의 밝기(등 바로 밑 → 지붕). 밤 사진에서 다리는 옆 하늘보다 화면 값 50 쯤 밝다
@@ -703,7 +704,8 @@ export async function buildScene(model, { quality, signage, step }) {
   const lamp = jamsil ? LENS_WARM : LENS; // 지붕 밑 · 복도 · 출입구 안쪽 등
   if (surf) owned.push(surf);
   const seatCount = model.seatCount;
-  const sb = model.seatBuffer;
+  const fills = (g.corners ?? []).flatMap((c) => c.fill ?? []); // 폴 옆을 잇는 토막 — 좌석표에 없는 의자
+  const sb = fills.length ? Float32Array.from([...model.seatBuffer, ...fills.flatMap((f) => f.seats)]) : model.seatBuffer, chairCount = sb.length / 4; // seatCount 뒤가 고를 수 없는 의자
   const { min, max } = model.bounds;
   const center = [(min[0] + max[0]) / 2, 0, (min[2] + max[2]) / 2];
   const radius = Math.max(max[0] - min[0], max[2] - min[2]) / 2;
@@ -1280,8 +1282,8 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
   const fixtures = []; // 뒤쪽 지붕 기구 {pos, aim} — 가장 가까운 하나가 실제 스포트(wallSpot)가 된다
   const drops = []; // 지붕 기구 전부 [자리, 비추는 방향] — 그 밑 좌석에 떨어지는 빛(aLit.y)을 셈한다
   const girders = []; // 지붕 상자보 모형 — 지붕 밑 뼈대(truss)와 함께 숨기고 보인다
-  for (const tier of g.tiers) {
-    const front = tier.bands[0].d[0], cn = tier.canopy, back = tier.back, outer = isOuter(tier);
+  for (const tier of [...g.tiers, ...fills.map((f) => f.tier)]) {
+    const front = tier.bands[0].d[0], cn = tier.canopy, back = tier.back, outer = tier.fill ? tier.rim : isOuter(tier);
     const inner = g.tiers.filter((o) => o !== tier && o.curve === tier.curve && o.back.d < front);
     const innerBack = Math.max(...inner.map((o) => o.back.d));
     // 내민 앞벽은 앞 층 뒷벽 안쪽 면까지만(앞 층 좌석을 덮지 않는다)
@@ -1341,7 +1343,7 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
         M.conc.box(q.x, (r.y[0] + r.y[1]) / 2, q.z, 0.07, (r.y[1] - r.y[0]) / 2, ROOM / 2, Math.atan2(q.nx, q.nz), KIND.panel[1]);
       }
       // 외벽: 지붕이 덮는 구간은 지붕 높이까지
-      if (outer) {
+      if (outer && !tier.fill) {
         const cuts = cn ? [t0, THREE.MathUtils.clamp(cn.t[0], t0, t1), THREE.MathUtils.clamp(cn.t[1], t0, t1), t1] : [t0, t1];
         for (let i = 0; i + 1 < cuts.length; i++) { const roofed = cn && cuts.length > 2 && i === 1; if (jamsil && roofed) jamWall(tier.curve, cuts[i], cuts[i + 1], segs.out + 0.5, roofY + 0.3, cn.d[0], back.d); else facade(tier.curve, cuts[i], cuts[i + 1], segs.out + 0.5, roofed ? roofY : segs.top, tier.curve === 'infield', !roofed); }
       }
@@ -1553,19 +1555,32 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
     for (const p of rail) M.steel.beam([p[0], p[1] - 0.95, p[2]], p, 0.05, KIND.rail[1]);
     for (const [t, y, d, k] of [[0.17, 5.55, -0.85, 5], [0.48, 4.25, 0, 2]]) signBoard(j.curve, t, d, deck + y, 6.4, k);
   }
+  // 끝벽: 스탠드 끝(t)에 줄 경사를 따라 내려오는 0.3m 벽 — 디딤판에서 0.9m(앉은 눈높이 1.2m 아래). way 는 바깥이 t 가 커지는 쪽이면 1
+  const endWall = (tr, t, way, col, rail) => {
+    const q = g.pointAt(tr.curve, t, 0), q1 = g.pointAt(tr.curve, t + (t < 0.5 ? 0.01 : -0.01), 0), w = Math.sign(((q1.x - q.x) * q.nz - (q1.z - q.z) * q.nx) * (t < 0.5 ? 1 : -1)) * way, d0 = tr.bands[0].d[0] - 0.3;
+    const P = (d, y, side) => [q.x + q.nx * d + q.nz * side, y, q.z + q.nz * d - q.nx * side], top = [[d0, tr.bands[0].y[0] + 0.75], ...tr.bands.flatMap((b) => [[b.d[0], b.y[0] + 0.9], [b.d[1], b.y[1] + 0.9]]), [tr.back.d + 0.5, tr.back.y + WALL]];
+    M.face.prism(P, [[d0, 0], ...top, [tr.back.d + 0.5, 0]], Math.min(0, 0.3 * w), Math.max(0, 0.3 * w), col);
+    if (rail) for (let i = 0; i + 1 < top.length; i++) M.steel.beam(P(top[i][0], top[i][1] + 0.04, 0.15 * w), P(top[i + 1][0], top[i + 1][1] + 0.04, 0.15 * w), 0.08, rail);
+  };
+  const pe = model.data.poleEnd ?? {}, SCREEN = 0.9; // 1루 폴 옆 가림벽(대구) — 1.8m 면 1층 끝 구역의 그라운드를 3% 가린다
   // 폴 옆(잠실 밖 여덟 구장): 내야 앞벽이 폴로 가며 외야 담장 높이까지 비스듬히 올라 담장과 만나 닫히고, 그 뒤 빈터는 1층 앞 통로에서 외야로 오르는 경사 바닥과 뒤 난간벽이 막는다
   // (대전 · 창원 · 광주 양쪽 폴 사진에서 본 앞벽의 꼴. 바닥은 1층 줄과 외야 첫 줄보다 낮아 좌석 시야에 걸리지 않는다)
-  for (const { curve, e, infield, outfield, tier } of g.corners ?? []) {
+  for (const { curve, e, infield, outfield, tier, fill } of g.corners ?? []) {
     const O = tierById[tier], H = g.fence.h[e ? g.fence.h.length - 1 : 0], y0 = lowest.bands[0].y[0], fw = lowest.bands[0].d[0] - 0.3, mix = THREE.MathUtils.lerp;
     const yO = Math.min(O.bands[0].y[0], H - 0.9), yB = Math.max(lowest.back.y / 2, yO + 0.8), TH = 0.3; // 외야 쪽 바닥 · 뒤 난간벽 앞 바닥 · 벽 두께
-    const e0 = F('infield', infield, 0, 0), e1 = F('infield', e, 0, 0), short = Math.hypot(e0[0] - e1[0], e0[2] - e1[2]) < 1; // 사직: 1층이 폴 옆 끝까지 와 있어 벽을 올리면 첫 줄 앞을 가린다
+    const e0 = F('infield', infield, 0, 0), e1 = F('infield', e, 0, 0), short = Math.hypot(e0[0] - e1[0], e0[2] - e1[2]) < 1; // 사직: 1층이 폴 옆 끝까지 와 있어 벽을 올리면 첫 줄 앞을 가린다. 대전 우측(담장 8m)은 폴 가까이에서야 오른다 — 고르게 오르면 1층 끝 구역의 그라운드를 1% 넘게 가린다
     // 앞 가장자리: 1층 끝 → 내야 곡선 끝(여기까지 새로 세우는 앞벽) → 폴 → 외야 스탠드 끝(있던 담장)
-    const wall = tSamples(g, 'infield', infield, e, 0, 2).map((t, i, a) => { const f = i / (a.length - 1); return [F('infield', t, fw * (1 - f), 0), y0 + 0.75 + (short ? 0 : (H - y0 - 0.75) * f)]; });
+    const wall = tSamples(g, 'infield', infield, e, 0, 2).map((t, i, a) => { const f = i / (a.length - 1); return [F('infield', t, fw * (1 - f), 0), y0 + 0.75 + (short ? 0 : (H - y0 - 0.75) * (H > 5 ? f * f : f))]; });
     const line = [...wall.map(([p]) => p), ...tSamples(g, 'outfield', e, outfield, 0, 2).map((t) => F('outfield', t, 0, 0))].filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[2] - a[i - 1][2]) > 1e-3);
     const len = line.reduce((l, p, i) => [...l, i ? l[i - 1] + Math.hypot(p[0] - line[i - 1][0], p[2] - line[i - 1][2]) : 0], []), us = len.map((l) => l / len[len.length - 1]);
     const G = (i, v) => { const a = line[i], b = F(curve, us[i], 0, 0); return [mix(a[0], b[0], v), mix(mix(y0, yO, us[i]), yB, v), mix(a[2], b[2], v)]; }, lift = (p, y) => [p[0], y, p[2]];
-    for (let i = 0; i + 1 < line.length; i++) {
-      for (let r = 0; r < 4; r++) M.conc.flat(G(i, r / 4), G(i + 1, r / 4), G(i + 1, (r + 1) / 4), G(i, (r + 1) / 4), up, KIND.walk[1]);
+    if (fill) { // 이은 토막은 스탠드 반복문이 그렸다 — 여기서는 담장과 첫 줄 앞벽 사이 바닥과 토막 사이 벽만
+      const front = (u) => { const b = fill.find((f) => u <= f.tier.spans[0][1] + 1e-6).tier; return F(b.curve, u, b.bands[0].d[0] - 0.3, 0); };
+      for (let i = 0; i + 1 < line.length; i++) M.conc.flat(lift(line[i], y0), lift(line[i + 1], y0), lift(front(us[i + 1]), y0), lift(front(us[i]), y0), up, KIND.walk[1]);
+      endWall(fill[0].tier, fill[0].tier.spans[0][1], 1, KIND.end[1]);
+      if (fill[2]) endWall(fill[2].tier, fill[2].tier.spans[0][0], -1, KIND.end[1]);
+    } else for (let i = 0; i + 1 < line.length; i++) {
+      for (let r = 0; r < 4; r++) M.conc.flat(G(i, r / 4), G(i + 1, r / 4), G(i + 1, (r + 1) / 4), G(i, (r + 1) / 4), up, KIND[pe.lawn && e ? 'lawn' : 'walk'][1]);
       const u = (us[i] + us[i + 1]) / 2, q = g.pointAt(curve, u, 0), out = [q.nx, 0, q.nz], P = (k, d, y) => F(curve, us[k], d, y), T = yB + 1.1;
       M.conc.flat(P(i, 0, yB), P(i + 1, 0, yB), P(i + 1, 0, T), P(i, 0, T), out.map((v) => -v), KIND.wall[1]);
       M.conc.flat(P(i, 0, T), P(i + 1, 0, T), P(i + 1, TH, T), P(i, TH, T), up, KIND.cap[1]);
@@ -1578,7 +1593,13 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
       M.fence.flat(a, b, lift(b, yb), lift(a, ya), inn, gray(1), [[ua, 0], [ub, 0], [ub, 1], [ua, 1]]);
       M.conc.flat(lift(a, ya), lift(b, yb), B(b, yb), B(a, ya), up, KIND.parapet[1]);
       M.conc.flat(B(a, y0 - 0.1), B(b, y0 - 0.1), B(b, yb), B(a, ya), [q.nx, 0, q.nz], KIND.wall[1]);
+      if (e && pe.screen) M.face.flat(B(a, ya), B(b, yb), B(b, yb + (SCREEN * (i + 1)) / (wall.length - 1)), B(a, ya + (SCREEN * i) / (wall.length - 1)), inn, color(pe.screen));
     }
+    if (pe.wall && !fill) endWall(lowest, infield, e ? 1 : -1, color(pe.wall), pe.rail && color(pe.rail));
+    const a = F('infield', e, 0, 0), b = F('outfield', e, 0, 0), l = Math.hypot(b[0] - a[0], b[2] - a[2]), ux = (b[0] - a[0]) / l, uz = (b[2] - a[2]) / l, sd = Math.sign(uz * a[0] - ux * a[2]); // 폴 옆 가로 토막과 그 그라운드 쪽
+    const inn = [-uz * sd, 0, ux * sd], D = (k, y) => [a[0] + ux * (l / 2 + k) + inn[0] * 0.04, y, a[2] + uz * (l / 2 + k) + inn[2] * 0.04];
+    if (pe.door) M.conc.flat(D(-0.8, 0.05), D(0.8, 0.05), D(0.8, 2.3), D(-0.8, 2.3), inn, KIND.screen[1]);
+    if (pe.hut && e) { const q = g.pointAt(curve, 0.55, -9); M.face.box(q.x, 3.4, q.z, 4.5, 3.4, 2.5, Math.atan2(q.nx, q.nz), HUT); M.face.box(q.x, 6.7, q.z, 4.8, 0.12, 2.8, Math.atan2(q.nx, q.nz), HUT); }
   }
   // ---- 구장마다 실물에서 가장 눈에 띄는 구조물(평가서 7). 실물 사진으로 확인한 것만 ----
   let roofRet = null; // 고유 지붕을 전체 보기에서 걷는 정도(0 덮음 ~ 1 걷음) — update 가 domeK 를 따라 움직인다
@@ -2755,9 +2776,9 @@ diffuseColor.rgb += vec3(0.05, 0.034, 0.018) * exp(-dot(ld, ld) / 14.0) * smooth
   const N = model.sections.length;
   const sectionIndex = new Map(model.sections.map((s, i) => [s.id, i]));
   // 구역 상태(r 가리킴, g 열린 구역, b 등급 고르기: 0 어둡게 · 128 그대로 · 255 밝게)
-  const secData = new Uint8Array(N * 4);
-  for (let i = 0; i < N; i++) secData[i * 4 + 2] = 128;
-  const secTex = new THREE.DataTexture(secData, N, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+  const secData = new Uint8Array((N + 1) * 4); // 끝의 한 칸(N)은 구역이 없는 의자(폴 옆을 잇는 토막) — 가리킴 · 열림이 켜지지 않는다
+  for (let i = 0; i <= N; i++) secData[i * 4 + 2] = 128;
+  const secTex = new THREE.DataTexture(secData, N + 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
   secTex.needsUpdate = true;
   owned.push(secTex);
   // 좌석 글자: 외야 스탠드의 긴 좌석 구간에 구장 영문 이름을 좌석 색으로. 외야가 8줄이 안 되는 구장(광주)은 두지 않는다 — 3루 위층에 옮겨 쓰면 전체 보기에서 옆으로 누워 흰 점선 무리로 읽힌다
@@ -2792,16 +2813,17 @@ diffuseColor.rgb += vec3(0.05, 0.034, 0.018) * exp(-dot(ld, ld) / 14.0) * smooth
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\nfloat gloss = 0.105 + ${low ? '0.0' : '0.9'} * (1.0 - smoothstep(15.0, 40.0, length(vViewPosition))) * smoothstep(0.82, 0.86, vRow.x);\nmaterial.specularColor *= gloss;\nmaterial.specularColorBlended *= gloss;\nmaterial.specularF90 *= gloss;`);
     leaky(sh, leak(roofK('vRow.z'), '(1.0 - smoothstep(0.5, 0.8, vRow.x))')); // 좌석 시야의 지붕 그늘. 등받이 위쪽은 이미 밝아 주광을 더 올리지 않는다
   };
-  const chairs = new THREE.InstancedMesh(chairGeometry(low), seatMat, Math.max(1, seatCount));
-  chairs.count = seatCount;
+  const chairs = new THREE.InstancedMesh(chairGeometry(low), seatMat, Math.max(1, chairCount));
+  chairs.count = chairCount;
+  chairs.name = 'chairs';
   chairs.castShadow = chairs.receiveShadow = true;
-  const seatAttr = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, seatCount) * 4), 4);
+  const seatAttr = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, chairCount) * 4), 4);
   chairs.geometry.setAttribute('aSeat', seatAttr);
   // 좌석이 받는 빛 가운데 자리로 정해지는 몫(한 번만 셈한다): x = 지붕 그늘(처마 끝에서 6m 들어가면 탑 빛의 30% 만 남는다 — 지붕이 높은 각의 빛을 막고 맞은편 탑의 낮은 빛만 들어온다),
   // y = 지붕 기구에서 떨어진 빛(기구마다 원뿔 안에서, 거리의 제곱으로 줄어든다 — 기구 바로 밑 윗줄에 웅덩이가 생기고 기구 사이와 아랫줄은 가라앉는다)
-  const litAttr = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, seatCount) * 2), 2);
+  const litAttr = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, chairCount) * 2), 2);
   chairs.geometry.setAttribute('aLit', litAttr);
-  const bowlAttr = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, seatCount)), 1);
+  const bowlAttr = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, chairCount)), 1);
   chairs.geometry.setAttribute('aBowl', bowlAttr);
   {
     const m4 = new THREE.Matrix4(), c = new THREE.Color(), hsl = {}, rs = random(77);
@@ -2864,6 +2886,19 @@ diffuseColor.rgb += vec3(0.05, 0.034, 0.018) * exp(-dot(ld, ld) / 14.0) * smooth
       }
     });
     if (!jamsil) U.uAside.value = Math.min(0.8, 0.045 / (luma / Math.max(1, seatCount) || 1)); // 고르지 않은 구역의 의자: 잠실은 층마다 색이 달라 0.8 로도 갈린다. 의자가 한 색인 구장은 옅을수록 더 낮춘다(고척의 회색 0.46 · 대전의 남색 0.8)
+    // 폴 옆을 잇는 의자: 색은 이은 스탠드 끝 구역의 것, 지붕 밖이라 그늘도 기구 빛도 없다
+    const jr = random(78);
+    let i = seatCount;
+    for (const f of fills) {
+      const rule = model.data.seatColors?.find((r) => (r.tier === undefined || r.tier === f.like) && !(f.at < (r.from ?? 0) || f.at > (r.to ?? 1))), o = night(rule?.color ?? '#1f5fbf');
+      for (const s of f.sections) { const b = f.tier.bands[f.shapes[s.id].band]; s.rows.forEach((m, r) => { for (let q = 0; q < m; q++, i++) {
+        chairs.setColorAt(i, c.setHSL(o.h, o.s, o.l * (0.95 + 0.1 * jr()), THREE.SRGBColorSpace));
+        chairs.setMatrixAt(i, m4.makeRotationY(sb[i * 4 + 3]).setPosition(sb[i * 4], sb[i * 4 + 1], sb[i * 4 + 2]));
+        seatAttr.array.set([N, 0, i, (0.5 * (b.rowFrom + r)) / f.tier.rows], i * 4);
+        litAttr.array[i * 2] = 1;
+        bowlAttr.array[i] = bowl(sb[i * 4], sb[i * 4 + 1] + 0.6, sb[i * 4 + 2]);
+      } }); }
+    }
   }
   chairs.computeBoundingSphere();
   group.add(chairs);
@@ -2940,7 +2975,7 @@ diffuseColor.rgb += vec3(0.05, 0.034, 0.018) * exp(-dot(ld, ld) / 14.0) * smooth
   const fillNear = (q, me, si, dir) => {
     const c = new THREE.Color(), zero = new THREE.Matrix4().makeScale(0, 0, 0), R = me < 0 ? 44 : low ? 10 : 40, rank = [], f = dir ?? new THREE.Vector3(Math.sin(sb[me * 4 + 3]), 0, Math.cos(sb[me * 4 + 3])); // 휴대폰은 앞 몇 줄만, 구역 보기에서는 고른 구역만
     for (const i of nearIdx) chairs.setMatrixAt(i, atSeat(i));
-    for (let i = 0; i < seatCount; i++) {
+    for (let i = 0; i < chairCount; i++) {
       const [x, y, z] = [sb[i * 4] - q[0], sb[i * 4 + 1] - q[1], sb[i * 4 + 2] - q[2]], d2 = x * x + y * y + z * z, ahead = x * f.x + y * f.y + z * f.z;
       if (me < 0 && seatAttr.array[i * 4] === si) rank.push([0, i]);
       else if (d2 < R * R && (me >= 0 || (!low && ahead > 0.77 * Math.sqrt(d2)))) rank.push([me >= 0 && ahead < 0 && d2 >= MID * MID ? d2 * 4 : d2, i]);
@@ -2982,9 +3017,7 @@ diffuseColor.rgb += vec3(0.05, 0.034, 0.018) * exp(-dot(ld, ld) / 14.0) * smooth
 
   // ---- 구역 대리 메시(집기) ----
   const proxyPos = [], proxyIdx = [], triSec = [];
-  model.sections.forEach((s, si) => {
-    const sh = g.sections[s.id];
-    if (!sh) return;
+  const net = (sh, si) => {
     const ts = tSamples(g, sh.curve, sh.t[0], sh.t[1], sh.d[1], 1.5);
     const base = proxyPos.length / 3;
     for (const t of ts) {
@@ -2996,7 +3029,9 @@ diffuseColor.rgb += vec3(0.05, 0.034, 0.018) * exp(-dot(ld, ld) / 14.0) * smooth
       proxyIdx.push(a, a + 1, a + 3, a, a + 3, a + 2);
       triSec.push(si, si);
     }
-  });
+  };
+  model.sections.forEach((s, si) => g.sections[s.id] && net(g.sections[s.id], si));
+  for (const f of fills) for (const sh of Object.values(f.shapes)) net(sh, -1); // 고를 수 없는 토막: 뒤에 비치는 구역이 집히지 않게 막기만 한다
   const proxyGeo = new THREE.BufferGeometry();
   proxyGeo.setAttribute('position', new THREE.Float32BufferAttribute(proxyPos, 3));
   proxyGeo.setIndex(proxyIdx);
@@ -3116,7 +3151,7 @@ diffuseColor.rgb += vec3(0.05, 0.034, 0.018) * exp(-dot(ld, ld) / 14.0) * smooth
     setHighlight({ hover, open, seat, zone, rest }) {
       const next = { hover: sectionIndex.get(hover) ?? -1, open: sectionIndex.get(open) ?? -1, zone: zone ?? null, rest: !!rest };
       // 가리킨 구역(r)과 열린 구역 표시(g)는 update 가 섞어 넣는다
-      if (next.zone !== hl.zone) model.sections.forEach((s, i) => { secData[i * 4 + 2] = next.zone ? (s.zoneId === next.zone ? 255 : 0) : 128; });
+      if (next.zone !== hl.zone) { model.sections.forEach((s, i) => { secData[i * 4 + 2] = next.zone ? (s.zoneId === next.zone ? 255 : 0) : 128; }); secData[N * 4 + 2] = next.zone ? 0 : 128; }
       secTex.needsUpdate = true;
       U.uSeat.value = seatIndexOf(seat?.sectionId ? seat : null);
       Object.assign(hl, next);
