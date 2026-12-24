@@ -994,8 +994,20 @@ test('도시 건물: 잠실은 바닥이 길에 걸치지 않고, 다른 구장�
     for (let i = 0; i < red.count; i++) assert.ok(tops.some(([x, y, z]) => Math.hypot(x - red.getX(i), z - red.getZ(i)) < 0.01 && Math.abs(y + 1.2 - red.getY(i)) < 0.01), `${id} 허공의 장애등 ${i}`);
   }
   const hash = createHash('md5'), cm = (a) => Buffer.from(Int32Array.from(a, (v) => Math.round(v * 100)).buffer);
-  for (const { id } of BALLPARKS) if (id !== 'jamsil') for (const quality of ['high', 'low']) { const { dots, base } = await city(id, quality); hash.update(cm(base)).update(cm(dots.array)); }
-  assert.equal(hash.digest('hex'), '78bf79c14eaa96caced3a5899118388d'); // 여덟 구장 배치 전부(1cm 까지) — 둘레 길 밖 36m 는 주차장, 건물은 거기서 60m 더 물린 배치. 일부러 바꿀 때만 고친다
+  for (const { id } of BALLPARKS) if (!['jamsil', 'daegu'].includes(id)) for (const quality of ['high', 'low']) { const { dots, base } = await city(id, quality); hash.update(cm(base)).update(cm(dots.array)); }
+  assert.equal(hash.digest('hex'), 'cee22aec13cfa5664595d31bdac8674f'); // 고리 길 둘레를 쓰는 일곱 구장 배치 전부(1cm 까지) — 둘레 길 밖 36m 는 주차장, 건물은 거기서 60m 더 물린 배치. 일부러 바꿀 때만 고친다
+});
+
+test('지어낸 거리(대구): 나무와 세워 둔 차는 길 위에도 구장 벽에도 서지 않고, 도시는 블록 안을 비운다', async () => {
+  const { townPlan, townAround } = await import('../src/three/town-around.js'), { random } = await import('../src/three/util.js');
+  const center = [3, 0, -50], round = (u, o) => { const a = (u / 120) * Math.PI * 2; return [center[0] + Math.sin(a) * (130 + o), center[2] + Math.cos(a) * (130 + o)]; }, beyond = (x, z) => Math.hypot(x - center[0], z - center[2]) - 130;
+  const c = new Proxy({}, { get: (t, k) => t[k] ?? (() => ({ addColorStop() {} })), set: (t, k, v) => { t[k] = v; return true; } });
+  assert.equal(townPlan('jamsil', random, center, round, 120), null);
+  const town = townPlan('daegu', random, center, round, 120), { lamps, cars, lights, trees } = townAround({ town, c, low: false, R: 380, center, pool() {}, beyond, round, NA: 120 });
+  const still = cars.slice(0, cars.length - lights.length); // 달리는 차는 뒤에 붙는다
+  assert.ok(trees.length > 200 && still.length > 300 && lamps.length > 80, `${trees.length} ${still.length} ${lamps.length}`);
+  for (const [x, z] of [...trees, ...still]) { assert.ok(!town.street(x, z), `길 위 ${x} ${z}`); assert.ok(beyond(x, z) > 20, `구장 벽에서 ${beyond(x, z)}`); }
+  for (let i = 0; i < 120; i++) assert.ok(town.open(...round(i, 30)));
 });
 
 test('구역 보기: 고른 구역은 모두 가까운 의자다 — 먼 의자는 앉는 판이 펼쳐져 있어 섞이면 구역 안에 금이 간다', async () => {

@@ -21,6 +21,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAP, MID, loadKit, loadPlayers, kitPlayers, lineup, kitSeats, seatShade, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, kitDugout, railFits, towerY, ROOF, LEG_X, LEG_TOP } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
 import { carPark, grove, jamsilAround, jamsilBlocks, jamsilOpen, jamsilRoad, parked } from './jamsil-around.js';
+import { townAround, townPlan } from './town-around.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
 import { drawGround, drawScoreboard, CLOCK, drawRibbon, drawWord, paint, padTexture, adAtlas, towerAds, rimAds, AD_COUNT, roomTexture, lampTexture, blockPlates, NUM, NAVY, TRACK_SEAT, PEN } from './ballpark-paint.js';
 
@@ -379,7 +380,7 @@ function nearChairGeometry() {
 // 가까운 블록(900m 안)은 낮은 건물 상자 위에 불빛이 얹힌다(상자는 조명을 받아 어렴풋이 보이고 불빛에 높낮이를 준다).
 // 동네마다 밀도가 달라 빈 어둠이 끼고, 멀어질수록 어둠에 묻힌다. clear(x, z) 가 참인 자리(광장·경기장)는 비운다
 // towers: 조명탑 방위(경기장 가운데에서, 라디안) — 그 뒤 건물은 낮게 둬 탑 실루엣을 묻지 않는다. 높은 건물은 탑 사이 빈 하늘 두 곳(외야 너머 쪽을 먼저)에 무리 짓는다
-async function cityLights(cx, cz, clear, low, px, glowTex, towers, step, blocks = [], road = null) { // blocks: 제자리에 세울 건물 [x, z, 폭, 높이, 깊이, 도는 각]. road(x, z): 길 위 — 걸치는 건물과 불빛만 빼고 난수 줄은 그대로라 나머지 자리는 밀리지 않는다
+async function cityLights(cx, cz, clear, low, px, glowTex, towers, step, blocks = [], road = null, yaw = 0.31) { // blocks: 제자리에 세울 건물 [x, z, 폭, 높이, 깊이, 도는 각]. road(x, z): 길 위 — 걸치는 건물과 불빛만 빼고 난수 줄은 그대로라 나머지 자리는 밀리지 않는다
   const rb = random(77); // 건물 키는 따로 뽑는다 — 점(창 불빛) 배치는 전과 같은 난수 줄을 그대로 쓴다(전체 보기 야경을 바꾸지 않게)
   const ang = (a) => Math.atan2(Math.sin(a), Math.cos(a));
   const tw = [...towers].sort((a, b) => a - b), gaps = tw.map((a, i) => [(i + 1 < tw.length ? tw[i + 1] : tw[0] + 6.283) - a, a]);
@@ -387,7 +388,7 @@ async function cityLights(cx, cz, clear, low, px, glowTex, towers, step, blocks 
   const clusters = gaps.sort((p, q) => score(q) - score(p)).slice(0, 2).map(([w, a], i) => a + w * (i ? 0.62 : 0.36)); // 빈 하늘 한가운데는 가운데 전광판 뒤라 가려진다 — 조금 비껴 둔다
   if (!clusters.length) clusters.push(0.6, 3.6);
   const rnd = random(23), pos = [], col = [], aux = [], lone = [], loneCol = [], boxes = [], red = [];
-  const cs = Math.cos(0.31), sn = Math.sin(0.31), smooth = THREE.MathUtils.smoothstep;
+  const cs = Math.cos(yaw), sn = Math.sin(yaw), smooth = THREE.MathUtils.smoothstep;
   const world = (x, z) => [cx + x * cs - z * sn, cz + x * sn + z * cs];
   const put = (x, y, z, b, size, warm) => {
     const [wx, wz] = world(x, z);
@@ -435,7 +436,7 @@ async function cityLights(cx, cz, clear, low, px, glowTex, towers, step, blocks 
         const third = [-0.5, -1 / 6, 1 / 6, 0.5]; // 바닥을 3등분한 격자 — 칸이 가장 좁은 길보다 작다
         if (blocks.some(near) || road && third.some((u) => third.some((v) => road(...world(x + ox - sp / 2 + u * nx * sp, z + oz - sp * 0.625 + v * nz * sp * 1.25))))) h = 0; // 불빛은 땅에 남는다
         else if (!clear(wx, wz, 60)) { // 지어낸 상자는 주차장에서 60m 더 물린다 — 구역 끝에서 밖이 보일 때 바로 옆에 큰 상자가 서지 않게(불빛은 땅에 남는다)
-          boxes.push([wx, wz, nx * sp, h, nz * sp * 1.25, -0.31]);
+          boxes.push([wx, wz, nx * sp, h, nz * sp * 1.25, -yaw]);
         } else if (!blocks.length) h = 0;
       }
       for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) {
@@ -1016,7 +1017,8 @@ float underEave(vec3 w, float D, float eye, vec4 e) {
   const BK = mesher(); // 전광판 틀 · 더그아웃, 잠실의 백스크린 · 베이스와 분필 선: 콘크리트 색으로 옮기지 않고 반사도 없는 칠(matte)
   const up = [0, 1, 0], down = [0, -1, 0];
 
-  const city = await cityLights(center[0], center[2], (x, z, far = 0) => (jamsil ? jamsilOpen(x, z) : beyond(x, z) < PLAZA + ROAD + LOT + far), low, px, glowTex, lamps.map((l) => Math.atan2(l.x - center[0], l.z - center[2])), step, ...(jamsil ? [jamsilBlocks, jamsilRoad] : []));
+  const town = townPlan(model.id, random, center, round, NA); // 큰길과 거리를 갖춘 둘레(없으면 고리 길)
+  const city = await cityLights(center[0], center[2], (x, z, far = 0) => (jamsil ? jamsilOpen(x, z) : beyond(x, z) < PLAZA + ROAD + LOT + far || town?.open(x, z)), low, px, glowTex, lamps.map((l) => Math.atan2(l.x - center[0], l.z - center[2])), step, ...(jamsil ? [jamsilBlocks, jamsilRoad] : town ? [[], town.street, town.yaw] : []));
   if (!city) return bail();
   group.add(city.points);
   if (!(await step(0.1))) return bail();
@@ -1971,7 +1973,7 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
   //      두 줄 사이 한쪽에 불 꺼진 깃대 한 줄. 광장에는 조명탑 빛이 닿지 않으므로 포장 밝기·웅덩이·출입문 빛·경기장 그림자를 모두 발광 지도 한 장에 그린다 ----
   const lampPts = []; // 가로등 머리 자리(돔 외피가 이 빛을 받는다)
   {
-    const R = jamsil ? 380 : radius * 1.45 + PLAZA + ROAD + LOT + 30, BIG = 6500, N = low ? 1024 : 2048;
+    const R = jamsil || town ? 380 : radius * 1.45 + PLAZA + ROAD + LOT + 30, BIG = 6500, N = low ? 1024 : 2048;
     const [pv, c] = canvas2d(N, N), rl = random(57);
     const trace = (off) => { c.beginPath(); for (let i = 0; i < NA; i++) { const p = round(i, off); if (i) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); } c.closePath(); };
     c.setTransform(N / (2 * R), 0, 0, N / (2 * R), ((R - center[0]) * N) / (2 * R), ((R - center[2]) * N) / (2 * R));
@@ -1987,8 +1989,20 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     };
     const spill = () => { for (const [dx, dz, nx, nz] of doors) { pool(dx + nx * 2.5, dz + nz * 2.5, 4, '255,184,112', 0.55); pool(dx + nx * 4, dz + nz * 4, 8, '255,170,96', 0.22); } }; // 출입문 안 따뜻한 불빛이 문턱과 앞 바닥에 샌다
     let lampCol = null;
-    if (jamsil) { // 실제 둘레
-      const { lamps: posts, cars, lights, meshes } = jamsilAround({ c, rnd: rl, low, R, center, pool, beyond, round, NA, face: M.face, col: KIND.facade[1] }), lit = posts.filter((l) => l.on);
+    const clump = (trees, u, off) => { for (let k = 0; k < 3; k++) { const p = round(u + (k - 1) * 0.9 + 0.5 * rl(), off + 5 * (rl() - 0.5)); trees.push([p[0], p[1], [3.3, 2.5, 2.9][k] + 0.4 * (rl() - 0.5)]); } };
+    // 내야 스탠드 양 끝에서 뒤로 60m 의 광장 테에 나무 줄 — 구역 보기에서 스탠드 끝 옆으로 트인 시선이 닿는 자리라 도시의 밑동을 가린다
+    const hedge = (trees) => {
+      const ends = g.tiers.filter((t) => t.curve === 'infield').flatMap((t) => t.spans.flat().map((x) => { const q = g.pointAt('infield', x, t.back.d), a = Math.atan2(q.x - center[0], q.z - center[2]); return (a / TAU) * NA; }));
+      for (const [u, k] of [[Math.min(...ends), -1], [Math.max(...ends), 1]]) for (let i = 0; i < 5; i++) clump(trees, u + k * (0.7 - 1.8 * i), PLAZA - 4);
+    };
+    if (jamsil || town) { // 실제 둘레 · 지어낸 거리
+      const { lamps: posts, cars, lights, meshes = [], trees } = jamsil ? jamsilAround({ c, rnd: rl, low, R, center, pool, beyond, round, NA, face: M.face, col: KIND.facade[1] }) : townAround({ town, c, low, R, center, pool, beyond, round, NA }), lit = posts.filter((l) => l.on);
+      if (town) {
+        hedge(trees);
+        const near = low ? [] : trees.filter(([x, z]) => beyond(x, z) < 45);
+        meshes.push(...grove(near, trees.filter((t) => !near.includes(t)), posts, rl));
+        for (const l of posts) M.steel.beam([l.x, 0, l.z], [l.x, l.h, l.z], 0.09, KIND.dugout[1]);
+      }
       lampPts.push(...lit.flatMap((l) => [l.x, l.h + 0.2, l.z]));
       lampCol = lit.flatMap((l) => l.rgb.map((v) => (v / 255) ** 2.2 * l.on));
       group.add(...meshes);
@@ -2055,11 +2069,10 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
       c.restore();
       // 깃대: 3루 쪽 광장 가운데 줄에 불 꺼진 가는 기둥 열둘
       for (let i = 0; i < 12; i++) { const p = round(NA * 0.62 + i * (NA * 9) / (TAU * (softAt(NA * 0.62) + 19)), 19); M.steel.beam([p[0], 0, p[1]], [p[0], 10, p[1]], 0.07, KIND.dugout[1]); }
-      // 나무 54그루: 혼자 서면 공처럼 보이니 늘 셋씩, 크기를 달리해 뭉친다(키 6~9m). 주차장 녹지마다 한 뭉치, 나머지는 내야 스탠드 양 끝에서 뒤로 60m 의 광장 테에 줄로 — 구역 보기에서 스탠드 끝 옆으로 트인 시선이 닿는 자리라 도시의 밑동을 가린다
-      const trees = [], clump = (u, off) => { for (let k = 0; k < 3; k++) { const p = round(u + (k - 1) * 0.9 + 0.5 * rl(), off + 5 * (rl() - 0.5)); trees.push([p[0], p[1], [3.3, 2.5, 2.9][k] + 0.4 * (rl() - 0.5)]); } };
-      for (let i = 0; i < GREENS; i++) clump(((i + 0.5) * NA) / GREENS, PLAZA + ROAD + 15);
-      const ends = g.tiers.filter((t) => t.curve === 'infield').flatMap((t) => t.spans.flat().map((x) => { const q = g.pointAt('infield', x, t.back.d), a = Math.atan2(q.x - center[0], q.z - center[2]); return (a / TAU) * NA; }));
-      for (const [u, k] of [[Math.min(...ends), -1], [Math.max(...ends), 1]]) for (let i = 0; i < 5; i++) clump(u + k * (0.7 - 1.8 * i), PLAZA - 4);
+      // 나무 54그루: 혼자 서면 공처럼 보이니 늘 셋씩, 크기를 달리해 뭉친다(키 6~9m). 주차장 녹지마다 한 뭉치, 나머지는 스탠드 양 끝에
+      const trees = [];
+      for (let i = 0; i < GREENS; i++) clump(trees, ((i + 0.5) * NA) / GREENS, PLAZA + ROAD + 15);
+      hedge(trees);
       group.add(...(low ? grove([], trees, posts, rl) : grove(trees, [], posts, rl)));
       carPark(M.glow, cars, posts, beyond);
     }
