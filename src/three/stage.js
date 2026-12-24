@@ -31,7 +31,7 @@
 //                                     { exposure, bloom:[strength, radius, threshold], fog:[hex, density], contrast, saturation, tint:[r,g,b], vignette, grain, ao:[세기, 반지름 m] }
 //                                     빠진 키는 stage 기본값(LOOK0 — look 이 없던 때의 값 그대로: 노출 1.05, 블룸 0.75/0.55/1.0, 안개 #070b16 0.0009,
 //                                     대비 1, 채도 1, 색조 1·1·1, 비네트 0, 낟알 0, ao 0·1). fog density 는 상한이다(멀리 물러나면 0.45/거리로 더 옅어진다)
-//     overview(aspect)              (없어도 된다) → 전체 보기 구도 { elevation(라디안), fill(화면 반폭 대비 경기장 반폭 0~1), azimuth(라디안),
+//     overview(aspect)              (없어도 된다) → 전체 보기 구도 { elevation(라디안), lift(바라보는 점을 내리는 몫), fill(화면 반폭 대비 경기장 반폭 0~1), azimuth(라디안),
 //                                     frame([[x, z]...] 땅 위의 점 — 좌석 면 말고도 화면 안에 넣을 것), xfill(frame 이 들어갈 반폭, 없으면 1) }
 //                                     fill 을 주면 좌석 면 밖의 것(돔·행사장 테두리)도 그 폭 안에 넣는다. azimuth 를 주면 세로 화면에서도 그 방위를 쓴다
 //                                     빠진 키는 stage 기본값(34°, 0.84, 0.42)
@@ -93,7 +93,7 @@ const OVERVIEW_FOV = 34;
 const EL = [25 * D2R, 75 * D2R];
 const OVERVIEW0 = { elevation: 34 * D2R, fill: 0.84, azimuth: 0.42 }; // 홈 뒤에서 3루 쪽으로 조금 돈 자리
 const LOOK0 = { exposure: 1.05, bloom: [0.75, 0.55, 1.0], fog: [NIGHT, 0.0009], contrast: 1, saturation: 1, tint: [1, 1, 1], vignette: 0, grain: 0, ao: [0, 1] };
-const LIFT = 0.07; // 전체 보기: 바라보는 점을 거리×LIFT 만큼 내려 경기장을 화면 가운데보다 조금 위에 둔다(아래 HUD 줄을 피한다)
+const LIFT = 0.07; // 전체 보기: 바라보는 점을 거리×LIFT 만큼 내려 경기장을 화면 가운데보다 조금 위에 둔다(아래 HUD 줄을 피한다). 장면이 overview() 의 lift 로 바꿀 수 있다
 const YAW_MAX = 110 * D2R;
 const PITCH = [-35 * D2R, 25 * D2R];
 const MODES = ['preview', 'overview', 'section', 'seat'];
@@ -236,7 +236,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   let mode = 'preview', payload = {};
   let view = null; // sc.view() 결과(section·seat)
   let look = null; // 눈높이 시야 {yaw0, pitch0, yaw, pitch}
-  const orbit = { az: OVERVIEW0.azimuth, az0: OVERVIEW0.azimuth, el: OVERVIEW0.elevation, el0: OVERVIEW0.elevation, zoom: 1, fits: null, sx: null, sy: null, target: new THREE.Vector3() };
+  const orbit = { az: OVERVIEW0.azimuth, az0: OVERVIEW0.azimuth, el: OVERVIEW0.elevation, el0: OVERVIEW0.elevation, zoom: 1, lift: LIFT, fits: null, sx: null, sy: null, target: new THREE.Vector3() };
   let anim = null; // {from:{pos,target,fov}, t0, dur}
   const curTarget = new THREE.Vector3();
   const states = new Map();
@@ -282,7 +282,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     const t = orbit.target;
     return {
       pos: new THREE.Vector3(t.x + d * Math.sin(orbit.az) * Math.cos(orbit.el), t.y + d * Math.sin(orbit.el), t.z + d * Math.cos(orbit.az) * Math.cos(orbit.el)),
-      target: new THREE.Vector3(t.x, t.y - d * LIFT, t.z),
+      target: new THREE.Vector3(t.x, t.y - d * orbit.lift, t.z),
       fov: OVERVIEW_FOV,
     };
   }
@@ -351,11 +351,12 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     };
     // 사용자가 돌려 둔 각도는 두고, 기본 자리에 있던 것만 새 기본 자리로 옮긴다(가로·세로 화면이 바뀔 때)
     if (orbit.el === orbit.el0) orbit.el = ov.elevation;
+    orbit.lift = ov.lift ?? LIFT;
     const azHome = orbit.az === orbit.az0;
     const EL0 = orbit.el0 = ov.elevation;
     const aim = (az, d) => {
       cam.position.set(orbit.target.x + d * Math.sin(az) * Math.cos(EL0), d * Math.sin(EL0), orbit.target.z + d * Math.cos(az) * Math.cos(EL0));
-      cam.lookAt(orbit.target.x, -d * LIFT, orbit.target.z);
+      cam.lookAt(orbit.target.x, -d * orbit.lift, orbit.target.z);
       cam.updateMatrixWorld();
     };
     orbit.fits = [];

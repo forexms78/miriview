@@ -496,8 +496,9 @@ export const NAVY = '#18203a';
 const CREAM = '#e9e3cf'; // 잠실 담장(Commons 'Doosan Bears vs LG Twins' 2018 사진에서 잰 색)
 // navy: 판 없이 남색 바탕에 크림색 이름과 도형만(잠실 담장)
 const adCache = []; // [색 판, 남색] 캔버스는 한 번씩만 그린다(내야 앞벽 패드가 같은 그림을 옮겨 쓴다)
-function adCanvas(navy = false) {
-  if (adCache[+navy]) return adCache[+navy];
+function adCanvas(navy = false, plain = navy) { // plain: 틀 · 얼룩 없는 판(담장 패드에 찍는 남색, 조명탑의 세로 광고판이 마크만 떼어 쓰는 것)
+  const key = 2 * navy + plain;
+  if (adCache[key]) return adCache[key];
   const W = 1024, H = 256, [c, x] = canvas2d(2048, 1024);
   const ads = [
     { bg: '#f2f4f6', fg: '#1d4fa8', name: '다솜우유', sub: '아침마다 한 잔', logo: (cx, cy) => { x.beginPath(); x.moveTo(cx, cy - 70); x.bezierCurveTo(cx + 62, cy + 5, cx + 50, cy + 70, cx, cy + 70); x.bezierCurveTo(cx - 50, cy + 70, cx - 62, cy + 5, cx, cy - 70); x.fill(); } },
@@ -519,26 +520,43 @@ function adCanvas(navy = false) {
     x.clip();
     x.fillStyle = ad.bg;
     x.fillRect(0, 0, W, H);
+    if (!plain) { // 인쇄한 천을 틀에 메운 옥외 광고: 오른쪽에 비스듬히 갈라진 짙은 면과 크게 깔린 마크, 잔 글줄. 단색 판에 글자만 얹으면 소품으로 보인다
+      x.fillStyle = 'rgba(0,0,0,0.2)';
+      x.beginPath(); x.moveTo(790, 0); x.lineTo(W, 0); x.lineTo(W, H); x.lineTo(700, H); x.fill();
+      x.fillStyle = ad.fg;
+      x.save(); x.globalAlpha = 0.2; x.translate(890, H / 2 + 10); x.scale(1.75, 1.75); ad.logo(0, 0); x.restore();
+      x.globalAlpha = 0.62;
+      for (const [k, w] of [150, 118, 136].entries()) x.fillRect(W - 24 - w, H - 74 + k * 18, w, 7);
+      x.globalAlpha = 1;
+    }
     x.fillStyle = ad.fg;
     ad.logo(150, H / 2);
     x.fillStyle = ad.fg;
     x.textBaseline = 'middle';
     x.textAlign = 'left';
     x.font = `800 ${navy ? 150 : 112}px ${FONT}`;
-    x.fillText(ad.name, 270, H * (navy ? 0.52 : 0.44), W - 310);
+    x.fillText(ad.name, 270, H * (navy ? 0.52 : 0.44), W - (plain ? 310 : 490));
     if (navy) return x.restore();
     x.globalAlpha = 0.8;
     x.font = `600 40px ${FONT}`;
-    x.fillText(ad.sub, 274, H * 0.8, W - 310);
+    x.fillText(ad.sub, 274, H * 0.8, W - (plain ? 310 : 560));
+    if (plain) return x.restore();
+    x.globalAlpha = 1;
+    // 위 등 셋이 비춘 얼룩, 아래로 갈수록 가라앉는 빛, 천을 이은 자리와 물때, 알루미늄 틀
+    for (const cx of [170, 512, 854]) { const gr = x.createRadialGradient(cx, -10, 10, cx, -10, 250); gr.addColorStop(0, 'rgba(255,246,225,0.42)'); gr.addColorStop(1, 'rgba(255,246,225,0)'); x.fillStyle = gr; x.fillRect(0, 0, W, H); }
+    const fall = x.createLinearGradient(0, 0, 0, H); fall.addColorStop(0.2, 'rgba(0,0,0,0)'); fall.addColorStop(1, 'rgba(0,0,0,0.42)'); x.fillStyle = fall; x.fillRect(0, 0, W, H);
+    for (let i = 0; i < 26; i++) { x.fillStyle = `rgba(20,18,14,${0.03 + 0.05 * ((i * 7) % 5) / 5})`; x.fillRect((i * 397 + k * 61) % W, 0, 3 + (i % 4) * 3, H * (0.3 + 0.7 * ((i * 13) % 9) / 9)); }
+    for (const sx of [341, 683]) { x.fillStyle = 'rgba(0,0,0,0.22)'; x.fillRect(sx, 0, 3, H); x.fillStyle = 'rgba(255,255,255,0.12)'; x.fillRect(sx + 3, 0, 2, H); }
+    x.lineWidth = 14; x.strokeStyle = '#74777a'; x.strokeRect(7, 7, W - 14, H - 14); x.lineWidth = 3; x.strokeStyle = 'rgba(0,0,0,0.55)'; x.strokeRect(15, 15, W - 30, H - 30);
     x.restore();
   });
-  if (document.fonts?.status === 'loaded') adCache[+navy] = c; // 글꼴이 실리기 전에 그린 것은 남기지 않는다(다음 장면에서 제 글꼴로 다시 그린다)
+  if (document.fonts?.status === 'loaded') adCache[key] = c; // 글꼴이 실리기 전에 그린 것은 남기지 않는다(다음 장면에서 제 글꼴로 다시 그린다)
   return c;
 }
 export const adAtlas = (navy = false) => texture(adCanvas(navy));
 // 외야 조명탑 기둥 사이의 세로 광고판 넷(한 칸 256 × 330) — 같은 광고의 그림과 이름을 위아래로 옮겨 놓는다
 export const towerAds = () => paint(1024, 330, (x) => {
-  const c = adCanvas();
+  const c = adCanvas(false, true);
   [0, 5, 7, 1].forEach((k, i) => {
     const ox = (k % 2) * 1024, oy = Math.floor(k / 2) * 256;
     x.drawImage(c, ox + 2, oy + 2, 4, 4, i * 256, 0, 256, 330); // 바탕색
