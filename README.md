@@ -37,7 +37,7 @@ flowchart LR
     D["Venue data<br/>distances, tiers, prices"] --> M["Seat model<br/>758 sections, 186,595 seats"]
     M --> S["three.js scene<br/>stands, roof, lights, field"]
     M --> F["2D fallback<br/>no WebGL needed"]
-    M --> T["377 tests"]
+    M --> T["380 tests"]
     S --> V["Your seat's view"]
     V --> B["Simulated booking"]
     F --> B
@@ -82,7 +82,7 @@ It is not a photograph yet. The stands beyond the infield and the area around mo
 ```sh
 npm install
 npm run dev            # development server
-npm test               # 377 checks, no browser needed
+npm test               # 380 checks, no browser needed
 npm run build          # dist/
 npm run build:single   # dist-single/index.html, one file that opens without a server
 ```
@@ -116,6 +116,7 @@ No open-source license has been chosen for the code yet.
 
 | Version | Date | Summary |
 |---|---|---|
+| v0.2.14 | 2026-12-24 | Lit air and glow around the light towers, a living neighborhood around the ballpark, repainted roof and stands, section camera that steers clear of the foul pole, shaded folds and rims on the seats in front, stadium name and price text kept readable over the lights |
 | v0.2.13 | 2026-12-24 | Repository opened to the public with an English README |
 | v0.2.12 | 2026-12-24 | Crowd removed and chairs remodeled, boxy shapes rounded off, shadows from all six light towers, light gathered on the chosen section, seat-view brightness matched to a path-traced reference, 11 duplicate shaders removed |
 | v0.2.11 | 2026-12-23 | Eleven people on the field at Jamsil, seat-view lighting matched to night-game photographs, outfield stands rising toward the foul poles |
