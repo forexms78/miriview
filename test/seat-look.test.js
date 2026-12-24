@@ -569,6 +569,18 @@ test('가로 화면 구역 보기: 내야 구역은 맨 앞줄이 화면 68% 에
   }
 });
 
+test('가로 화면 구역 보기: 내야 끝 구역도 모든 좌석이 의자 폭까지 화면 안에 있다 — 옆 패널이 열려도', async () => {
+  const venue = BALLPARKS.find((v) => v.id === 'jamsil'), m = buildVenueModel(venue), sc = await buildScene(m, { quality: 'low', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+  for (const id of ['101', '120', '201', '224']) for (const [w, h, panel] of [[1440, 900, 0], [844, 390, 0], [1440, 900, 380], [1100, 800, 380]]) {
+    const s = m.sectionById[id], clear = 1 - panel / w, v = sc.view('section', { sectionId: id }, w / h, clear), cam = new THREE.PerspectiveCamera(v.fov, w / h, 0.1, 2000);
+    cam.position.set(...v.position); cam.lookAt(...v.target); cam.updateMatrixWorld(true);
+    let far = 0;
+    s.rows.forEach((n, r) => { for (const q of [0, n - 1]) { const [x, y, z] = m.seatPosition(id, r, q); for (const dx of [-0.25, 0.25]) for (const dz of [-0.25, 0.25]) for (const dy of [0, 0.88]) far = Math.max(far, Math.abs(new THREE.Vector3(x + dx, y + dy, z + dz).project(cam).x)); } });
+    assert.ok(far < 0.985 * clear, `${id} ${w}x${h} 패널 ${panel}: 가장 바깥 의자 ${far.toFixed(3)} / ${clear.toFixed(3)}`);
+  }
+  sc.dispose();
+});
+
 test('구역 보기에서 파울 폴대가 고른 구역을 가르지 않는다', async () => {
   for (const venue of BALLPARKS) {
     const m = buildVenueModel(venue), sc = await buildScene(m, { quality: 'low', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });

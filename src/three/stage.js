@@ -445,7 +445,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       if (!view) mode = 'section';
     }
     if (mode === 'section') {
-      view = sc.view('section', payload, sectionAspect());
+      view = sc.view('section', payload, sectionAspect(), 1 - (insets.left + insets.right) / width);
       if (!view) mode = 'overview';
     }
     if (view?.look) {
@@ -659,7 +659,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     hoverAt ??= lastAt;
     // 구역 보기는 화면 폭에 맞춰 거리를 정하므로 다시 구한다
     if (sc && mode === 'section' && view && !look) {
-      view = sc.view('section', payload, sectionAspect()) ?? view;
+      view = sc.view('section', payload, sectionAspect(), 1 - (insets.left + insets.right) / width) ?? view;
       if (!anim) applyPose(restPose());
     }
   }
@@ -929,7 +929,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       computeFit();
       hoverAt ??= lastAt; // 구도가 바뀌면 포인터 밑의 구역도 바뀐다
       // 구역 보기는 보이는 폭에 맞춰 거리를 다시 구한다(패널은 구역에 들어간 뒤에 열린다)
-      if (mode === 'section' && view && !look) view = sc.view('section', payload, sectionAspect()) ?? view;
+      if (mode === 'section' && view && !look) view = sc.view('section', payload, sectionAspect(), 1 - (insets.left + insets.right) / width) ?? view;
       // 거리가 바뀌므로 전체 보기·구역 보기에 서 있을 때는 부드럽게 옮겨 간다(날고 있으면 그 비행이 새 자리로 간다)
       if (!anim && !look && !reducedMotion) anim = { from, t0: performance.now(), dur: 500, quiet: true };
       if (reducedMotion) shift.snap = true;
