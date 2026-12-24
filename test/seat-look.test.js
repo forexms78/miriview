@@ -309,11 +309,15 @@ test('둘레의 의자 모형은 날아가는 도중에 놓고 치운다', async
   assert.ok(all(/^seat_/).some((o) => !o.instanceColor && o.count === 1 && o.visible && o.castShadow), '색 없는 부품의 그림자가 첫 좌석 비행 도중에 처음 그려진다');
   fly('section', { sectionId: A.sectionId });
   assert.equal(count(), 0);
+  const tint = () => near.geometry.attributes.color.array.slice(), plain = tint();
   midway(fly('seat', A), '구역→좌석');
   assert.ok(count() > 100);
+  const ratio = tint().map((v, i) => v / plain[i]);
+  assert.ok(Math.min(...ratio) < 0.5 && Math.max(...ratio) > 1.5, '좌석 시야의 가까운 의자에 골의 그늘과 테의 빛이 없다');
   midway(fly('seat', B), '좌석→맞은편');
   midway(fly('section', { sectionId: B.sectionId }), '좌석→구역');
   assert.equal(count(), 0, '구역 보기에 모형 의자가 남았다');
+  assert.deepEqual(tint(), plain, '좌석 시야의 그늘이 구역 보기에 남았다');
   fly('seat', A);
   fly('section', { sectionId: A.sectionId }, 8); // 나오는 도중에 다른 좌석을 고른다
   midway(fly('seat', B), '나오다가 다른 좌석');

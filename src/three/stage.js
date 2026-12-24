@@ -825,13 +825,6 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
         compileIn(composer.renderTarget2, casters, warm);
         for (const [o, m] of own) o.material = m;
       }
-      // 처음 여는 사람은 셰이더를 GPU 쪽에서 새로 짓느라 0.4~3초가 든다. 다 지어질 때까지 앞 구장을 그리며 기다린다(3초까지만 — 그 뒤로는 되묻기가 기다린다)
-      const until = performance.now() + 3000;
-      do {
-        await new Promise((res) => setTimeout(res, 16));
-        if (id !== buildId) { built.dispose(); return; }
-      } while (performance.now() < until && renderer.info.programs.some((p) => !p.isReady()));
-      for (const p of renderer.info.programs) p.getUniforms();
       // 셰이더가 다 지어져도 처음 그릴 때 그래픽 쪽 준비가 재질마다 또 든다(몰리면 0.2초). 아주 작은 대상에 조금씩 미리 그리고, 다 그려졌는지 보고 다음으로 간다(기다리지 않고 넣으면 밀려서 똑같이 몰린다)
       const all = [], lit = [], some = sc ? 4 : 24; // 첫 구장은 기다리는 화면이 덮고 있으니 크게 나눠 빨리 끝낸다
       warm.traverse((o) => { if (o.isLight) lit.push([o, o.intensity]); else all.push([o, o.visible, o.frustumCulled, o.count]); });
@@ -840,16 +833,26 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       const tiny = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: low ? 2 : 4 });
       warm.fog = scene.fog;
       put(true);
-      const limit = performance.now() + 3000; // 다 그렸다는 신호가 안 오는 기기에서는 여기까지만 기다린다(묶음마다 두면 구장 바꾸기가 9초로 는다)
-      for (let i = 0; i < drawn.length && id === buildId; i += some) {
-        const now = drawn.slice(i, i + some);
+      const paint = async (now, limit) => {
         for (const o of now) o.visible = true;
         renderer.setRenderTarget(tiny);
         renderer.render(warm, camera);
         renderer.setRenderTarget(null);
         for (const o of now) o.visible = false;
         await drained(limit);
-      }
+      };
+      // 처음 여는 사람은 셰이더를 GPU 쪽에서 새로 짓느라 0.4~3초가 든다. 다 지어질 때까지 앞 구장을 그리며 기다린다(3초까지만 — 그 뒤로는 되묻기가 기다린다)
+      // 첫 구장은 그동안 다 지어진 것부터 그려 둔다 — 짓기와 그래픽 쪽 준비가 겹쳐 기다림이 준다(앞 구장이 움직이고 있을 때 그러면 되묻기마다 그 프레임을 기다린다)
+      const until = performance.now() + 3000, isBuilt = (o) => [o.material].flat().every((m) => renderer.properties.get(m).currentProgram?.isReady() ?? true);
+      let left = drawn;
+      do {
+        const now = sc ? [] : left.filter(isBuilt).slice(0, some);
+        left = left.filter((o) => !now.includes(o));
+        await (now.length ? paint(now, until) : new Promise((res) => setTimeout(res, 16)));
+      } while (id === buildId && performance.now() < until && renderer.info.programs.some((p) => !p.isReady()));
+      if (id === buildId) for (const p of renderer.info.programs) p.getUniforms();
+      const limit = sc ? performance.now() + 3000 : until + 1500; // 다 그렸다는 신호가 안 오는 기기에서는 여기까지만 기다린다(묶음마다 두면 구장 바꾸기가 9초로 는다). 첫 구장은 위에서 이미 기다린 몫을 뺀다
+      for (let i = 0; i < left.length && id === buildId; i += some) await paint(left.slice(i, i + some), limit);
       put(false);
       for (const [l, v] of lit) l.intensity = v; // 페스티벌은 바닥을 그릴 때 카메라 높이로 달빛과 스포트를 정한다 — 두면 첫 장이 조명 없이 나온다
       tiny.dispose();

@@ -22,9 +22,9 @@ function WebGLFake() {
       getExtension: (n) => (n === 'WEBGL_lose_context' ? { loseContext() { st.lost = true; } } : n === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: code('LINK_STATUS') } : null),
       getShaderPrecisionFormat: () => ({ precision: 23, rangeMin: 127, rangeMax: 127 }),
       getParameter: (p) => (p === code('VERSION') ? 'WebGL 2.0' : p === code('SCISSOR_BOX') || p === code('VIEWPORT') ? new Int32Array(4) : 16384),
-      getProgramParameter: (_, p) => (p === code('ACTIVE_UNIFORMS') || p === code('ACTIVE_ATTRIBUTES') ? 0 : true), getShaderParameter: () => true,
+      getProgramParameter: (o, p) => (p === 0x91B1 && opt.building?.(o, st) ? false : p === code('ACTIVE_UNIFORMS') || p === code('ACTIVE_ATTRIBUTES') ? 0 : true), getShaderParameter: () => true,
       getProgramInfoLog: () => '', getShaderInfoLog: () => '', getInternalformatParameter: () => new Int32Array([4]), checkFramebufferStatus: () => code('FRAMEBUFFER_COMPLETE'), getError: () => 0,
-      attachShader: (p, s) => { if (!p || !s) throw new TypeError('attachShader null'); p.name ??= s.name; }, linkProgram: () => { st.linked++; },
+      attachShader: (p, s) => { if (!p || !s) throw new TypeError('attachShader null'); p.name ??= s.name; }, linkProgram: (p) => { st.linked++; st.last = p; },
       shaderSource: (s, t) => { s.name = t.match(/#define SHADER_NAME (.*)/)?.[1] || t.match(/#define SHADER_TYPE (.*)/)?.[1]; }, useProgram: (p) => { prog = p; },
       bindFramebuffer: (t, f) => { if (t !== code('READ_FRAMEBUFFER')) to = f; }, bindRenderbuffer: (t, r) => { rb = r; }, renderbufferStorageMultisample: () => { rb.many = true; },
       framebufferTexture2D: (t, a) => { if (to) (to.has ??= new Set()).add(a); }, framebufferRenderbuffer: (t, a) => { if (to) (to.has ??= new Set()).add(a + (rb?.many ? '여럿' : '')); },
@@ -111,6 +111,13 @@ test('다 그렸다는 신호가 없거나 끝내 안 와도 멈춰 서지 않�
     }
     stage.dispose();
   }
+});
+
+test('첫 구장은 셰이더가 다 지어지기 전에 지어진 것부터 그려 둔다', async () => {
+  let from = 0, to = 0; // 마지막 셰이더를 기다리기 시작한 때 · 다 지어진 때(두 묶음을 그려야 지어진 것으로 친다)
+  const { stage } = open({ building: (p, s) => { if (p !== s.last || s.linked < 30 || to) return false; from ||= performance.now(); if (s.fences < 2) return true; to = performance.now(); return false; } });
+  await stage.setVenue(jamsil, {});
+  assert.ok(to && to - from < 2500, `기다리는 동안 그리지 않았다(${Math.round(to - from)}ms)`);
 });
 
 test('미리 그리는 도중에 그래픽 연결이 끊기면 조용히 끝난다', async () => {

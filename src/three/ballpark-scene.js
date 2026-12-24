@@ -18,7 +18,7 @@
 //          가까운 좌석 어둠과 발광 끔(카메라에서 25~90m — 거리로 정해, 좌석에서 날아오르는 첫 프레임에 앞 좌석이 하얗게 타지 않는다. 가까이 보는 동안과 나가는 비행에만 걸고 전체 보기에 도착하면 푼다, uGate), 돔 천장 등 고리와 안쪽 벽의 빛(uLit), 담장 패드 무늬, 방 안벽 밝기, 도시 창 불빛 대시
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CAP, MID, loadKit, loadPlayers, kitPlayers, lineup, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, kitDugout, railFits, towerY, LEG_X, LEG_TOP } from './kit.js';
+import { CAP, MID, loadKit, loadPlayers, kitPlayers, lineup, kitSeats, seatShade, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, kitDugout, railFits, towerY, LEG_X, LEG_TOP } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
 import { grove, jamsilAround, jamsilBlocks, jamsilOpen, jamsilRoad, parked } from './jamsil-around.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
@@ -613,7 +613,7 @@ const deep = (k, w, dist, low = '1.25', up = '2.3') => `mix(1.0, mix(1.8, mix(${
 const SEAT_VERT = `
 {
   vec4 sp = texelFetch(uSecTex, ivec2(int(aSeat.x + 0.5), 0), 0);
-  float sold = step(0.5, aSeat.y) * step(aSeat.y, 1.5), mine = step(1.5, aSeat.y) * step(0.46, color.g), pick = step(abs(aSeat.z - uSeat), 0.5) * step(0.46, color.g); // 좌석 번호로 — 가까운 의자 메시는 인스턴스 순서가 다르다
+  float sold = step(0.5, aSeat.y) * step(aSeat.y, 1.5), shell = step(abs(position.x), 0.235), mine = step(1.5, aSeat.y) * shell, pick = step(abs(aSeat.z - uSeat), 0.5) * shell; // 좌석 번호로 — 가까운 의자 메시는 인스턴스 순서가 다르다
   float face = color.g; // 면마다 구운 밝기
   vec3 c = vColor.rgb * (0.95 + 0.1 * fract(sin(aSeat.x * 12.9898) * 43758.5453)) * (0.94 + 0.12 * fract(sin(aSeat.z * 12.9898) * 43758.5453)); // 구역마다 ±5% — 좌석 면이 한 장의 판으로 보이지 않게
   // 등급 고르기(어둡게·그대로·밝게), 앱이 걸어 둔 구역이 있으면 나머지를 한 단 어둡게, 구역 보기에서는 고르지 않은 구역을 가라앉힌다
@@ -637,7 +637,7 @@ const SEAT_VERT = `
   vRow = vec3(position.y, uFocus * smoothstep(15.0, 25.0, dist), aLit.x);
   float far = mix(1.0, smoothstep(25.0, 90.0, dist), uGate), gate = uDim * uGate;
   // 열린 구역의 좌석 상태 색은 5m 안에서는 안 입힌다(15m 부터 온전히 — 구역 보기 카메라는 그 구역에서 17m 넘게 떨어져 있다). 좌석에서 구역 보기로 물러나는 첫 프레임에 앞줄이 한꺼번에 빛나는 타일로 바뀌지 않는다
-  float open = sp.g * smoothstep(5.0, 15.0, dist) * step(0.46, color.g); // 옆 받침(0.46 아래로 구운 면)은 상태 색으로 칠하지 않는다
+  float open = sp.g * smoothstep(5.0, 15.0, dist) * shell; // 옆 받침(의자 폭 밖)은 상태 색으로 칠하지 않는다
   // 가리킨 구역 색도 카메라 곁에서는 안 입힌다 — 좌석에서 전체 보기로 나가면 앱이 방금 본 구역을 곧바로 가리켜 두는데(setHover), 그 첫 프레임들에 둘레 의자가 통째로 밝은 청록으로 덮였다.
   // 좌석 시야와 거기서 나가는 동안(gate 1)은 25~90m 로 풀어 구역을 벗어난 뒤에 켜지고, 구역 보기와 도착한 전체 보기(gate 0)는 5~15m 라 이웃 구역·카메라 쪽 구역을 가리키는 것이 그대로다
   float hov = sp.r * smoothstep(mix(5.0, 25.0, gate), mix(15.0, 90.0, gate), dist);
@@ -2513,7 +2513,7 @@ if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.dire
       Object.assign(sh.uniforms, { uFocus: U.uFocus, uAll: U.uAll, uPale: { value: 0.22 } });
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFocus, uAll, uPale;')
         // 구역 보기: 벽과 층 앞 띠가 고른 구역의 의자보다 밝지 않게(좌석 줄의 디딤판은 아래 uGate 가 맡는다). 좌석 시야(uAll)는 절반 — 출입구 벽이 의자 사이의 흰 조각으로 뜬다(317). 휴대폰은 때와 얼룩을 입히는 표면 결이 없어 둘레의 난간벽과 발밑이 희게 뜬다 — 가까운 콘크리트를 한 번 더 낮춘다(잔디 언덕은 빼고)
-        .replace('#include <lights_physical_fragment>', `diffuseColor.rgb *= 1.0 - (0.8 * uFocus + 0.5 * uAll) * smoothstep(${(TREAD * 1.03).toFixed(5)}, ${(TREAD * 1.08).toFixed(5)}, cl);\nfloat gateD = length(vViewPosition), nearK = 1.0 - smoothstep(8.0, 20.0, gateD); // 출입구 옆벽: 바로 옆은 콘크리트로 읽히게 밝히고 갓돌이 빛을 받는다. 20~105m 는 의자 사이의 흰 조각으로 뜨지 않게 묻고, 건너편은 출입구로 읽히게 밝힌다\ndiffuseColor.rgb *= mix(1.0, mix(mix(0.45, 2.4 + 1.2 * smoothstep(0.5, 0.9, inverseTransformDirection(normal, viewMatrix).y), nearK), 5.0, smoothstep(105.0, 130.0, gateD)), uAll * step(distance(c0, ${glsl(CREAM)}), 0.002));\n${low ? '\ndiffuseColor.rgb *= 1.0 - 0.7 * uAll * step(c0.g, 1.5 * max(c0.r, c0.b)) * (1.0 - smoothstep(20.0, 45.0, length(vViewPosition)));' : ''}\n#include <lights_physical_fragment>`);
+        .replace('#include <lights_physical_fragment>', `diffuseColor.rgb *= 1.0 - (0.8 * uFocus + 0.5 * uAll) * smoothstep(${(TREAD * 1.03).toFixed(5)}, ${(TREAD * 1.08).toFixed(5)}, cl);\nfloat gateD = length(vViewPosition); // 출입구 옆벽: 바로 옆은 콘크리트로 읽히게 밝힌다. 20~105m 는 의자 사이의 흰 조각으로 뜨지 않게 묻고, 건너편은 출입구로 읽히게 밝힌다\ndiffuseColor.rgb *= 1.0 + (1.95 - 2.5 * smoothstep(8.0, 20.0, gateD) + 4.55 * smoothstep(105.0, 130.0, gateD)) * uAll * step(distance(c0, ${glsl(CREAM)}), 0.002);\n${low ? '\ndiffuseColor.rgb *= 1.0 - 0.7 * uAll * step(c0.g, 1.5 * max(c0.r, c0.b)) * (1.0 - smoothstep(20.0, 45.0, length(vViewPosition)));' : ''}\n#include <lights_physical_fragment>`);
     };
   }
   if (surf) {
@@ -2784,7 +2784,7 @@ if (vThick < 2.0) {
       .replace('#include <common>', '#include <common>\nattribute vec4 aSeat;\nattribute vec2 aLit;\nattribute float aBowl;\nuniform sampler2D uSecTex;\nuniform float uRest, uFocus, uSeat, uGlow, uDim, uGate, uClose, uDeep;\nuniform vec4 uPool;\nuniform vec2 uStage;\nuniform float uAll, uAside;\nvarying vec3 vGlow;\nvarying vec3 vRow;' + TOWER_GLSL)
       .replace('#include <color_vertex>', '#include <color_vertex>\n' + SEAT_VERT);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGlow;\nvarying vec3 vRow;\nuniform float uAll;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGlow;\nvarying vec3 vRow;')
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + rowShade('0.46', '0.86', ' + 0.8 * smoothstep(0.845, 0.865, vRow.x)') + (low ? '\nrowS *= gl_FrontFacing ? 1.0 : 0.5; // 한 장짜리 등받이의 뒷면(가까운 의자 뒷면에 구운 밝기와 같다)' : '') + '\ndiffuseColor.rgb = clamp(diffuseColor.rgb, 0.0, 1.0) * rowS;') // 묶는 까닭: 화소보다 작은 삼각형은 보간값이 꼭짓점 범위 밖으로 튄다(다중 표본) — 비행 가운데 흰 점으로 반짝인다
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += clamp(vGlow, 0.0, 12.0) * rowS;')
       // 플라스틱 윤은 남기되 멀리서 좌석 색이 흰 반사로 바래지 않게 정반사를 줄인다(붉은 의자가 분홍으로 바래지 않게 하고, 가까운 의자의 윗모서리에만 짧은 반사를 남긴다). 스치는 각의 반사(F90)도 같이 줄인다 — 빼면 맞은편 탑 빛이 등판을 스칠 때 하얗게 덮는다
@@ -2876,6 +2876,7 @@ if (vThick < 2.0) {
     seatMat.onBeforeCompile = worn(0);
   }
   const near = new THREE.InstancedMesh(nearChairGeometry(), nearMat, NEAR);
+  const { position: nearP, normal: nearN, color: nearC } = near.geometry.attributes, nearPlain = nearC.array.slice(), nearShade = nearPlain.map((v, i) => { const k = Math.floor(i / 3); return v * seatShade(nearP.getX(k), nearP.getY(k), nearP.getZ(k), nearN.getZ(k)); }); // 구역 보기의 색 · 좌석 시야의 색
   const nearSeat = new THREE.InstancedBufferAttribute(new Float32Array(NEAR * 4), 4);
   near.geometry.setAttribute('aSeat', nearSeat);
   const nearLit = new THREE.InstancedBufferAttribute(new Float32Array(NEAR * 2), 2);
@@ -2956,8 +2957,9 @@ if (vThick < 2.0) {
       nearBowl.array[k] = bowlAttr.array[i];
     });
     near.count = nearIdx.length;
+    nearC.array.set(me < 0 ? nearPlain : nearShade);
     nearEdge.count = me < 0 ? 0 : nearIdx.length; // 디딤판 앞의 밝은 띠는 좌석 시야에서만 — 구역 보기의 줄 사이는 어둡다
-    for (const a of [chairs.instanceMatrix, near.instanceMatrix, nearEdge.instanceMatrix, near.instanceColor, nearSeat, nearLit, nearBowl]) a.needsUpdate = true;
+    for (const a of [chairs.instanceMatrix, near.instanceMatrix, nearEdge.instanceMatrix, near.instanceColor, nearSeat, nearLit, nearBowl, nearC]) a.needsUpdate = true;
     near.computeBoundingSphere();
     nearEdge.computeBoundingSphere();
     if (ks) placeKit(me);

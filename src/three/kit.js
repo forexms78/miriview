@@ -98,6 +98,13 @@ export const CAP = { near: 160, mid: 1100 }; // 한 번에 놓는 좌석 수의 
 
 // 가까운 의자. chairs = 모든 좌석의 인스턴스 메시(aSeat · aLit · instanceColor 를 여기서 옮겨 온다), mats = { seat_plastic: 좌석 셰이더, steel, plate }
 // place(내 좌석 번호) 는 메시를 새로 만들지 않고 값만 바꾸며, 지금 의자를 숨길 좌석 번호를 돌려준다(-1 이면 모두 치운다). 좌석 상태가 바뀌면 같은 번호로 다시 부른다
+// 좌석 시야의 가까운 의자가 고른 색 한 면으로 읽히지 않게 꼭짓점 색에 굽는 그늘(자리 x y z · 법선 z): 판과 등받이가 만나는 골 · 팔걸이 밑과 옆 의자 쪽 · 등 뒤 아래가 그늘지고, 둥글게 말린 등받이 테가 빛을 받는다. 등 뒤는 그라운드의 되쏨으로 조금 뜬다(홈 뒤 자리는 앞 의자의 등만 보인다)
+export function seatShade(x, y, z, nz) {
+  const { smoothstep: ss, lerp } = THREE.MathUtils;
+  const nook = lerp(0.2, 1, ss(Math.hypot(y - 0.45, z + 0.15), 0.02, 0.3)) * (1 - 0.55 * ss(Math.abs(x), 0.08, 0.22) * (1 - ss(y, 0.5, 0.7)));
+  return lerp(nook, 2.1 * lerp(0.45, 1, ss(y, 0.35, 0.8)), ss(-nz, 0.3, 0.7)) * (1 + 0.7 * ss(y, 0.52, 0.6) * (1 - ss(Math.abs(nz), 0.45, 0.9)));
+}
+
 export function kitSeats(kit, model, chairs, mats) {
   const sb = model.seatBuffer, count = model.seatCount, group = new THREE.Group(), src = { ...chairs.geometry.attributes, tint: chairs.instanceColor };
   const first = new Uint8Array(count + 1); // 줄의 첫 좌석(1). 끝에 하나 더 둔다
@@ -109,9 +116,9 @@ export function kitSeats(kit, model, chairs, mats) {
     mesh.name = part.name;
     if (m === 'seat_plastic') {
       // 좌석 셰이더는 꼭짓점 색에 구운 면 밝기(윗면 1 · 앞 0.7 · 옆 0.6 · 뒤 0.5 · 밑 0.35 — chairGeometry 와 같다)를 읽는다. 없으면 12m 밖의 지금 의자보다 두 배 밝게 갈린다
-      const N = geo.attributes.normal, C = geo.attributes.color;
+      const N = geo.attributes.normal, C = geo.attributes.color, P = geo.attributes.position;
       for (let k = 0; k < N.count; k++) {
-        const x = N.getX(k), y = N.getY(k), z = N.getZ(k), f = (x * x * 0.6 + y * y * (y > 0 ? 1 : 0.35) + z * z * (z > 0 ? 0.7 : 0.5)) / (x * x + y * y + z * z);
+        const x = N.getX(k), y = N.getY(k), z = N.getZ(k), f = seatShade(P.getX(k), P.getY(k), P.getZ(k), z) * (x * x * 0.6 + y * y * (y > 0 ? 1 : 0.35) + z * z * (z > 0 ? 0.7 : 0.5)) / (x * x + y * y + z * z);
         C.setXYZ(k, C.getX(k) * f, C.getY(k) * f, C.getZ(k) * f);
       }
       for (const [key, w] of [['aSeat', 4], ['aLit', 2], ['aBowl', 1]]) geo.setAttribute(key, new THREE.InstancedBufferAttribute(new Float32Array(cap * w), w));
