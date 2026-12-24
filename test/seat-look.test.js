@@ -325,6 +325,30 @@ const jamsil = async () => {
 };
 const spots = (mesh, m4 = new THREE.Matrix4()) => Array.from({ length: mesh.count }, (_, k) => (mesh.getMatrixAt(k, m4), m4.elements[0] || m4.elements[2] ? new THREE.Vector3().setFromMatrixPosition(m4) : null)).filter(Boolean); // 크기 0 으로 숨긴 것은 뺀다
 
+test('잠실 밖 여덟 구장도 앞 난간 · 그물 기둥 · 더그아웃 · 지붕보 · 전광판 틀을 함께 쓰고, 끝 두 줄의 시야를 막지 않는다', async () => {
+  for (const p of BALLPARKS.filter((b) => b.id !== 'jamsil')) {
+    const m = buildVenueModel(p), g = m.geo, list = [], ray = new THREE.Raycaster(), roofs = g.tiers.filter((t) => t.canopy);
+    const sc = await buildScene(m, { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+    sc.group.updateMatrixWorld(true);
+    sc.group.traverse((o) => { if (o.name) list.push(o); });
+    const all = (re) => list.filter((o) => re.test(o.name));
+    for (const n of [/^rail_front_low/, /^dugout_edge/, /^dugout_rail/, /^dugout_bench/, /^board_frame$/, ...(roofs.length ? [/^roof_girder/] : [])]) assert.ok(all(n).length, `${p.id} ${n}`);
+    const low = g.tiers.reduce((a, b) => (b.curve === 'infield' && b.bands[0].d[0] < a.bands[0].d[0] ? b : a), g.tiers.find((t) => t.curve === 'infield')), b = low.bands[0], ends = spots(all(/^net_mast\.steel_dark$/)[0]);
+    assert.equal(ends.length, 2, p.id);
+    for (const v of ends) assert.ok(b.aisles.some((a) => { const q = g.pointAt(low.curve, a, b.d[0] - 0.15); return Math.hypot(q.x - v.x, q.z - v.z) < 0.05; }), `${p.id} 기둥이 좌석 앞에 섰다`);
+    const wood = all(/^(roof_|truss$)/);
+    for (const s of m.sections.filter((x) => roofs.some((t) => t.id === g.sections[x.id]?.tier))) for (const row of [s.rows.length - 2, s.rows.length - 1]) for (const seat of [0, s.rows[row] - 1]) {
+      const eye = new THREE.Vector3(...m.seatPosition(s.id, row, seat)); eye.y += 1.15;
+      for (const to of [[0, 1, 0], [0, 1.5, -18.4], [-70, 2, -70], [0, 4, -115], [70, 2, -70], [g.scoreboard.x, g.scoreboard.y + g.scoreboard.height / 2, g.scoreboard.z]]) {
+        const v = new THREE.Vector3(...to).sub(eye);
+        ray.set(eye, v.clone().normalize()); ray.far = Math.min(v.length(), 30);
+        const hit = ray.intersectObjects(wood, false)[0];
+        assert.ok(!hit, `${p.id} ${s.id} ${row + 1}열에서 ${to} 가 ${hit?.object.name} 에 가린다(${hit?.distance.toFixed(1)}m)`);
+      }
+    }
+  }
+});
+
 test('둘레의 의자 모형은 날아가는 도중에 놓고 치운다', async () => {
   const { m, sc, all } = await jamsil();
   const plastic = all(/^seat_.*seat_plastic$/), near = all(/^near$/)[0];
@@ -638,7 +662,7 @@ test('잠실에는 실물 모형이 놓이고 옛 모양은 없다', async (t) =
   const ring = (d) => { const P = Array.from({ length: 6001 }, (_, k) => g.pointAt('infield', k / 6000, d)); return (x, z) => P.some((p) => Math.hypot(p.x - x, p.z - z) < 0.08); };
   // 옛 모양의 꼭짓점이 놓이던 자리 [메시, 높이, 자리]
   const before = {
-    '앞 난간': ['steel', top + 0.04, ring(fw + 0.15)],
+    '앞 난간': ['conc', top + 0.04, ring(fw + 0.15)],
     '통로 손잡이': ['steel', b.y[0] + L.rise + 0.95, (x, z) => Math.hypot(x - q.x, z - q.z) < 0.1],
     '그물 기둥': ['steel', top + 5.6, ring(fw - 0.1)],
     '불펜 난간': ['steel', 1.6, (x, z) => Math.hypot(Math.abs(x) - 40.3 * Math.SQRT1_2, z + 21.7 * Math.SQRT1_2) < 0.1],

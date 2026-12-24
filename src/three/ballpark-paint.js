@@ -295,51 +295,7 @@ export function drawGround(model, size) {
 
 // ---- 글자 캔버스 ----
 
-// 전광판: 큰 굵은 글자 '홈팀  시각  원정팀', 아래에 팀 이름과 안내 한 줄
-export function drawBoard(ctx, W, H, signage) {
-  const [home, away] = (signage.title || '').split(/\s+vs\s+/i);
-  const lines = signage.lines ?? [];
-  const time = lines.join(' ').match(/\d{1,2}:\d{2}/)?.[0] ?? '';
-  ctx.fillStyle = '#03060c';
-  ctx.fillRect(0, 0, W, H);
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'center';
-  const u = H / 10, short = (t) => (t || '').split(/\s+/)[0];
-  if (away) {
-    const side = W * 0.36;
-    ctx.fillStyle = '#f2f6ff';
-    ctx.font = `700 ${u * 4.4}px ${NUM}`;
-    ctx.fillText(short(home), W * 0.21, u * 4.3, side);
-    ctx.fillText(short(away), W * 0.79, u * 4.3, side);
-    ctx.fillStyle = '#9fc4ff';
-    ctx.font = `700 ${u * 2.1}px ${NUM}`;
-    ctx.fillText(time || 'VS', W / 2, u * 4.3, W * 0.2);
-    ctx.fillStyle = '#8ea2c8';
-    ctx.font = `600 ${u * 0.95}px ${FONT}`;
-    ctx.fillText(home, W * 0.21, u * 7.4, side);
-    ctx.fillText(away, W * 0.79, u * 7.4, side);
-    ctx.fillStyle = '#5b9dff';
-    ctx.fillRect(W * 0.06, u * 6.5, W * 0.3, u * 0.14);
-    ctx.fillStyle = '#ffb238';
-    ctx.fillRect(W * 0.64, u * 6.5, W * 0.3, u * 0.14);
-  } else {
-    ctx.fillStyle = '#f2f6ff';
-    ctx.font = `800 ${u * 3.4}px ${FONT}`;
-    ctx.fillText(signage.title || '', W / 2, u * 4.4, W * 0.9);
-  }
-  ctx.fillStyle = '#c9d6f2';
-  ctx.font = `700 ${u * 0.95}px ${FONT}`;
-  ctx.fillText(lines.join('  ·  '), W / 2, u * 1.25, W * 0.9);
-  ctx.fillStyle = '#6f83ad';
-  ctx.font = `700 ${u * 0.8}px ${FONT}`;
-  ctx.fillText('미리뷰', W / 2, u * 9.0);
-  // LED 알갱이(가까이서만 보이게 옅게)
-  ctx.fillStyle = 'rgba(0,0,0,0.2)';
-  for (let x = 0; x < W; x += 4) ctx.fillRect(x, 0, 1, H);
-  for (let y = 0; y < H; y += 4) ctx.fillRect(0, y, W, 1);
-}
-
-// 잠실 전광판(2018 사진의 짜임): 위에 이닝 점수판과 볼 카운트, 양옆에 타순 자리, 가운데에 두 팀. 경기 전이라 이닝은 비고 이름 자리는 빈 칸이다(선수 이름 · 상표를 쓰지 않는다).
+// 전광판(잠실 2018 사진의 짜임, 아홉 구장이 함께 쓴다): 위에 이닝 점수판과 볼 카운트, 양옆에 타순 자리, 가운데에 두 팀. 경기 전이라 이닝은 비고 이름 자리는 빈 칸이다(선수 이름 · 상표를 쓰지 않는다).
 // 캔버스 아래 CLOCK 줄은 틀 위 시계의 그림이다. club(팀 이름) 은 구단 색
 export const CLOCK = 64;
 export function drawScoreboard(ctx, W, H, signage, club) {
@@ -456,20 +412,19 @@ export function paint(w, h, draw, repeat = true) {
 }
 
 
-// 담장·앞벽 패드: 어두운 청록 패드와 이음매(2.4m 마다 어두운 골 + 옆의 밝은 턱). 48m 를 한 장으로 되풀이한다.
-// plain: 외야 담장용 — 패드와 이음매만(광고는 adAtlas 판을 따로 붙인다). 아니면(내야 앞벽) 광고 다섯 장을 패드 위에 그린다(2048×128 — 광고 글자가 읽히게)
-// navy: 잠실 — 짙은 남색 완충재(광고는 따로 붙이므로 늘 plain 과 함께 쓴다)
-export const padTexture = (plain = false, navy = false) => paint(plain ? 1024 : 2048, plain ? 64 : 128, (x) => {
+// 담장·앞벽 패드: 짙은 남색 완충재와 이음매(2.4m 마다 어두운 골 + 옆의 밝은 턱). 48m 를 한 장으로 되풀이한다.
+// plain: 패드와 이음매만(광고는 adAtlas 를 따로 붙인다). 아니면(잠실 밖의 내야 앞벽) 광고 다섯을 패드 위에 찍는다(2048×128 — 광고 글자가 읽히게)
+export const padTexture = (plain = false) => paint(plain ? 1024 : 2048, plain ? 64 : 128, (x) => {
   if (!plain) x.scale(2, 2);
-  x.fillStyle = navy ? NAVY : '#081a26';
+  x.fillStyle = NAVY;
   x.fillRect(0, 0, 1024, 64);
   for (let i = 0; i < 20; i++) {
     x.fillStyle = 'rgba(0,0,0,0.5)';
     x.fillRect(i * 51.2, 0, 2, 64);
-    x.fillStyle = `rgba(150,200,210,${navy ? 0.2 : 0.08})`;
+    x.fillStyle = 'rgba(150,200,210,0.2)';
     x.fillRect(i * 51.2 + 2, 0, 1.5, 64);
   }
-  if (navy) { // 완충재의 두께: 윗변은 둥글어 빛을 받고 아래로 갈수록 가라앉는다
+  { // 완충재의 두께: 윗변은 둥글어 빛을 받고 아래로 갈수록 가라앉는다
     const v = x.createLinearGradient(0, 0, 0, 64);
     [[0, 'rgba(170,190,230,0.22)'], [0.1, 'rgba(170,190,230,0)'], [0.85, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.4)']].forEach((c) => v.addColorStop(...c));
     x.fillStyle = v;
@@ -485,7 +440,7 @@ export const padTexture = (plain = false, navy = false) => paint(plain ? 1024 : 
     for (let i = 0; i < 70; i++) { x.strokeStyle = `rgba(190,200,225,${0.05 + 0.12 * rnd()})`; x.lineWidth = 0.4 + 0.5 * rnd(); const X = rnd() * 1024, Y = 14 + 46 * rnd(); x.beginPath(); x.moveTo(X, Y); x.lineTo(X + 10 * rnd() - 5, Y + 6 * rnd() - 3); x.stroke(); }
   }
   if (plain) return;
-  const m = 1024 / 48, ads = adCanvas();
+  const m = 1024 / 48, ads = adCanvas(true);
   [[2.5, 0], [12.5, 3], [22.5, 5], [32.5, 6], [42, 1]].forEach(([at, k]) => x.drawImage(ads, (k % 2) * 1024, Math.floor(k / 2) * 256, 1024, 256, at * m, 9, 5.2 * m, 46));
 });
 
