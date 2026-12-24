@@ -44,7 +44,7 @@ const KIND = {
   strip: ['glow', new THREE.Color(1.5, 1.62, 1.9)],
   cream: ['conc', color('#6a675d')], stair: ['conc', color('#1f2126')], stairFace: ['conc', color('#2a2d34')], hall: ['conc', color('#1f2126')], // 잠실의 크림색 콘크리트 벽과 그 계단, 벽 구멍 안쪽(바깥벽의 절반 밝기 — 콘크리트 색은 제곱근으로 옮겨진다)
 };
-const HUT = new THREE.Color(0.01, 0.0105, 0.012); // 수원 1루 폴 뒤 구조물: 폭과 깊이를 사진으로 못 재 어둡고 단순하게
+const HUT = new THREE.Color(0.01, 0.0105, 0.012); // 수원 1루 폴 뒤 매점의 안쪽: 폭과 깊이를 사진으로 못 재 어둡고 단순하게
 const FASCIA = new THREE.Color(0.018, 0.02, 0.025); // 폴 옆으로 이어지는 지붕 앞 테: 밤 사진에서 하늘보다 어둡다
 const CURB = new THREE.Color(0.005, 0.0055, 0.007), ROOF_LIP = new THREE.Color(0.045, 0.049, 0.057); // 잠실 외야 테의 난간(위에서 보면 구장을 닫는 어두운 선) · 지붕 앞 테의 윗선. 탑 빛을 받지 않는다
 const TOWER_LEG = [0.42, 0.28]; // 지붕 위 탑 다리의 밝기(등 바로 밑 → 지붕). 밤 사진에서 다리는 옆 하늘보다 화면 값 50 쯤 밝다
@@ -1577,14 +1577,38 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
     if (fill) { // 이은 토막은 스탠드 반복문이 그렸다 — 여기서는 담장과 첫 줄 앞벽 사이 바닥과 토막 사이 벽만
       const front = (u) => { const b = fill.find((f) => u <= f.tier.spans[0][1] + 1e-6).tier; return F(b.curve, u, b.bands[0].d[0] - 0.3, 0); };
       for (let i = 0; i + 1 < line.length; i++) M.conc.flat(lift(line[i], y0), lift(line[i + 1], y0), lift(front(us[i + 1]), y0), lift(front(us[i]), y0), up, KIND.walk[1]);
-      endWall(fill[0].tier, fill[0].tier.spans[0][1], 1, KIND.end[1]);
       if (fill[2]) endWall(fill[2].tier, fill[2].tier.spans[0][0], -1, KIND.end[1]);
+      else endWall(O, outfield, e ? 1 : -1, KIND.end[1]); // 사직: 한 단 높은 외야의 옆면
+      // 뒤 통로: 짧은 토막의 뒷벽에서 바깥 난간까지 한 바닥으로 메운다. 외야 토막의 테(RIM) 앞에서 멎는다
+      const [A, B] = fill, end = B.tier.spans[0][1], yT = (u) => mix(A.tier.back.y, (fill[2] ?? A).tier.back.y, u) + WALL, R = (u, d, y) => F(`rim${e}`, u, d, y);
+      for (const { tier: b } of [A, B]) for (let k = 0; k < 4; k++) {
+        const [u, v] = [k, k + 1].map((i) => mix(b.spans[0][0], b.spans[0][1], i / 4)), S = (t, y) => F(b.curve, t, b.back.d, y), q = g.pointAt(`rim${e}`, (u + v) / 2, 0), out = [q.nx, 0, q.nz], inn = [-q.nx, 0, -q.nz], w = 1; // w: 난간벽 높이
+        M.deck.flat(S(u, yT(u)), S(v, yT(v)), R(v, 0, yT(v)), R(u, 0, yT(u)), up, KIND.deck[1], [[u * 8, 0.3], [v * 8, 0.3], [v * 8, 1], [u * 8, 1]]);
+        if (b === B.tier) M.conc.flat(S(u, b.back.y), S(v, b.back.y), S(v, yT(v)), S(u, yT(u)), inn, KIND.wall[1]);
+        M.conc.flat(R(u, 0, yT(u)), R(v, 0, yT(v)), R(v, 0, yT(v) + w), R(u, 0, yT(u) + w), inn, KIND.wall[1]);
+        M.conc.flat(R(u, 0, yT(u) + w), R(v, 0, yT(v) + w), R(v, TH, yT(v) + w), R(u, TH, yT(u) + w), up, KIND.cap[1]);
+        M.face.flat(R(u, TH, 0), R(v, TH, 0), R(v, TH, yT(v) + w), R(u, TH, yT(u) + w), out, KIND.facade[1]);
+      }
+      const m = B.tier.spans[0][0], Z = (d, y) => F(B.tier.curve, m, d, y), q = g.pointAt(B.tier.curve, m, 0), z = g.pointAt(B.tier.curve, m - 0.02, 0), l = Math.hypot(z.x - q.x, z.z - q.z);
+      M.conc.flat(Z(B.tier.back.d, B.tier.back.y), Z(A.tier.back.d, B.tier.back.y), Z(A.tier.back.d, yT(m)), Z(B.tier.back.d, yT(m)), [(z.x - q.x) / l, 0, (z.z - q.z) / l], KIND.wall[1]); // 줄 수가 줄어드는 자리에서 통로 바닥 밑이 비어 보이지 않게 막는 옆벽
+      if (fill[2]) M.conc.tri(F(B.tier.curve, end, B.tier.back.d, yT(end)), R(end, 0, yT(end)), F(B.tier.curve, end, fill[2].tier.back.d + RIM, yT(end)), up, KIND.wall[1]); // 통로 끝과 외야 토막 옆면 사이의 쐐기
     } else for (let i = 0; i + 1 < line.length; i++) {
-      for (let r = 0; r < 4; r++) M.conc.flat(G(i, r / 4), G(i + 1, r / 4), G(i + 1, (r + 1) / 4), G(i, (r + 1) / 4), up, KIND[pe.lawn && e ? 'lawn' : 'walk'][1]);
-      const u = (us[i] + us[i + 1]) / 2, q = g.pointAt(curve, u, 0), out = [q.nx, 0, q.nz], P = (k, d, y) => F(curve, us[k], d, y), T = yB + 1.1;
-      M.conc.flat(P(i, 0, yB), P(i + 1, 0, yB), P(i + 1, 0, T), P(i, 0, T), out.map((v) => -v), KIND.wall[1]);
-      M.conc.flat(P(i, 0, T), P(i + 1, 0, T), P(i + 1, TH, T), P(i, TH, T), up, KIND.cap[1]);
-      M.face.flat(P(i, TH, T), P(i + 1, TH, T), P(i + 1, TH, 0), P(i, TH, 0), out, KIND.facade[1]);
+      // 바닥은 두 단: 담장을 따라 외야로 오르는 앞 통로와 한 단 높은 뒤 통로. 사이의 옹벽 위에 난간, 1층 쪽 옹벽에 어두운 출입구 하나(창원 · 대구 사진의 꼴. 문 안쪽은 짐작이라 검게만). 이음 줄은 외야 테 위 길과 같은 재질
+      const W = (k, y) => lift(G(k, 0.45), y), yF = (k) => mix(y0, yO, us[k]), yU = (k) => mix(Math.min(yB, lowest.back.y / 2), yB, us[k]), [ua, ub] = [len[i] / 3, len[i + 1] / 3], q0 = g.pointAt(curve, (us[i] + us[i + 1]) / 2, 0), face = [-q0.nx, 0, -q0.nz], hR = 0.95;
+      M.deck.flat(lift(line[i], yF(i)), lift(line[i + 1], yF(i + 1)), W(i + 1, yF(i + 1)), W(i, yF(i)), up, KIND.deck[1], [[ua, 0.85], [ub, 0.85], [ub, 0.1], [ua, 0.1]]);
+      if (pe.lawn && e) M.conc.flat(W(i, yU(i)), W(i + 1, yU(i + 1)), lift(G(i + 1, 1), yU(i + 1)), lift(G(i, 1), yU(i)), up, KIND.lawn[1]);
+      else M.deck.flat(W(i, yU(i)), W(i + 1, yU(i + 1)), lift(G(i + 1, 1), yU(i + 1)), lift(G(i, 1), yU(i)), up, KIND.deck[1], [[ua, 0.85], [ub, 0.85], [ub, 0.1], [ua, 0.1]]);
+      M.conc.flat(W(i, yF(i)), W(i + 1, yF(i + 1)), W(i + 1, yU(i + 1)), W(i, yU(i)), face, KIND.wall[1]);
+      for (const h of [0.5, hR]) M.steel.beam(W(i, yU(i) + h), W(i + 1, yU(i + 1) + h), h === hR ? 0.07 : 0.04, KIND.rail[1]);
+      if (!(i % 2)) M.steel.beam(W(i, yU(i)), W(i, yU(i) + hR), 0.05, KIND.rail[1]);
+      if (us[i] < 0.2 && us[i + 1] >= 0.2) {
+        const c = W(i, 0), b = W(i + 1, 0), l = Math.hypot(b[0] - c[0], b[2] - c[2]), X = (s, y) => [c[0] + ((b[0] - c[0]) * s) / l - q0.nx * 0.05, y, c[2] + ((b[2] - c[2]) * s) / l - q0.nz * 0.05], h = Math.min(2.2, yU(i) - yF(i) - 0.25);
+        M.conc.flat(X(l / 2 - 0.8, yF(i)), X(l / 2 + 0.8, yF(i)), X(l / 2 + 0.8, yF(i) + h), X(l / 2 - 0.8, yF(i) + h), face, KIND.screen[1]);
+      }
+      const u = (us[i] + us[i + 1]) / 2, q = g.pointAt(curve, u, 0), out = [q.nx, 0, q.nz], P = (k, d, y) => F(curve, us[k], d, y), T = 1.1;
+      M.conc.flat(P(i, 0, yU(i)), P(i + 1, 0, yU(i + 1)), P(i + 1, 0, yU(i + 1) + T), P(i, 0, yU(i) + T), out.map((v) => -v), KIND.wall[1]);
+      M.conc.flat(P(i, 0, yU(i) + T), P(i + 1, 0, yU(i + 1) + T), P(i + 1, TH, yU(i + 1) + T), P(i, TH, yU(i) + T), up, KIND.cap[1]);
+      M.face.flat(P(i, TH, yU(i) + T), P(i + 1, TH, yU(i + 1) + T), P(i + 1, TH, 0), P(i, TH, 0), out, KIND.facade[1]);
     }
     for (let i = 0; i + 1 < wall.length; i++) {
       const [[a, ya], [b, yb]] = [wall[i], wall[i + 1]], l = Math.hypot(b[0] - a[0], b[2] - a[2]);
@@ -1599,7 +1623,13 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
     const a = F('infield', e, 0, 0), b = F('outfield', e, 0, 0), l = Math.hypot(b[0] - a[0], b[2] - a[2]), ux = (b[0] - a[0]) / l, uz = (b[2] - a[2]) / l, sd = Math.sign(uz * a[0] - ux * a[2]); // 폴 옆 가로 토막과 그 그라운드 쪽
     const inn = [-uz * sd, 0, ux * sd], D = (k, y) => [a[0] + ux * (l / 2 + k) + inn[0] * 0.04, y, a[2] + uz * (l / 2 + k) + inn[2] * 0.04];
     if (pe.door) M.conc.flat(D(-0.8, 0.05), D(0.8, 0.05), D(0.8, 2.3), D(-0.8, 2.3), inn, KIND.screen[1]);
-    if (pe.hut && e) { const q = g.pointAt(curve, 0.55, -9); M.face.box(q.x, 3.4, q.z, 4.5, 3.4, 2.5, Math.atan2(q.nx, q.nz), HUT); M.face.box(q.x, 6.7, q.z, 4.8, 0.12, 2.8, Math.atan2(q.nx, q.nz), HUT); }
+    if (pe.hut && e) { // 뒤 통로 위의 앞이 트인 매점: 얇은 지붕 · 기둥 넷 · 낮은 판매대 · 어두운 안쪽
+      const q = g.pointAt(curve, 0.55, -4), yaw = Math.atan2(q.nx, q.nz), P = (s, d, y) => [q.x + q.nz * s + q.nx * d, yB + y, q.z - q.nx * s + q.nz * d], box = (d, y, hx, hy, hz, col) => M.face.box(...P(0, d, y), hx, hy, hz, yaw, col);
+      box(1.1, 1.4, 4.4, 1.4, 1.2, HUT);
+      box(-0.3, 2.9, 4.9, 0.12, 2.9, HUT);
+      box(-1.6, 0.5, 3.8, 0.5, 0.12, KIND.end[1]);
+      for (const s of [-4.5, -1.5, 1.5, 4.5]) M.steel.beam(P(s, -2.8, 0), P(s, -2.8, 2.8), 0.16, KIND.rail[1]);
+    }
   }
   // ---- 구장마다 실물에서 가장 눈에 띄는 구조물(평가서 7). 실물 사진으로 확인한 것만 ----
   let roofRet = null; // 고유 지붕을 전체 보기에서 걷는 정도(0 덮음 ~ 1 걷음) — update 가 domeK 를 따라 움직인다

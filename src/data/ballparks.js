@@ -286,7 +286,7 @@ export const BALLPARKS = [
       left: 98, leftCenter: 115, center: 120, rightCenter: 115, right: 98,
       fenceHeight: 4, fenceStyle: 'smooth', highWalls: [], turf: 'grass',
     },
-    poleEnd: { seats: [1, 0], wall: '#4c4f55', hut: true },
+    poleEnd: { seats: [0.85, 0], wall: '#4c4f55', hut: true },
     foul: { wHome: 16, wPole: 4.5, fillet: 15 },
     tiers: [
       {

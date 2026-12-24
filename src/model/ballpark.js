@@ -438,7 +438,7 @@ function fillCorner(data, curves, c, lower, out) {
     return m;
   };
   const pole = P('outfield', c.e), mid = data.poleEnd.level ? 1 : cv.t[cv.x.reduce((b, x, i) => (Math.hypot(x - pole.x, cv.z[i] - pole.z) < Math.hypot(cv.x[b] - pole.x, cv.z[b] - pole.z) ? i : b), 0)];
-  const made = [[0, mid / 2, 0, Math.round(lower.rows * data.poleEnd.seats[c.e])], [mid / 2, mid, 0, Math.round(lower.rows * data.poleEnd.seats[c.e] * 0.7)], [mid, 1, 1, out.rows]].filter(([t0, t1]) => t1 > t0).map(([t0, t1, k, last]) => {
+  const made = [[0, mid / 2, 0, Math.round(lower.rows * data.poleEnd.seats[c.e])], [mid / 2, mid, 0, Math.round(lower.rows * data.poleEnd.seats[c.e] * 0.64)], [mid, 1, 1, out.rows]].filter(([t0, t1]) => t1 > t0).map(([t0, t1, k, last]) => {
     const tier = T[k], skip = Math.max(0, Math.ceil((deep(t0, t1) + 0.5 - (tier.offset - tier.rowDepth / 2)) / tier.rowDepth));
     return layout({ ...data, tiers: [{ ...tier, id: `${name}-${t0 ? (k ? 'c' : 'b') : 'a'}`, curve: name, span: [t0, t1], gaps: [], canopy: null, lift: null, sectionWidth: 7, levels: [name, name, name],
       offset: tier.offset + skip * tier.rowDepth, baseY: tier.baseY + skip * tier.rowDepth * Math.tan(tier.rake * D2R), rowBands: tier.rowBands.map((b) => b - skip) }] }, curves, [last - skip]);
@@ -583,6 +583,7 @@ export function buildBallpark(data) {
       curves[curve] = joinCurve(pointAt('infield', end(lower), lower.back.d), pointAt('outfield', end(out), out.back.d));
       const c = { curve, e, infield: end(lower), outfield: end(out), tier: out.id, fill: null };
       if (data.poleEnd?.seats?.[e]) c.fill = fillCorner(data, curves, c, lower, out);
+      if (c.fill) curves[`rim${e}`] = joinCurve(pointAt('infield', c.infield, lower.back.d), pointAt('outfield', c.outfield, out.back.d + 8)); // 이은 토막 뒤 통로의 바깥 난간 — 토막마다 줄 수가 달라 꺾이는 뒷선을 1층 뒷벽에서 외야 테 바깥까지 한 선으로 감싼다
       return c;
     });
   }
