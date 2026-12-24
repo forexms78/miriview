@@ -943,7 +943,7 @@ test('구역 보기: 고른 구역은 모두 가까운 의자다 — 먼 의자�
       let hidden = 0;
       for (let i = s.firstSeatIndex; i < s.firstSeatIndex + s.seatCount; i++) { chairs.getMatrixAt(i, mat); hidden += mat.determinant() === 0; }
       assert.equal(hidden, s.seatCount, `${id} ${s.id}`);
-      assert.ok(near.count <= 1024, `${id} ${s.id} 가까운 의자 ${near.count}개`); // 하나에 128삼각형 — 구역 보기의 한 장이 느려진다
+      assert.ok(near.count <= 768, `${id} ${s.id} 가까운 의자 ${near.count}개`); // 하나에 128삼각형 — 구역 보기의 한 장이 느려진다
     }
   }
 });
