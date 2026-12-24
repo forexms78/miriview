@@ -98,11 +98,14 @@ export const CAP = { near: 160, mid: 1100 }; // 한 번에 놓는 좌석 수의 
 
 // 가까운 의자. chairs = 모든 좌석의 인스턴스 메시(aSeat · aLit · instanceColor 를 여기서 옮겨 온다), mats = { seat_plastic: 좌석 셰이더, steel, plate }
 // place(내 좌석 번호) 는 메시를 새로 만들지 않고 값만 바꾸며, 지금 의자를 숨길 좌석 번호를 돌려준다(-1 이면 모두 치운다). 좌석 상태가 바뀌면 같은 번호로 다시 부른다
-// 좌석 시야의 가까운 의자가 고른 색 한 면으로 읽히지 않게 꼭짓점 색에 굽는 그늘(자리 x y z · 법선 z): 판과 등받이가 만나는 골 · 팔걸이 밑과 옆 의자 쪽 · 등 뒤 아래가 그늘지고, 둥글게 말린 등받이 테가 빛을 받는다. 등 뒤는 그라운드의 되쏨으로 조금 뜬다(홈 뒤 자리는 앞 의자의 등만 보인다)
-export function seatShade(x, y, z, nz) {
-  const { smoothstep: ss, lerp } = THREE.MathUtils;
-  const nook = lerp(0.2, 1, ss(Math.hypot(y - 0.45, z + 0.15), 0.02, 0.3)) * (1 - 0.55 * ss(Math.abs(x), 0.08, 0.22) * (1 - ss(y, 0.5, 0.7)));
-  return lerp(nook, 2.1 * lerp(0.45, 1, ss(y, 0.35, 0.8)), ss(-nz, 0.3, 0.7)) * (1 + 0.7 * ss(y, 0.52, 0.6) * (1 - ss(Math.abs(nz), 0.45, 0.9)));
+// 좌석 시야의 앞 의자가 고른 색 한 면으로 읽히지 않게 꼭짓점마다 굽는 그늘 aShade(밝기 배수 - 1, 좌석 셰이더가 16m 안에서만 건다): 판과 등받이가 만나는 골 · 팔걸이 밑과 옆 의자 쪽 · 등 뒤 아래가 그늘지고, 둥글게 말린 등받이 테가 빛을 받는다. 등 뒤는 그라운드의 되쏨으로 조금 뜬다(홈 뒤 자리는 앞 의자의 등만 보인다)
+export function seatShade(geo) {
+  const { smoothstep: ss, lerp } = THREE.MathUtils, { position: P, normal: N } = geo.attributes;
+  return geo.setAttribute('aShade', new THREE.Float32BufferAttribute(Array.from({ length: P.count }, (_, k) => {
+    const x = Math.abs(P.getX(k)), y = P.getY(k), nz = N.getZ(k);
+    const nook = lerp(0.2, 1, ss(Math.hypot(y - 0.45, P.getZ(k) + 0.15), 0.02, 0.3)) * (1 - 0.55 * ss(x, 0.08, 0.22) * (1 - ss(y, 0.5, 0.7)));
+    return lerp(nook, 2.1 * lerp(0.45, 1, ss(y, 0.35, 0.8)), ss(-nz, 0.3, 0.7)) * (1 + 0.7 * ss(y, 0.52, 0.6) * (1 - ss(Math.abs(nz), 0.45, 0.9))) - 1;
+  }), 1));
 }
 
 export function kitSeats(kit, model, chairs, mats) {
@@ -116,11 +119,12 @@ export function kitSeats(kit, model, chairs, mats) {
     mesh.name = part.name;
     if (m === 'seat_plastic') {
       // 좌석 셰이더는 꼭짓점 색에 구운 면 밝기(윗면 1 · 앞 0.7 · 옆 0.6 · 뒤 0.5 · 밑 0.35 — chairGeometry 와 같다)를 읽는다. 없으면 12m 밖의 지금 의자보다 두 배 밝게 갈린다
-      const N = geo.attributes.normal, C = geo.attributes.color, P = geo.attributes.position;
+      const N = geo.attributes.normal, C = geo.attributes.color;
       for (let k = 0; k < N.count; k++) {
-        const x = N.getX(k), y = N.getY(k), z = N.getZ(k), f = seatShade(P.getX(k), P.getY(k), P.getZ(k), z) * (x * x * 0.6 + y * y * (y > 0 ? 1 : 0.35) + z * z * (z > 0 ? 0.7 : 0.5)) / (x * x + y * y + z * z);
+        const x = N.getX(k), y = N.getY(k), z = N.getZ(k), f = (x * x * 0.6 + y * y * (y > 0 ? 1 : 0.35) + z * z * (z > 0 ? 0.7 : 0.5)) / (x * x + y * y + z * z);
         C.setXYZ(k, C.getX(k) * f, C.getY(k) * f, C.getZ(k) * f);
       }
+      seatShade(geo);
       for (const [key, w] of [['aSeat', 4], ['aLit', 2], ['aBowl', 1]]) geo.setAttribute(key, new THREE.InstancedBufferAttribute(new Float32Array(cap * w), w));
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     }
@@ -203,7 +207,7 @@ export function kitRails(kit, g, mats, vomitory) {
 // 조명탑(mats = { steel, concrete, lamp }): 지붕 위(on)는 강철 격자, 외야는 콘크리트 기둥 셋(모형 아래 끝 -17 에서 땅까지 잇는다). lamps = 장면의 램프 자리 { x, z, base, H, yaw, on }
 // 지붕 위 탑의 다리는 7.6m 라 격자 가운데가 지붕에서 7.5m 다 — 빛 번짐 · 스포트도 towerY 를 쓴다
 export const towerY = (l) => (l.on ? l.base + 7.5 : l.H);
-const ROOF = [1, 2, 3, 4, 9, 10, 11, 12, 13, 14, 18, 19, 20, 21, 22, 23, 27, 28, 29, 30].flatMap((k) => [1.19, 0.49, -0.21, -0.91].map((y) => [-11 + (k + 0.5) * 0.6875, y, 0.3]));
+export const ROOF = [1, 2, 3, 4, 9, 10, 11, 12, 13, 14, 18, 19, 20, 21, 22, 23, 27, 28, 29, 30].flatMap((k) => [1.19, 0.49, -0.21, -0.91].map((y) => [-11 + (k + 0.5) * 0.6875, y, 0.3]));
 const UP = [0, 1, 2, 3, 4, 5, 8.7, 9.7, 10.7, 11.7, 12.7, 13.7, 17.5, 18.5, 19.5, 20.5, 21.5, 26.4, 27.4, 28.4, 29.4, 30.4, 31.4];
 const OUT = [[0.23, UP], [-0.45, [...UP, 6, 7, 8, 23.4, 24.4, 25.4]]].flatMap(([y, ks]) => ks.map((k) => [-10.68 + 0.69 * k, y, 0.33]));
 // 지붕 위 탑의 다리 자리와 격자 틀 바로 밑. 모형의 다리(0.36m 네모기둥)는 틀 밑에서 끊고, 그 아래는 장면이 격자로 세운다
