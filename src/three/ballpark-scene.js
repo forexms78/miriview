@@ -3415,7 +3415,7 @@ if (vThick < 2.0) {
       ribbonTex.needsUpdate = true;
     },
 
-    view(mode, p, aspect) {
+    view(mode, p, aspect, clear = 1) { // clear: 옆 패널이 덮고 남은 폭의 몫(구역 보기)
       const s = model.sectionById[p.sectionId];
       if (!s || s.kind !== 'seats') return null;
       if (mode === 'seat') {
@@ -3489,11 +3489,14 @@ if (vThick < 2.0) {
       const across = (sg, x0, z0) => { const [x, z] = at(sg), ux = (cx - x) / hd, uz = (cz - z) / hd, a = x0 - x, b = z0 - z, f = a * ux + b * uz; return f > 0.3 ? (b * ux - a * uz) / f / (th * aspect) : 9; };
       const seen = (sg) => g.foulPoles.filter((fp) => { const [x, z] = at(sg); return Math.hypot(fp.x - x, fp.z - z) < 32; }).map((fp) => across(sg, fp.x, fp.z)).filter((v) => Math.abs(v) < 1.2);
       let turn = sg1, pan = 0;
-      // 아래층 끝 구역(inner), 가로 화면: 끝 좌석을 화면 끝(0.99)에 붙인다 — 폴대와 그 옆의 빈 모서리(스탠드 끝의 계단과 벽)가 통째로 화면 밖으로 빠지고 안쪽 스탠드가 화면을 채운다
-      const edge = inner && aspect >= 1.2 && [...Array(25).keys()].map((k) => (k % 2 ? 1 : -1) * Math.ceil(k / 2)).map((k) => { // 덜 도는 것부터: 0 · 3° · −3° · 6° …
+      // 아래층 끝 구역(inner), 가로 화면: 끝 좌석을 화면 끝 가까이(0.94 — 의자가 다 들어오고 누를 여유가 남는다) 붙인다 — 폴대와 그 옆의 빈 모서리(스탠드 끝의 계단과 벽)가 화면 밖으로 빠지고 안쪽 스탠드가 화면을 채운다.
+      // 옆 패널이 열리면 남은 폭(clear)의 끝에 맞춘다. 폴대를 다 못 빼면 화면 끝(0.86)에 걸치게 둔다 — 좌석이 다 보이는 쪽이 먼저다
+      const w = th * aspect, tilt = (v, q) => (v + q) / (1 - v * q * w * w); // 바깥(+)으로 q 만큼 비켜 겨눈 뒤의 화면 자리
+      const turns = inner && aspect >= 1.2 ? [...Array(25).keys()].map((k) => (k % 2 ? 1 : -1) * Math.ceil(k / 2)).map((k) => { // 덜 도는 것부터: 0 · 3° · −3° · 6° …
         const sg = sg1 + (k * 3 * D2R) / SIDE, far = Math.max(...s.rows.flatMap((n, r) => [0, n - 1].map((q) => { const e = model.seatPosition(s.id, r, q); return across(sg, e[0], e[2]) * sg1; })));
-        return [sg, -sg1 * THREE.MathUtils.clamp(0.99 - far, 0, 0.56)];
-      }).find(([sg, p]) => seen(sg).every((v) => Math.abs(v - p) > 1.02));
+        const q = THREE.MathUtils.clamp((0.94 * clear - far) / (1 + 0.94 * clear * far * w * w), 0, 0.56);
+        return [sg, -sg1 * q, Math.min(...seen(sg).map((v) => Math.abs(tilt(v * sg1, q))), 9)];
+      }) : [], edge = turns.find((t) => t[2] > 1.02) ?? turns.find((t) => t[2] > 0.86);
       if (edge) [turn, pan] = edge;
       else if (seen(sg1).some((v) => Math.abs(v) < 0.86)) for (let k = -12, best = 1.6; k <= 12; k++) for (let p = -0.24; p < 0.25; p += 0.04) {
         const cost = Math.abs(k) / 12 + Math.abs(p) / 0.48, sg = sg1 + (k * 3 * D2R) / SIDE;
