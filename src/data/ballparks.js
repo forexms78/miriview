@@ -184,8 +184,9 @@ export const BALLPARKS = [
       { zoneId: 'naver', tier: 'L', band: 1, from: 0.38, to: 0.62 },
       { zoneId: 'dark', tier: 'L', from: 0.2, to: 0.8 },
     ],
-    // 의자 색: 회색(2015 실내 사진 — Commons 'Gocheok Sky Dome interior'). 버건디·다크버건디석은 등급 이름일 뿐 의자 색 미확인 — 회색을 쓴다. 밤 화면의 밝기는 장면의 무채색 상한(GRAY_L_MAX)이 내린다
-    seatColors: [{ color: '#8b9098' }],
+    // 의자 색: 푸른 기 도는 옅은 청회색(2017 · 2018 · 2019 실내 사진 — Commons 'Gocheok Sky Dome (36530170325)' · 'Cheer Nexen Heroes in Gocheok Dome 2018' · 'Gocheok Sky Dome inside WBSC Premier 12 2019': 색상 185~220도, 채도 0.1~0.23).
+    // 버건디·다크버건디석은 등급 이름일 뿐 의자는 어디나 한 색이다. 명도는 그라운드보다 밝은 판으로 뜨지 않게 사진보다 낮춘 값이고, 2020년 뒤 사진은 확인하지 못했다
+    seatColors: [{ color: '#698799' }],
     scoreboard: { at: 0.5, width: 22.4, height: 7.7 },
     lights: { count: 0 },
     games: [
