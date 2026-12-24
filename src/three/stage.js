@@ -258,6 +258,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   let mode = 'preview', payload = {};
   let view = null; // sc.view() 결과(section·seat)
   let look = null; // 눈높이 시야 {yaw0, pitch0, yaw, pitch}
+  let aimed = 1; // 좌석 시선을 잡을 때의 화면 비율
   const orbit = { az: OVERVIEW0.azimuth, az0: OVERVIEW0.azimuth, el: OVERVIEW0.elevation, el0: OVERVIEW0.elevation, zoom: 1, lift: LIFT, fits: null, sx: null, sy: null, target: new THREE.Vector3() };
   let anim = null; // {from:{pos,target,fov}, t0, dur}
   const curTarget = new THREE.Vector3();
@@ -441,7 +442,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     view = null;
     look = null;
     if (mode === 'seat') {
-      view = sc.view('seat', payload, camera.aspect);
+      view = sc.view('seat', payload, (aimed = camera.aspect));
       if (!view) mode = 'section';
     }
     if (mode === 'section') {
@@ -660,6 +661,13 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     // 구역 보기는 화면 폭에 맞춰 거리를 정하므로 다시 구한다
     if (sc && mode === 'section' && view && !look) {
       view = sc.view('section', payload, sectionAspect(), 1 - (insets.left + insets.right) / width) ?? view;
+      if (!anim) applyPose(restPose());
+    }
+    // 휴대폰을 돌리거나 폴더블을 접으면 좌석 시선도 그 모양에 맞춰 다시 잡는다(둘러보던 만큼은 그대로). 세로 화면은 비율마다 시선이 다르다 — 주소창이 접히는 작은 변화는 넘긴다
+    if (sc && mode === 'seat' && look && Math.min(aimed, camera.aspect) < 1 && Math.abs(camera.aspect / aimed - 1) > 0.05) {
+      view = sc.view('seat', payload, (aimed = camera.aspect)) ?? view;
+      const d = v3(view.target).sub(v3(view.position));
+      Object.assign(look, { yaw0: Math.atan2(d.x, d.z), pitch0: Math.atan2(d.y, Math.hypot(d.x, d.z)) });
       if (!anim) applyPose(restPose());
     }
   }

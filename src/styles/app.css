@@ -661,6 +661,13 @@ dialog::backdrop { background: var(--shade); -webkit-backdrop-filter: blur(6px);
 }
 
 /* 손가락으로 누르는 화면은 좌석 칸의 누르는 자리를 24px 로 — 칸 색은 그대로 두고 사이 틈을 누르는 자리로 쓴다 */
+@media (max-width: 440px) {
+  #actions:has(.btn.primary .est) [data-panel="cart"] .t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* 값에 '예상'이 붙으면 담기 단추가 화면 밖으로 밀린다 — 내 좌석은 아이콘과 수만 */
+}
+@media (max-width: 380px) { /* 폭 360 휴대폰: 여섯 자리 값까지 한 줄에 */
+  #actions:has(.btn.primary) [data-panel="cart"] .t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #actions .btn.split { padding: 0 12px; gap: 9px; }
+}
 @media (pointer: coarse), (max-width: 640px) {
   .seat-grid, .cells { gap: 0; }
   .seat-grid .cell { --hit: max(24px, var(--size)); width: var(--hit); height: var(--hit); padding: calc((var(--hit) - var(--size)) / 2); background-clip: content-box; }

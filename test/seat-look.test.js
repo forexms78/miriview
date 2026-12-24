@@ -1040,6 +1040,14 @@ test('아홉 구장 내야의 어느 줄에 앉아도 홈플레이트가 화면 
       if (home.applyMatrix4(cam.matrixWorldInverse).z < 0) { const y = 0.5 - home.applyMatrix4(cam.projectionMatrix).y / 2; if (y > 0.77 && Math.abs(home.x) < 1) low.push(`${s.id} ${row + 1}열 ${y.toFixed(2)}`); }
     }
     assert.deepEqual(low, [], id);
+    // 세로 휴대폰: 외야까지 모든 구역의 양 끝자리에서 홈이 화면 안(반폭의 85%)에 있다
+    const tall = new THREE.PerspectiveCamera(58, 390 / 844, 0.1, 5000), out = [];
+    for (const s of m.sections) if (s.kind === 'seats') for (const row of [0, s.rows.length - 1]) for (const seat of [0, s.rows[row] - 1]) {
+      const v = sc.view('seat', { sectionId: s.id, row, seat }, 390 / 844);
+      tall.fov = v.fov; tall.updateProjectionMatrix(); tall.position.set(...v.position); tall.lookAt(...v.target); tall.updateMatrixWorld();
+      const home = new THREE.Vector3().project(tall); if (home.z > 1 || Math.abs(home.x) > 0.85 || home.y < -0.6) out.push(`${s.id} ${row + 1}열 ${home.x.toFixed(2)} ${home.y.toFixed(2)}`);
+    }
+    assert.deepEqual(out, [], id);
     sc.dispose();
   }
 });

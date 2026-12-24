@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAP, MID, loadKit, loadPlayers, kitPlayers, lineup, kitSeats, seatShade, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, kitDugout, railFits, towerY, ROOF, LEG_X, LEG_TOP } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
-import { carPark, grove, jamsilAround, jamsilBlocks, jamsilOpen, jamsilRoad, parked } from './jamsil-around.js';
+import { carPark, grove, jamsilAround, jamsilBlocks, jamsilOpen, jamsilRoad } from './jamsil-around.js';
 import { townAround, townPlan } from './town-around.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
 import { drawGround, drawScoreboard, CLOCK, drawRibbon, drawWord, paint, padTexture, adAtlas, towerAds, rimAds, AD_COUNT, roomTexture, lampTexture, blockPlates, NUM, NAVY, TRACK_SEAT, PEN } from './ballpark-paint.js';
@@ -1008,7 +1008,7 @@ float underEave(vec3 w, float D, float eye, vec4 e) {
   const softAt = (u) => { const i = Math.floor(u), w = u - i; return soft[((i % NA) + NA) % NA] * (1 - w) + soft[(((i + 1) % NA) + NA) % NA] * w; };
   const round = (u, off) => { const a = (u / NA) * TAU, r = softAt(u) + off; return [center[0] + Math.sin(a) * r, center[2] + Math.cos(a) * r]; };
   const beyond = (x, z) => Math.hypot(x - center[0], z - center[2]) - softAt((((Math.atan2(x - center[0], z - center[2]) / TAU) * NA) + NA) % NA);
-  const PLAZA = 40, ROAD = 18, LOT = 36; // 광장 · 둘레 길 · 그 밖의 주차장 폭
+  const PLAZA = 40; // 광장 폭
   const ring = (off) => Array.from({ length: 48 }, (_, i) => round((i * NA) / 48, off));
   const hull = sup.map((r, i) => [center[0] + Math.sin((i / NA) * TAU) * r, center[2] + Math.cos((i / NA) * TAU) * r]); // 건물 윤곽 그대로(둥글린 광장 선은 각진 구장에서 한참 밖이다)
 
@@ -1017,8 +1017,8 @@ float underEave(vec3 w, float D, float eye, vec4 e) {
   const BK = mesher(); // 전광판 틀 · 더그아웃, 잠실의 백스크린 · 베이스와 분필 선: 콘크리트 색으로 옮기지 않고 반사도 없는 칠(matte)
   const up = [0, 1, 0], down = [0, -1, 0];
 
-  const town = townPlan(model.id, random, center, round, NA); // 큰길과 거리를 갖춘 둘레(없으면 고리 길)
-  const city = await cityLights(center[0], center[2], (x, z, far = 0) => (jamsil ? jamsilOpen(x, z) : beyond(x, z) < PLAZA + ROAD + LOT + far || town?.open(x, z)), low, px, glowTex, lamps.map((l) => Math.atan2(l.x - center[0], l.z - center[2])), step, ...(jamsil ? [jamsilBlocks, jamsilRoad] : town ? [[], town.street, town.yaw] : []));
+  const town = townPlan(model.id, random, center, round, NA); // 큰길과 거리를 갖춘 둘레(잠실은 null — 실제 둘레)
+  const city = await cityLights(center[0], center[2], (x, z, far = 0) => (jamsil ? jamsilOpen(x, z) : beyond(x, z) < 94 + far || town?.open(x, z)), low, px, glowTex, lamps.map((l) => Math.atan2(l.x - center[0], l.z - center[2])), step, ...(jamsil ? [jamsilBlocks, jamsilRoad] : town ? [[], town.street, town.yaw] : []));
   if (!city) return bail();
   group.add(city.points);
   if (!(await step(0.1))) return bail();
@@ -1968,12 +1968,11 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     for (const [da, y, hx, hy, hz] of [[0, 0.44, 2.5, 0.025, 0.18], [-2.2, 0.21, 0.04, 0.21, 0.15], [0, 0.21, 0.04, 0.21, 0.15], [2.2, 0.21, 0.04, 0.21, 0.15]]) { const c = P(mid + da, at + tilt * da, y); M.steel.box(c[0], c[1], c[2], hx, hy, hz, yaw, KIND.rail[1]); }
   }
 
-  // ---- 땅·광장: 땅은 거의 검은 남색 한 장(지평선까지 — 그림 밖은 가장자리 색이 이어진다). 광장은 경기장 윤곽을 PLAZA 만큼 불린 회색 포장면(잔 얼룩·줄눈)이고
-  //      그 밖을 길과 주차장(세워 둔 차 · 녹지의 나무)이 두른다. 가로등은 호를 따라 두 줄(간격 · 넓이 · 세기가 제각각): 가는 기둥 + 작고 또렷한 점 + 발밑의 부드러운 웅덩이.
-  //      두 줄 사이 한쪽에 불 꺼진 깃대 한 줄. 광장에는 조명탑 빛이 닿지 않으므로 포장 밝기·웅덩이·출입문 빛·경기장 그림자를 모두 발광 지도 한 장에 그린다 ----
+  // ---- 땅·광장: 땅은 거의 검은 남색 한 장(지평선까지 — 그림 밖은 가장자리 색이 이어진다). 둘레의 길 · 주차장 · 숲은 jamsil-around.js 와 town-around.js 가 그린다.
+  //      광장에는 조명탑 빛이 닿지 않으므로 포장 밝기·웅덩이·출입문 빛·경기장 그림자를 모두 발광 지도 한 장에 그린다 ----
   const lampPts = []; // 가로등 머리 자리(돔 외피가 이 빛을 받는다)
   {
-    const R = jamsil || town ? 380 : radius * 1.45 + PLAZA + ROAD + LOT + 30, BIG = 6500, N = low ? 1024 : 2048;
+    const R = 380, BIG = 6500, N = low ? 1024 : 2048;
     const [pv, c] = canvas2d(N, N), rl = random(57);
     const trace = (off) => { c.beginPath(); for (let i = 0; i < NA; i++) { const p = round(i, off); if (i) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); } c.closePath(); };
     c.setTransform(N / (2 * R), 0, 0, N / (2 * R), ((R - center[0]) * N) / (2 * R), ((R - center[2]) * N) / (2 * R));
@@ -1987,95 +1986,30 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
       c.fillStyle = gr;
       c.fillRect(px - r, pz - r, 2 * r, 2 * r);
     };
-    const spill = () => { for (const [dx, dz, nx, nz] of doors) { pool(dx + nx * 2.5, dz + nz * 2.5, 4, '255,184,112', 0.55); pool(dx + nx * 4, dz + nz * 4, 8, '255,170,96', 0.22); } }; // 출입문 안 따뜻한 불빛이 문턱과 앞 바닥에 샌다
-    let lampCol = null;
     const clump = (trees, u, off) => { for (let k = 0; k < 3; k++) { const p = round(u + (k - 1) * 0.9 + 0.5 * rl(), off + 5 * (rl() - 0.5)); trees.push([p[0], p[1], [3.3, 2.5, 2.9][k] + 0.4 * (rl() - 0.5)]); } };
     // 내야 스탠드 양 끝에서 뒤로 60m 의 광장 테에 나무 줄 — 구역 보기에서 스탠드 끝 옆으로 트인 시선이 닿는 자리라 도시의 밑동을 가린다
     const hedge = (trees) => {
       const ends = g.tiers.filter((t) => t.curve === 'infield').flatMap((t) => t.spans.flat().map((x) => { const q = g.pointAt('infield', x, t.back.d), a = Math.atan2(q.x - center[0], q.z - center[2]); return (a / TAU) * NA; }));
       for (const [u, k] of [[Math.min(...ends), -1], [Math.max(...ends), 1]]) for (let i = 0; i < 5; i++) clump(trees, u + k * (0.7 - 1.8 * i), PLAZA - 4);
     };
-    if (jamsil || town) { // 실제 둘레 · 지어낸 거리
-      const { lamps: posts, cars, lights, meshes = [], trees } = jamsil ? jamsilAround({ c, rnd: rl, low, R, center, pool, beyond, round, NA, face: M.face, col: KIND.facade[1] }) : townAround({ town, c, low, R, center, pool, beyond, round, NA }), lit = posts.filter((l) => l.on);
-      if (town) {
-        hedge(trees);
-        const near = low ? [] : trees.filter(([x, z]) => beyond(x, z) < 45);
-        meshes.push(...grove(near, trees.filter((t) => !near.includes(t)), posts, rl));
-        for (const l of posts) M.steel.beam([l.x, 0, l.z], [l.x, l.h, l.z], 0.09, KIND.dugout[1]);
-      }
-      lampPts.push(...lit.flatMap((l) => [l.x, l.h + 0.2, l.z]));
-      lampCol = lit.flatMap((l) => l.rgb.map((v) => (v / 255) ** 2.2 * l.on));
-      group.add(...meshes);
-      carPark(M.glow, cars, lit, beyond);
-      // 달리는 차의 전조등과 후미등: 위에서도 보이게 살짝 누인 판
-      for (const [x, z, u, v] of lights) for (const [d, h, c] of [[2.25, 0.35, HEAD], [-2.25, 0.25, TAIL]]) for (const e of [-0.65, 0.65]) {
-        const P = (s, y, o) => [x + u * (d + o) - v * (e + s), y, z + v * (d + o) + u * (e + s)], o = Math.sign(d) * h;
-        M.glow.flat(P(-0.22, 0.62, o), P(0.22, 0.62, o), P(0.22, 0.95, -o), P(-0.22, 0.95, -o), [0, 1, 0], c);
-      }
-      spill();
-    } else {
-      // 주차장 → 길 → 광장. 경계마다 안으로 여러 겹 옅게 겹쳐 또렷한 달걀꼴 선이 서지 않게 푼다
-      const soft = (off, w, col) => { c.fillStyle = col; for (let k = 0; k < 6; k++) { trace(off - (w * k) / 5); c.fill(); } };
-      const cars = [];
-      soft(PLAZA + ROAD + LOT, 14, 'rgba(32,32,36,0.34)');
-      // 세워 둔 차: 길을 따라 네 줄. 녹지(GREENS 곳)에서 끊기고 드나드는 데 가까운 쪽부터 몰려 찬다
-      const GREENS = 8, OUT = NA / 3, green = (u) => Math.abs((((u * GREENS) / NA) % 1) - 0.5) < 0.13;
-      for (const off of [5, 11, 20, 26]) for (let u = 0; u < NA; u += (2.7 / (TAU * (softAt(u) + PLAZA + ROAD + off))) * NA) {
-        if (green(u) || Math.abs((u % OUT) - OUT / 2) < 1.6 || rl() > 0.62 + 0.5 * Math.sin(u * 0.31 + 2 * Math.sin(u * 0.13 + off))) continue;
-        const p = round(u, PLAZA + ROAD + off), q = round(u + 0.1, PLAZA + ROAD + off);
-        cars.push(parked(c, p[0], p[1], Math.atan2(q[1] - p[1], q[0] - p[0]), rl));
-      }
-      // 둘레 길과 밖으로 나가는 길 셋
-      c.strokeStyle = '#26272c';
-      c.lineWidth = ROAD - 5;
-      trace(PLAZA + ROAD / 2);
-      c.stroke();
-      c.lineWidth = 10;
-      for (let u = OUT / 2; u < NA; u += OUT) { c.beginPath(); c.moveTo(...round(u, PLAZA + ROAD / 2)); c.lineTo(...round(u, PLAZA + ROAD + LOT + 60)); c.stroke(); }
-      trace(PLAZA + ROAD / 2);
-      c.strokeStyle = 'rgba(120,128,146,0.4)';
-      c.lineWidth = 0.35;
-      c.setLineDash([4, 7]);
-      c.stroke();
-      c.setLineDash([]);
-      soft(PLAZA + 5, 18, 'rgba(44,44,46,0.36)');
-      c.save();
-      trace(PLAZA);
-      c.clip();
-      for (let i = 0; i < 2400; i++) {
-        const p = round(rl() * NA, rl() * PLAZA);
-        c.fillStyle = rl() < 0.6 ? 'rgba(0,0,0,0.06)' : 'rgba(150,150,150,0.035)';
-        c.beginPath();
-        c.arc(p[0], p[1], 0.4 + rl() * 1.6, 0, TAU);
-        c.fill();
-      }
-      c.strokeStyle = 'rgba(0,0,0,0.2)';
-      c.lineWidth = 0.25;
-      for (let off = 6; off < PLAZA; off += 6) { trace(off); c.stroke(); }
-      spill();
-      const posts = []; // 가로등: 간격 · 자리 · 웅덩이 넓이 · 세기 · 색 온도가 등마다 다르다
-      [11, 28].forEach((at, row) => {
-        for (let u = row * 0.5 + rl(); u < NA;) {
-          const p = round(u, at + 9 * (rl() - 0.5)), on = 0.45 + 0.6 * rl(), rgb = [230, 218 + 10 * rl(), 190 + 45 * rl()].map(Math.round);
-          pool(p[0], p[1], 13 + 9 * rl(), rgb, 0.2 * on);
-          pool(p[0], p[1], 4 + 4 * rl(), rgb, 0.5 * on);
-          posts.push({ x: p[0], z: p[1], on, rgb });
-          lampPts.push(p[0], 7.4, p[1]);
-          M.steel.beam([p[0], 0, p[1]], [p[0], 7.2, p[1]], 0.09, KIND.dugout[1]);
-          M.glow.box(p[0], 7.3, p[1], 0.3, 0.07, 0.3, 0, new THREE.Color(1.15, 1.2, 1.3));
-          u += ((36 * (0.55 + 0.9 * rl())) / (TAU * (softAt(u) + at))) * NA;
-        }
-      });
-      c.restore();
-      // 깃대: 3루 쪽 광장 가운데 줄에 불 꺼진 가는 기둥 열둘
-      for (let i = 0; i < 12; i++) { const p = round(NA * 0.62 + i * (NA * 9) / (TAU * (softAt(NA * 0.62) + 19)), 19); M.steel.beam([p[0], 0, p[1]], [p[0], 10, p[1]], 0.07, KIND.dugout[1]); }
-      // 나무 54그루: 혼자 서면 공처럼 보이니 늘 셋씩, 크기를 달리해 뭉친다(키 6~9m). 주차장 녹지마다 한 뭉치, 나머지는 스탠드 양 끝에
-      const trees = [];
-      for (let i = 0; i < GREENS; i++) clump(trees, ((i + 0.5) * NA) / GREENS, PLAZA + ROAD + 15);
+    // 실제 둘레(잠실) · 지어낸 거리(나머지 여덟)
+    const { lamps: posts, cars, lights, meshes = [], trees } = jamsil ? jamsilAround({ c, rnd: rl, low, R, center, pool, beyond, round, NA, face: M.face, col: KIND.facade[1] }) : townAround({ town, c, low, R, center, pool, beyond, round, NA }), lit = posts.filter((l) => l.on);
+    if (town) {
       hedge(trees);
-      group.add(...(low ? grove([], trees, posts, rl) : grove(trees, [], posts, rl)));
-      carPark(M.glow, cars, posts, beyond);
+      const near = low ? [] : trees.filter(([x, z]) => beyond(x, z) < 45);
+      meshes.push(...grove(near, trees.filter((t) => !near.includes(t)), posts, rl));
+      for (const l of posts) M.steel.beam([l.x, 0, l.z], [l.x, l.h, l.z], 0.09, KIND.dugout[1]);
     }
+    lampPts.push(...lit.flatMap((l) => [l.x, l.h + 0.2, l.z]));
+    const lampCol = lit.flatMap((l) => l.rgb.map((v) => (v / 255) ** 2.2 * l.on));
+    group.add(...meshes);
+    carPark(M.glow, cars, lit, beyond);
+    // 달리는 차의 전조등과 후미등: 위에서도 보이게 살짝 누인 판
+    for (const [x, z, u, v] of lights) for (const [d, h, c] of [[2.25, 0.35, HEAD], [-2.25, 0.25, TAIL]]) for (const e of [-0.65, 0.65]) {
+      const P = (s, y, o) => [x + u * (d + o) - v * (e + s), y, z + v * (d + o) + u * (e + s)], o = Math.sign(d) * h;
+      M.glow.flat(P(-0.22, 0.62, o), P(0.22, 0.62, o), P(0.22, 0.95, -o), P(-0.22, 0.95, -o), [0, 1, 0], c);
+    }
+    for (const [dx, dz, nx, nz] of doors) { pool(dx + nx * 2.5, dz + nz * 2.5, 4, '255,184,112', 0.55); pool(dx + nx * 4, dz + nz * 4, 8, '255,170,96', 0.22); } // 출입문 안 따뜻한 불빛이 문턱과 앞 바닥에 샌다
     // 경기장이 광장에 드리운 그림자: 달빛이 가는 쪽으로 30m 밀린 윤곽(반대쪽은 건물 안에 묻힌다)을 어둡게 얹는다 — 가로등 빛 속에서도 읽힌다
     c.save();
     c.translate(22, 20);
@@ -2099,8 +2033,9 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     land.receiveShadow = true;
     group.add(land);
     // 램프 머리: 작고 또렷한 점(번짐은 점 지름의 두 배 안)
-    const heads = glowPoints(lampPts, 5, new THREE.Color(1.5, 1.6, 1.85).multiplyScalar(lampCol ? 2 : 1), glowTex);
-    if (lampCol) { heads.geometry.setAttribute('color', new THREE.Float32BufferAttribute(lampCol, 3)); heads.material.vertexColors = true; }
+    const heads = glowPoints(lampPts, 5, new THREE.Color(1.5, 1.6, 1.85).multiplyScalar(2), glowTex);
+    heads.geometry.setAttribute('color', new THREE.Float32BufferAttribute(lampCol, 3));
+    heads.material.vertexColors = true;
     group.add(heads);
   }
 
@@ -3455,9 +3390,13 @@ if (vThick < 2.0) {
         let ty = Math.min(f[1] + dist * 0.06, eye - dist * 0.03);
         const up = cn && tm >= cn.t[0] && tm <= cn.t[1] && d > cn.d[0] ? Math.atan2(cn.y + ROOF_LIFT - eye, d - cn.d[0]) - 22 * D2R : 1;
         // 홈플레이트(원점)는 화면 높이의 76% 위에 남긴다 — 3층 뒷줄에서 8° 를 다 들면 홈이 아래 글자에 가리고 화면 절반이 하늘이다
-        const ux = f[0] - q[0], uz = f[2] - 12 - q[2], run = Math.hypot(ux, uz), home = run * Math.tan(16 * D2R - Math.atan2(eye, -(q[0] * ux + q[2] * uz) / run));
+        // 세로 화면은 폭이 좁아 내야석 넷에 셋은 홈이 옆으로 벗어난다 — 조금 넓게 보고, 홈이 화면 반폭의 80% 안에 들 때까지 시선을 홈 쪽으로 돌린다(중앙값 5°)
+        const tall = aspect < 1, fov = tall ? 64 : 58, half = Math.tan((fov / 2) * D2R), run = Math.hypot(f[0] - q[0], f[2] - 12 - q[2]);
+        let yaw = Math.atan2(f[0] - q[0], f[2] - 12 - q[2]);
+        if (tall) { const off = Math.atan2(-q[0], -q[2]) - yaw, by = Math.atan2(Math.sin(off), Math.cos(off)); yaw += Math.sign(by) * Math.max(0, Math.abs(by) - Math.atan(0.8 * half * aspect)); }
+        const ux = run * Math.sin(yaw), uz = run * Math.cos(yaw), home = run * Math.tan(Math.atan(0.517 * half) - Math.atan2(eye, -(q[0] * ux + q[2] * uz) / run)); // 0.517: 화면 가운데에서 76% 높이까지
         if (up < 12 * D2R) ty = Math.max(ty, eye + Math.min(dist * Math.tan(Math.min(8 * D2R, up)), home));
-        return { position: [q[0], eye, q[2]], target: [f[0], ty, f[2] - 12], fov: 58, look: true };
+        return { position: [q[0], eye, q[2]], target: [q[0] + ux, ty, q[2] + uz], fov, look: true };
       }
       // 구역 보기: 그라운드 쪽에서 구역을 정면에서 옆으로 12° 비껴 본다(계단 선이 모이고 띠 전광판이 기운다). 고른 구역이 화면 가운데에 오고, 높이가 화면의 30% 가 되게 다가간다(폭은 16~45%, 세로 화면은 절반)
       const mid = Math.floor(s.rows.length / 2);
