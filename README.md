@@ -1,66 +1,133 @@
-# miriview (미리뷰, 가칭)
+# Miriview
 
-KBO 야구장 9곳과 국내 야외 음악 페스티벌을 3D로 그려, 자리를 눌러 그 자리에서 보이는 시야를 먼저 본 뒤 가상으로 예매해 보는 데모 웹사이트다.
+**Sit in the seat before you book it.**
+A 3D ticketing demo for nine Korean ballparks and six music festivals, modeled and built with AI.
 
-흐름은 네 단계다 — 전체 보기(구역에 올리면 남은 좌석·가격) → 구역 보기(좌석 타일) → 좌석 시야(그 자리 눈높이) → 가상 예매(내 좌석 → 가상 결제 → 표). 페스티벌은 구역을 누르면 그 자리에 서서 무대를 보고, 표는 날짜로 고른다. WebGL 을 쓸 수 없으면 평면 그림과 구역 목록·좌석 격자만으로 끝까지 예매할 수 있다.
+**[Open the live demo](https://miriview.pages.dev)** · [How it works](#how-it-works) · [How AI built it](#how-ai-built-it) · [Run it yourself](#run-it-yourself)
 
-## 실행·빌드
+![Flying from the whole ballpark to a section, then into a single seat](docs/media/flow.webp)
 
+A seat map tells you the price and the row number. It does not tell you that the foul pole will cut your view of home plate in half, or how small the batter looks from the upper deck. You find that out after you have paid and sat down.
+
+Miriview (미리뷰, from the Korean *miri*, "in advance") moves that moment to before the purchase. Pick a ballpark, pick a section, tap a seat, and the camera flies there and sits down at eye level. Look around, slide to the next seat over, and book the one you like.
+
+No view here is a stored picture. All **186,595 seats** across 758 sections have their own view, drawn live in the browser from where that seat stands. Every 3D model the ballparks load, from the folding chairs to the players, fits in 340 KB.
+
+> Bookings are simulated. No payment is taken and no ticket is issued.
+
+## Try these seats
+
+| | |
+|---|---|
+| [![Upper deck behind home plate](docs/media/seat-upper.jpg)](https://miriview.pages.dev/#/v/jamsil/317/6-8) | [![Field level behind the plate](docs/media/seat-plate.jpg)](https://miriview.pages.dev/#/v/jamsil/110/5-8) |
+| [Jamsil 317, row 6: upper deck behind home](https://miriview.pages.dev/#/v/jamsil/317/6-8) | [Jamsil 110, row 5: right behind the plate, through the net](https://miriview.pages.dev/#/v/jamsil/110/5-8) |
+| [![First-base side, near the foul pole](docs/media/seat-pole.jpg)](https://miriview.pages.dev/#/v/jamsil/101/5-12) | [![Choosing a seat inside a section](docs/media/section.jpg)](https://miriview.pages.dev/#/v/jamsil/317) |
+| [Jamsil 101, row 5: far end of the first-base side](https://miriview.pages.dev/#/v/jamsil/101/5-12) | [Picking a seat: cyan ones are still open](https://miriview.pages.dev/#/v/jamsil/317) |
+| [![Gocheok Sky Dome](docs/media/gocheok.jpg)](https://miriview.pages.dev/#/v/gocheok) | [![Pentaport Rock Festival](docs/media/festival.jpg)](https://miriview.pages.dev/#/v/pentaport) |
+| [Gocheok Sky Dome, with the roof opened up](https://miriview.pages.dev/#/v/gocheok) | [Incheon Pentaport Rock Festival at night](https://miriview.pages.dev/#/v/pentaport) |
+
+The interface is in Korean. The path is always the same: whole venue → section → seat → book.
+
+## How it works
+
+Each venue starts as a small data file: outfield distances, tiers, section numbers, prices, tower positions. A plain JavaScript model turns that into every row and seat, with a position and a facing direction. It knows nothing about 3D, so the same model feeds the scene, the tests, and a flat 2D fallback for browsers without WebGL.
+
+```mermaid
+flowchart LR
+    D["Venue data<br/>distances, tiers, prices"] --> M["Seat model<br/>758 sections, 186,595 seats"]
+    M --> S["three.js scene<br/>stands, roof, lights, field"]
+    M --> F["2D fallback<br/>no WebGL needed"]
+    M --> T["377 tests"]
+    S --> V["Your seat's view"]
+    V --> B["Simulated booking"]
+    F --> B
 ```
+
+Getting from "a 3D stadium" to "a place you could sit in" came down to a few decisions, and some of them were reversals.
+
+**Light direction came before detail.** Night games are lit by a handful of towers, so every surface should agree on where the light comes from. The roof and upper deck hide those towers from parts of the stands. That shadow is computed once while the scene is built, one sample every two metres in about 50 ms, and the chairs, aisles, concrete and grass all read the same result.
+
+**We expected to need baked lighting, and measured that we didn't.** The Jamsil scene was exported to Blender and rendered with a path tracer as ground truth. Bounced light turned out to be 1.2% of the picture in the whole-park view, 4.2% in a section and 6.1% from a seat. What was wrong was the direct light on the opposite stand. Fixing a few constants did more than a lightmap would have.
+
+**The crowd came out.** Early versions filled the stands with thousands of spectators. At that size they read as pegs, and they hid the thing people came to see. Empty seats look calmer and make the available ones obvious.
+
+**A still picture deserves more work than a moving one.** A quarter of a second after the camera stops, ten frames with sub-pixel offsets are averaged into one clean image. Then the ballpark's render loop switches off, so an idle page costs almost nothing.
+
+**The stutter was shaders, not triangles.** On a first visit the page used to freeze for 2.4 to 2.9 seconds. Building shaders during the loading screen, splitting the first upload into small pieces and removing duplicate materials brought that to 0.3 to 0.5 seconds on the development Mac.
+
+## How AI built it
+
+One person set the direction in plain Korean: what to build, what looked wrong, what mattered more. AI agents (Claude, running in Claude Code) wrote the code, modeled the parts, took the screenshots and argued about the lighting.
+
+```mermaid
+flowchart TD
+    P["Person<br/>direction and taste"] --> L["Lead agent<br/>plan, split, merge"]
+    L --> A["Builder agents<br/>separate git worktrees"]
+    A --> R["Tests, then an adversarial<br/>code review by other agents"]
+    R --> J["Blind judges<br/>fresh agents, names hidden"]
+    J -->|"what cost the most points"| L
+    R --> D["Deploy"]
+```
+
+- **Hard objects** such as chairs, railings and light towers were modeled as code with [sculta](https://github.com/wrong-nebula/sculta), a modeling engine made for AI agents, and checked against photographs. The photographs are not in this repository.
+- **Players** start from CC0 body data and were posed and dressed by Blender scripts.
+- **Everything else**, from the roof trusses to the festival lasers, is generated in the browser by JavaScript.
+- **Nobody grades their own work.** Screenshots go to agents that have never seen the project, shuffled with the names hidden and with real night-game photographs as the 100-point mark. Their scores are often lower than the builders hoped, which is why the step exists.
+- **Speed is measured in pairs.** Old and new builds run alternately and the median difference decides. A change that slows a frame by more than 1 ms goes back.
+
+It is not a photograph yet. The stands beyond the infield and the area around most ballparks are still being worked on, and progress is logged in the [version history](#version-history).
+
+## Run it yourself
+
+```sh
 npm install
-npm run dev            # 개발 서버
-npm test               # 검사(node --test)
-npm run build          # dist/ — 앱(index.html)과 3D 단독 확인 화면(stage-dev.html)
-npm run build:single   # dist-single/index.html 한 파일 — 글꼴·스크립트가 다 들어 있어 file:// 로 열어도 돈다(좌석 시야의 표면 결과 등받이 번호만 빠진다)
+npm run dev            # development server
+npm test               # 377 checks, no browser needed
+npm run build          # dist/
+npm run build:single   # dist-single/index.html, one file that opens without a server
 ```
 
-3D 단독 확인: `stage-dev.html?venue=jamsil&mode=overview|section|seat&section=109&row=5&seat=10`. 앱 주소에 `?2d=1` 을 붙이면 평면 화면으로 돈다.
-
-공개 주소: https://miriview.pages.dev — Cloudflare Pages(개인 계정 프로젝트 `miriview`), `npx vite build` 한 `dist/` 를 `npx wrangler pages deploy dist --project-name miriview --branch main --profile bhpark` 로 올린다. `public/_headers` 가 검색엔진 수집을 막는다(실제 구단·페스티벌 이름을 쓰는 가상 예매라서).
-
-## 폴더
+Any seat has a direct address: `#/v/<venue>/<section>/<row>-<seat>`, for example `#/v/jamsil/317/6-8`. Add `?2d=1` before the `#` to see the 2D fallback. `stage-dev.html` opens the 3D scene without the interface.
 
 ```
-index.html            앱 진입
-stage-dev.html        3D 장면만 따로 보는 화면
-src/app.js            주소 → 상태 → 화면·무대를 잇는다
-src/store.js          앱 상태 하나와 구독, 내 예매 저장(localStorage)
-src/router.js         주소(#/v/<구장>/<구역>/<열>-<번>)
-src/inventory.js      가짜 재고(같은 경기·구역은 늘 같은 결과)
-src/contracts.js      모듈 사이 타입 약속
-src/data/             ballparks.js(야구장 9곳) · festivals.js(페스티벌)
-src/model/            3D 없이 도는 좌석·구역 계산
-src/three/            3D 무대(three.js) — stage.js 와 장면 파일
-src/ui/               화면(HUD·패널·가상 결제·내 예매·평면 대체 화면)
-src/styles/app.css    스타일
-test/                 검사
+src/data/      venue data: ballparks.js, festivals.js
+src/model/     sections and seats, no 3D
+src/three/     the 3D stage and scenes, plus two packed model files
+src/ui/        panels, simulated checkout, bookings, 2D fallback
+src/app.js     address → state → screen and stage
+test/          node --test
 ```
 
-## 데이터 기준
+Built with [three.js](https://threejs.org) and [Vite](https://vite.dev), and no UI framework. It has been tested in desktop Chromium and at phone sizes, but not yet on physical phones or in Safari. Code comments and commit messages are in Korean.
 
-- 가격은 각 구장·페스티벌의 2026년 공식 요금표·예매 안내를 옮긴 것이다. 출처는 데이터 파일의 `sources` 에 있다. 야구장은 주중·주말 두 값만 쓴다.
-- 가격 옆 '예상'은 공식 값을 확인하지 못해 비슷한 자리·지난 시즌 값으로 어림한 가격이라는 뜻이다.
-- 구역 번호는 구단 배치도의 방향(내야는 1루 끝이 01, 대구 · 사직은 홈 뒤에서 양쪽으로 센다)과 꼴(인천 1B, 대구 1-1 · 3-1, 사직 111 · 311 · 021)을 따른다. 구역 수와 열·번은 구장 모양에서 계산한 것이라 실제와 다를 수 있다. 판매 현황도 지어낸 값이다.
-- 등급 이름은 후원사·구단 이름을 빼고 자리 이름만 적었다.
-- 의자 · 조명탑 같은 모형(`src/three/kit.bin`)은 직접 만들었다. 표면 결 그림(`public/surface/`)은 CC0 자료로 만들었다: Poly Haven 의 granular_concrete · concrete_floor_02 · worn_mossy_plasterwall · dirty_concrete, ambientCG 의 Plastic004 · Plastic014B · Plastic018B. 등받이 번호는 Inter(SIL Open Font License)로 그린 그림이다.
-- 잠실 둘레의 길 · 건물 · 주차장 · 물길 배치는 OpenStreetMap 자료로 만들었다(© OpenStreetMap contributors, ODbL, https://www.openstreetmap.org/copyright). 화면에는 홈과 전체 보기에 출처 링크를 둔다.
-- 실제 예매·결제가 아니다. 돈이 나가거나 표가 발권되지 않고, 예매 기록은 이 브라우저에만 남는다.
+## Data and credits
 
-## 버전 히스토리
+- **Unofficial.** Miriview is a personal demo with no connection to the KBO, its clubs, the venues or the festivals. Names are used only to say which place is shown. The advertisements in the ballparks are for made-up companies.
+- **Prices** were copied from official 2026 price lists, with sources noted in the data files. Prices marked 예상 are estimates. Availability is invented.
+- **Section numbers** follow the direction and style of each club's seating chart. Section, row and seat counts are computed from the venue's shape and can differ from the real ones.
+- **Surroundings of Jamsil** come from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors. The derived data in `src/three/jamsil-around.js` is available under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
+- **Surface textures** are based on CC0 materials from [Poly Haven](https://polyhaven.com) (granular_concrete, concrete_floor_02, worn_mossy_plasterwall, dirty_concrete) and [ambientCG](https://ambientcg.com) (Plastic004, Plastic014B, Plastic018B).
+- **Player bodies** are based on CC0 data from [MakeHuman](https://static.makehumancommunity.org) and MPFB.
+- **Fonts**: Barlow Condensed, and Inter for the seat numbers, both under the SIL Open Font License.
 
-| 버전 | 날짜 | 요약 |
+No open-source license has been chosen for the code yet.
+
+## Version history
+
+| Version | Date | Summary |
 |---|---|---|
-| v0.2.12 | 2026-12-24 | 야구장에서 관중을 없애고 의자를 의자답게(접힌 앉는 판, 둥근 등받이, 줄 사이 어둠). 상자처럼 각져 보이던 곳을 걷어 냄: 외야 테 · 지붕 · 외벽 · 통로 · 나무 · 광장. 조명탑 여섯의 그늘을 미리 셈해 전체 보기의 빛과 그늘이 갈리게. 구역 보기는 고른 구역에 빛을 모으고 옆 구역 · 계단 · 벽 · 하늘을 가라앉히고, 빈 좌석을 또렷한 청록으로. 좌석 시야의 맞은편 관람석과 콘크리트 밝기를 Blender 로 그린 정답 그림에 맞춤. 여덟 구장의 도시를 실루엣으로. 먼 의자를 가볍게, 겹쳐 짓던 셰이더 11개를 없앰 |
-| v0.2.11 | 2026-12-23 | 잠실 그라운드에 선수 열한 명(타자 · 포수 · 주심 · 투수 · 야수 일곱, 좌석 시야에서만). 잠실 좌석 시야의 빛을 야간 경기 사진에 맞춤: 우리 쪽 지붕을 뚫고 들어오던 탑 빛을 막고, 건너편 관중석은 높은 줄과 지붕 밑일수록 어둡게, 외야석은 사진만큼 밝게, 조명탑은 번진 빛을 줄여 다리와 등 틀이 보이게, 앞 의자는 빛 드는 면과 그늘이 갈리게. 잠실 외야석은 실물처럼 폴 쪽으로 갈수록 높아지고 첫 줄이 1m 낮아짐. 모든 구장에서 건너편 관중의 흰 점무늬와 뿌연 막을 없애고, 구역 보기는 고르지 않은 구역의 색을 가라앉히고 고른 구역의 의자에 결과 윤을 얹고, 검게 보이던 글자 의자를 고침. 휴대폰은 좌석 앞 의자를 두께 있는 모형으로, 눕혔을 때 이름과 단추가 좌석을 덜 가리고 글자 위를 눌러도 좌석이 눌리게. 구역을 처음 누를 때 한 장씩 끊기던 것을 줄이고, 빛이 닿지 않는 조명의 셈을 건너뜀. 잠실의 번쩍이던 팔걸이, 희게 탄 통로, 317 구역의 칼 같은 그늘 선, 외야 바깥 문의 얼룩을 고침 |
-| v0.2.10 | 2026-12-22 | 구역 보기를 실제 관중석처럼: 시선을 올려 위층과 지붕을 담고, 앞줄이 밝고 뒤로 갈수록 가라앉는 빛, 콘크리트 결, 가라앉힌 옷 색. 잠실은 지붕 앞 테와 광고 띠가 폴을 지나 외야까지 이어지고, 이음 벽에 출입구와 계단, 2층 밑 복도에 천장 등, 조명탑에 격자 다리, 외야 너머에 실제 자리와 높이의 건물 98동, 옆면이 트인 더그아웃, 문이 달린 불펜, 가리지 않는 자리의 담장 광고. 전체 보기의 둘레 길과 주차장, 나무를 밝힘. 모든 구장의 홈 뒤 그물 실을 가늘고 또렷하게. 잠실 그라운드의 칼 같은 그늘 선과 하늘의 빛 띠, 받침 없이 떠 보이던 불펜 막대를 고침 |
-| v0.2.9 | 2026-12-22 | 잠실 둘레를 실제 배치로(올림픽로 · 탄천 · 주차장 · 역 앞 광장의 땅 그림, 가로수 · 가로등 · 이웃 건물, 지도 자료 OpenStreetMap), 이닝 칸과 볼 카운트가 있는 전광판, 더그아웃과 불펜을 실제 자리로, 구역 번호판, 검은 백스크린. 경기 날짜를 2026 시즌 달력으로(목록은 날짜순). 멈춘 화면은 0.25초 뒤 여러 장을 겹쳐 가장자리를 다듬고, 목록에 가려진 3D 는 그리기를 끈다. 잠실 외야 좌석의 뿌연 의자와 잔디, 지붕 끝의 회색 조각, 등불처럼 빛나던 베이스와 더그아웃 지붕, 앞줄에서 하얀 창살 같던 그물을 고침 |
-| v0.2.8 | 2026-12-22 | 잠실을 실제 구장대로: 지붕 위 넷 · 외야 둘의 조명탑, 흰 콘크리트 외벽과 청회색 지붕, 골판과 도리가 보이는 지붕 밑면, 폴 옆 이음 벽과 계단, 관중석 출입구, 남색 앞 담장, 붉은 길, 층 사이 광고판, 외야 22개 구역(구역 자리가 바뀌어 옛 잠실 외야 예매는 목록에 나오지 않는다). 전체 · 구역 · 좌석 세 보기가 같은 야간 경기 색과 빛을 쓰고, 구역 보기는 고른 구역을 가운데에 두고 폴대가 가르지 않게. 그늘을 드리우는 조명탑을 실제로 닿는 빛으로 고르고, 가까운 탑이 의자와 지붕 뼈대를 하얗게 태우지 않게. 구역과 좌석을 오갈 때 관중이 한 번에 나타나거나 사라지지 않게. 휴대폰(가벼운 화질)의 통로 계단은 콘크리트색 |
-| v0.2.7 | 2026-12-22 | 좌석 시야의 의자를 실물 모형으로(팔걸이 · 컵 걸이 · 접힌 판 · 등받이 번호, 모든 구장), 1층 통로 손잡이(잠실 · 문학 · 광주), 잠실의 조명탑 · 지붕보 · 앞 난간 · 그물 기둥 · 불펜 울타리, 콘크리트와 의자의 표면 결, 자리를 옮길 때 의자와 관중이 첫 프레임에 튀지 않게. 처음 방문에서 첫 화면이 뜨기 전 멈추던 시간을 1.1~1.4초에서 0.3~0.5초로(셰이더와 첫 그리기를 로딩 중에 나눠서 함), 멈춘 야구장 화면은 그리기를 꺼 배터리를 아끼고, 비행을 0.8~1초로. 휴대폰(가벼운 화질)은 의자 모양이 전 그대로 |
-| v0.2.6 | 2026-12-22 | 화면 끊김 줄이기: 처음 방문에서 첫 화면이 멈추던 시간을 2.4~2.9초에서 0.9초로, 처음 구장을 바꿀 때 멈춤을 0.6~0.7초에서 0.2초로, 구역과 좌석으로 날아갈 때 프레임 95% 를 20ms 에서 12ms 로(1440x900). 후처리 대상의 다중표본 빼기, 장면을 잘게 나눠 짓기, 셰이더 미리 짓기. 구장마다 다른 셰이더 값은 유니폼으로 |
-| v0.2.5 | 2026-12-22 | 좌석 시야의 색과 빛을 실제 야간 경기 사진 값으로(잔디 · 흙 · 콘크리트 · 하늘 · 의자 · 관중 옷, 하얗게 타는 조명탑, 의자와 관중의 그림자), 시선을 돌려 둘째 조명탑이 보이게, 좌석을 드나드는 비행에서 탑 밝기와 그림자가 튀지 않게, 움직임 줄이기에서 색이 늦게 바뀌던 것 수정. 전체 보기와 구역 보기의 색은 그대로 |
-| v0.2.4 | 2026-12-22 | 구역 번호를 아홉 구장 모두 구단 배치도의 방향과 꼴로(내야는 1루 끝부터, 인천 1B · 대구 1-1 · 사직 111 꼴), 잠실 등급 배치와 수원 · 대전 응원석을 실제 자리로, 구역 목록을 번호순으로. 옛 번호로 저장된 야구장 예매는 다른 자리를 가리켜 옮기지 않는다 |
-| v0.2.3 | 2026-12-22 | 고척 돔이 돔으로 보이게(먼 쪽 은회색 지붕 · 갈빗대 · 천장 등에서 내려오는 빛기둥), 구역 보기 좌석 줄 그늘과 지붕 조명이 닿는 위층, 켜진 띠 전광판, 좌석 시야 앞좌석 모서리 빛과 1루 쪽 주광, 전체 보기의 떠 있던 점선 제거와 유리 로비 앞 바닥 빛, 광주의 뭉개진 좌석 글자 제거 |
-| v0.2.2 | 2026-12-21 | 야구장 외벽을 구장마다 다른 건물로(개장 연대별 재질 · 창 · 층, 홈 구단 색 처마, 홈 뒤 유리 로비), 조명탑 빛이 거리에 따라 줄어 그라운드에 빛 방향이 보임, 뒷벽 조명 자국을 부채꼴로, 외야 뒤 산책길, 펜타포트 지붕 밑면이 조명을 받고 공연자 · 관객 빛을 손봄 |
-| v0.2.1 | 2026-12-21 | 펜타포트 무대 대형 화면을 제목 카드에서 밴드 공연 중계(역광 실루엣 · 16박마다 컷)로, 관객 테 빛이 박자에 맞춰 움직임, 공개 주소 miriview.pages.dev(검색엔진 차단) |
-| v0.2.0 | 2026-12-16 | EDM 페스티벌 2곳(S2O 코리아 · EDC 코리아) 추가와 EDM 무대 · 효과, 조명탑 방향대로 밝아지는 좌석과 관중, 구장별 좌석 색 · 고척 돔 · 광주 지붕, 좁은 화면 첫 화면 손질, 뒤로 가기에서 담은 좌석 지키기 |
-| v0.1.0 | 2026-12-15 | 야구장 9곳·페스티벌 3D 무대, 구역·좌석 시야, 가상 예매와 내 예매, 평면 대체 화면 |
+| v0.2.13 | 2026-12-24 | Repository opened to the public with an English README |
+| v0.2.12 | 2026-12-24 | Crowd removed and chairs remodeled, boxy shapes rounded off, shadows from all six light towers, light gathered on the chosen section, seat-view brightness matched to a path-traced reference, 11 duplicate shaders removed |
+| v0.2.11 | 2026-12-23 | Eleven people on the field at Jamsil, seat-view lighting matched to night-game photographs, outfield stands rising toward the foul poles |
+| v0.2.10 | 2026-12-22 | New section-view framing, Jamsil roof edge, banners and skyline, light towers with lattice legs |
+| v0.2.9 | 2026-12-22 | Real streets and parking around Jamsil from OpenStreetMap, working scoreboard layout, 2026 season schedule, ten-frame averaging for still views |
+| v0.2.8 | 2026-12-22 | Jamsil rebuilt after the real stadium: towers, facade, roof underside, stairs and gates |
+| v0.2.7 | 2026-12-22 | Modeled chairs with armrests and cup holders, first-visit freeze cut to 0.3 to 0.5 seconds, rendering stops when idle |
+| v0.2.6 | 2026-12-22 | Smoother flights and venue changes, scene built in small steps |
+| v0.2.5 | 2026-12-22 | Seat-view colors and light taken from night-game photographs |
+| v0.2.4 | 2026-12-22 | Section numbers follow each club's seating chart |
+| v0.2.3 | 2026-12-22 | Gocheok looks like a dome, with light falling from its ceiling |
+| v0.2.2 | 2026-12-21 | A different facade for every ballpark, light that fades with distance |
+| v0.2.1 | 2026-12-21 | Live-broadcast screens at Pentaport, public demo address |
+| v0.2.0 | 2026-12-16 | Two EDM festivals, seats lit from the direction of the towers |
+| v0.1.0 | 2026-12-15 | Nine ballparks, festival stages, section and seat views, simulated booking |
