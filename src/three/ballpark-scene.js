@@ -459,7 +459,7 @@ async function cityLights(cx, cz, clear, low, px, glowTex, towers, step, blocks 
   dash.magFilter = dash.minFilter = THREE.NearestFilter;
   dash.generateMipmaps = false;
   const mat = new THREE.PointsMaterial({ size: 6, map: dash, vertexColors: true, transparent: true, depthWrite: false, fog: false });
-  const gain = { value: 1 }, near = { value: 0 }; // near: 구역 보기 몫(지어낸 도시는 좌석 보기도) — update 가 넣는다
+  const gain = { value: 1 }, near = { value: 0 }, seat = { value: 0 }; // seat: 좌석 시야 몫. near: 구역 보기 몫(지어낸 도시는 좌석 보기도) — update 가 넣는다
   mat.onBeforeCompile = (sh) => {
     // 구장마다 다른 값(화소 비율 · 경기장 가운데 · 그라운드 폭)은 글자로 박지 않고 유니폼으로 — 구장을 바꿀 때 앞 구장의 셰이더를 물려받는다(열쇠에는 이 함수의 글만 들어가고 끼운 값은 안 들어간다)
     Object.assign(sh.uniforms, { uCity: gain, uPx: { value: px } });
@@ -481,6 +481,7 @@ async function cityLights(cx, cz, clear, low, px, glowTex, towers, step, blocks 
     boxMat.onBeforeCompile = (sh) => {
       sh.uniforms.uCity = gain; // 창 불빛도 도시 점과 같이 모드마다 가라앉는다(구역 보기 0.3 — 스탠드 바로 너머 건물 창이 큰 네모로 튀지 않게)
       sh.uniforms.uNear = near;
+      sh.uniforms.uSeat = seat;
       sh.uniforms.uTone = { value: blocks.length ? 1 : 0 };
       sh.uniforms.uPark = { value: new THREE.Vector2(cx, cz) };
       sh.vertexShader = sh.vertexShader
@@ -495,7 +496,7 @@ float grid = mix(0.6, max(1.0, away / 600.0), uTone); // 지어낸 도시는 칸
 vGain = 1.0 + uTone * 2.2 * smoothstep(250.0, 1000.0, away);
 vWin = vec3(mix(lp.x, lp.z, sideX) / (2.4 * grid), lp.y / (3.1 * grid), (1.0 - step(0.5, normal.y)) * (float(gl_InstanceID) + 1.0 + 0.25 * sideX + 0.5 * step(0.0, normal.x + normal.z)));`);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vWin;\nvarying float vFlood, vGain;\nuniform float uCity, uNear, uTone;\nfloat hh(float n) { return fract(sin(n) * 43758.5453); }\nvec3 sil = vec3(0.0);')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWin;\nvarying float vFlood, vGain;\nuniform float uCity, uNear, uTone, uSeat;\nfloat hh(float n) { return fract(sin(n) * 43758.5453); }\nvec3 sil = vec3(0.0);\nfloat wall = 1.0;')
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 if (vWin.z > 0.5) {
   vec2 cell = floor(vWin.xy), f = fract(vWin.xy), w = fwidth(vWin.xy);
@@ -503,6 +504,14 @@ if (vWin.z > 0.5) {
   float on = step(hh(vWin.z * 13.7 + cell.y * 5.3 + cell.x * 1.7), ratio) * step(1.0, vWin.y); // 1층은 끈다
   vec4 e = mix(vec4(0.35, 0.65, 0.4, 0.62), vec4(0.22, 0.78, 0.3, 0.75), uTone); // 창의 왼 · 오른 · 아래 · 위. 지어낸 도시는 3분의 1 크기 — 가까이서 큰 네모로 읽히지 않게
   float m = (smoothstep(e.x - w.x, e.x + w.x, f.x) - smoothstep(e.y - w.x, e.y + w.x, f.x)) * (smoothstep(e.z - w.y, e.z + w.y, f.y) - smoothstep(e.w - w.y, e.w + w.y, f.y));
+  // 좌석 시야: 켜진 창은 한 집씩 두세 칸이 묶여 켜지고, 외벽에는 층 바닥 선과 꺼진 창의 어두운 칸이 선다 — 창문 점만 찍힌 검은 상자가 아니라 층이 있는 건물로 읽힌다
+  float home = floor(cell.x / mix(3.0, 2.0, uTone)), lamp = hh(vWin.z * 17.3 + cell.y * 3.7 + home * 6.1);
+  float mw = smoothstep(0.06 - w.x, 0.06 + w.x, f.x) * smoothstep(0.06 - w.x, 0.06 + w.x, 1.0 - f.x) * smoothstep(0.28 - w.y, 0.28 + w.y, f.y) * smoothstep(0.24 - w.y, 0.24 + w.y, 1.0 - f.y);
+  m = mix(m, mw, uSeat);
+  ratio = mix(ratio, 0.1 + 0.34 * hh(floor(vWin.z) * 7.3), uSeat);
+  on = mix(on, step(lamp, ratio) * step(1.0, vWin.y), uSeat);
+  wall = mix(1.0, (0.75 + 0.6 * hh(floor(vWin.z) * 5.1)) * (0.82 + 0.36 * step(0.1, fract(vWin.z))) * (1.0 + 0.5 * step(0.86, f.y) - 0.4 * mw), uSeat);
+  totalEmissiveRadiance += uSeat * uTone * vec3(0.010, 0.014, 0.024) * wall;
   totalEmissiveRadiance *= 0.6 + 0.9 * hh(vWin.z * 5.1); // 건물마다 외벽 밝기가 다르다(콘크리트 · 어두운 유리)
   // 구역 보기(uNear)에서만: 스탠드 너머 건물이 빈 검은 실루엣이 되지 않게 — 경기장을 보는 면은 스탠드를 넘어온 조명을 받고(아래층은 스탠드 그늘) 옆면은 어둡다
   totalEmissiveRadiance += uNear * uTone * vec3(0.022, 0.034, 0.062) * vFlood * mix(0.2, 1.0, smoothstep(1.0, 11.0, vWin.y)) * (0.7 + 0.6 * hh(vWin.z * 5.1)) * (1.0 - 0.25 * step(0.86, f.y)); // 층마다 바닥 선
@@ -510,14 +519,14 @@ if (vWin.z > 0.5) {
   float lit = mix(on * m, ratio * mix(0.07, 0.25, uTone), smoothstep(0.25, 0.7, max(w.x, w.y))); // 창이 화소보다 작아지면 평균 밝기로(반짝이지 않게)
   vec3 tone = mix(vec3(0.1, 0.15, 0.27), vec3(0.26, 0.19, 0.11), step(0.75, hh(vWin.z * 2.9)));
   // 실제 지도 구장(uTone): 집은 전구색이 많고 사무실은 흰빛이 많다 — 건물마다 그 비율이 다르고 창마다 갈린다
-  float pick = hh(vWin.z * 3.7 + cell.y * 2.3 + cell.x * 7.9), warm = 0.15 + 0.7 * hh(floor(vWin.z) * 2.9);
+  float pick = hh(vWin.z * 3.7 + cell.y * 2.3 + mix(cell.x, home, step(0.5, uSeat)) * 7.9), warm = 0.15 + 0.7 * hh(floor(vWin.z) * 2.9);
   tone = mix(tone, pick < warm ? vec3(0.27, 0.19, 0.105) : pick < warm + 0.6 * (1.0 - warm) ? vec3(0.2, 0.205, 0.21) : vec3(0.12, 0.16, 0.25), uTone);
   vec3 pane = tone * lit * vGain * uCity * (1.0 + 0.8 * uNear) * mix(0.3 + 1.4 * hh(vWin.z * 1.7 + cell.y * 4.1 + cell.x * 9.7), 1.0, uTone); // 지어낸 도시는 창마다 세기를 흩어 층이 줄무늬로 서지 않게
   totalEmissiveRadiance += pane;
   sil = pane;
 }`)
         .replace('#include <fog_fragment>', // 지어낸 도시는 가까운 보기에서 몸을 하늘(안개 색)보다 조금 어두운 실루엣 한 가지로 — 면마다 밝기가 다른 상자로 읽히지 않게
-          '#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * 0.55 + sil, uNear * (1.0 - uTone));\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 0.75 * smoothstep(250.0, 1000.0, vFogDepth));\n#endif');
+          '#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * 0.55 * wall + sil, uNear * (1.0 - uTone));\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 0.75 * smoothstep(250.0, 1000.0, vFogDepth));\n#endif');
     };
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), boxMat, boxes.length);
     mesh.name = 'city_blocks';
@@ -540,7 +549,7 @@ if (vWin.z > 0.5) {
     };
     points.add(beacon);
   }
-  return { points, gain, near, dots: mat, single: single.material };
+  return { points, gain, near, seat, dots: mat, single: single.material };
 }
 
 // 반사용 환경 그림(등장방형 64×32, 반정밀 실수): 밤하늘 그라데이션 + 빛이 오는 쪽의 밝은 얼룩. three 가 처음 쓸 때 PMREM 으로 바꾼다
@@ -897,11 +906,14 @@ float underEave(vec3 w, float D, float eye, vec4 e) {
           bank = bank * bank * smoothstep(-0.01, 0.04, h);
           vec3 c = ${glsl3(REAL.air)} * mix(1.0, 0.6, smoothstep(0.0, 0.6, h));
           c = (c + ${glsl3(REAL.bank)} * bank * mix(1.0, 0.25, smoothstep(0.5, 1.0, uSky))) * uSky;
-          // 좌석 시야: 밤하늘을 짙게, 구장 빛을 밑에서 받은 엷은 구름을 한 겹
+          // 좌석 시야: 지평선은 도시 빛에 뜬 푸른 회색, 위로 갈수록 짙은 남색. 구장 빛을 밑에서 받은 엷은 구름이 그 사이를 가린다(구름 틈이 하늘의 깊이다)
           if (uSky > 0.5) {
             vec2 p = d.xz / (max(h, 0.0) + 0.16) * vec2(1.1, 1.9);
-            float f = cloud(p) * 0.5 + cloud(p * 2.1 + 7.0) * 0.27 + cloud(p * 4.3 + 3.0) * 0.15 + cloud(p * 8.9) * 0.08;
-            c *= mix(1.0, 0.62 + 0.7 * smoothstep(0.32, 0.76, f), smoothstep(0.5, 1.0, uSky));
+            float f = cloud(p) * 0.52 + cloud(p * 2.1 + 7.0) * 0.29 + cloud(p * 4.3 + 3.0) * 0.19;
+            float glow = exp(-max(h, 0.0) * 7.0);
+            vec3 night = mix(vec3(0.015, 0.029, 0.066), vec3(0.004, 0.009, 0.027), smoothstep(0.0, 0.5, h)) + vec3(0.050, 0.050, 0.052) * glow;
+            vec3 lit = mix(vec3(0.036, 0.046, 0.066), vec3(0.090, 0.096, 0.108), glow);
+            c = mix(c, mix(night, lit, 0.9 * smoothstep(0.38, 0.7, f)), smoothstep(0.5, 1.0, uSky));
           }
           // 지평선 아래는 안개 색(먼 땅과 이어진다)
           gl_FragColor = vec4(mix(uFog, c, smoothstep(-0.01, 0.045, h)), 1.0);
@@ -2721,9 +2733,16 @@ diffuseColor.rgb += vec3(0.05, 0.034, 0.018) * exp(-dot(ld, ld) / 14.0) * smooth
     // 실은 둥근데 면의 법선으로 빛을 받으면 탑을 마주 보는 109 · 112 구역 앞만 하얀 창살이 된다(110 구역의 서너 배에서 스무 배) — 탑 빛 대신 110 구역에서 받는 만큼을 고르게 준다. 1열에서는 실이 또렷해진 만큼 0.68 배로 낮춘다(하늘 앞에서 튀지 않게)
     netMat.onBeforeCompile = (sh) => {
       sh.uniforms.uEven = { value: +jamsil };
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 color;\nvarying float vThick;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvThick = 1.0 + 2.0 * step(color.r, 0.75);');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uEven;\nvarying float vThick;').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.a = min(1.0, diffuseColor.a * vThick);')
-        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nif (vThick < 2.0 && uEven > 0.5) { reflectedLight.directDiffuse = diffuseColor.rgb * 0.16 * mix(0.68, 1.0, smoothstep(2.5, 8.0, fwidth(vMapUv.x) * 256.0)); reflectedLight.directSpecular = vec3(0.0); }');
+      sh.uniforms.uAll = U.uAll;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 color;\nvarying float vThick;\nvarying vec3 vEye;').replace('#include <project_vertex>', '#include <project_vertex>\nvEye = (modelMatrix * vec4(transformed, 1.0)).xyz - cameraPosition;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvThick = 1.0 + 2.0 * step(color.r, 0.75);');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uEven, uAll;\nvarying float vThick;\nvarying vec3 vEye;').replace('#include <map_fragment>', `#include <map_fragment>
+diffuseColor.a = min(1.0, diffuseColor.a * vThick);
+// 좌석 시야: 눈은 그물 너머에 초점을 맞춘다 — 실을 반쯤 고른 막으로 풀어 화소와 엇갈린 점무늬를 없애고, 하늘과 등 앞에서는 거의 지운다. 어두운 스탠드 앞에서만 살짝 비친다
+if (vThick < 2.0) {
+  float el = vEye.y / length(vEye.xz);
+  diffuseColor.a = mix(diffuseColor.a, mix(diffuseColor.a, 0.1 * opacity, 0.5) * mix(mix(0.22, 0.5, smoothstep(-0.05, 0.0, el)), 0.04, smoothstep(0.05, 0.14, el)), uAll);
+}`)
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nif (vThick < 2.0) { float even = max(uEven, uAll); reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, diffuseColor.rgb * 0.16 * mix(0.68, 1.0, smoothstep(2.5, 8.0, fwidth(vMapUv.x) * 256.0)), even); reflectedLight.directSpecular *= 1.0 - even; }');
     };
     group.add(new THREE.Mesh(M.net.geometry(), netMat));
   }
@@ -3146,7 +3165,8 @@ diffuseColor.rgb += vec3(0.05, 0.034, 0.018) * exp(-dot(ld, ld) / 14.0) * smooth
         // 지붕 밑 좌석은 처마가 화면 위 6분의 1 쯤에 걸리게 시선을 더 든다(머리 위 지붕 밑면·트러스·기구가 들어온다 — 수평에서 8° 위까지만. 처마가 머리 바로 위인 앞쪽 줄은 그대로 둔다)
         const f = model.focus, dist = Math.hypot(q[0] - f[0], q[2] - f[2]), eye = q[1] + 1.15;
         const sh = g.sections[s.id], tier = tierById[sh.tier], cn = tier.canopy, d = sh.d[0] + (p.row + 0.5) * tier.rowDepth, tm = (sh.t[0] + sh.t[1]) / 2;
-        let ty = f[1] + dist * 0.06;
+        // 앞쪽 줄은 눈이 낮아 시선이 들리고 화면 절반이 빈 하늘이 된다 — 수평에서 1.7° 아래를 넘지 않게
+        let ty = Math.min(f[1] + dist * 0.06, eye - dist * 0.03);
         const up = cn && tm >= cn.t[0] && tm <= cn.t[1] && d > cn.d[0] ? Math.atan2(cn.y + ROOF_LIFT - eye, d - cn.d[0]) - 22 * D2R : 1;
         if (up < 12 * D2R) ty = Math.max(ty, eye + dist * Math.tan(Math.min(8 * D2R, up)));
         return { position: [q[0], eye, q[2]], target: [f[0], ty, f[2] - 12], fov: 58, look: true };
@@ -3324,10 +3344,11 @@ diffuseColor.rgb += vec3(0.05, 0.034, 0.018) * exp(-dot(ld, ld) / 14.0) * smooth
       mow.value += ((mode === 'seat' ? 0.4 : mode === 'section' ? 0.2 : 0) - mow.value) * k;
       board.face.color.setScalar(1.5 - (0.8 - 0.4 * cur.wide) * cur.focus); // 구역 보기에서 전광판이 고른 구역보다 밝지 않게(지붕 없는 스탠드에서는 덜 줄인다 — 바로 옆에 서 있어 검게 죽는다)
       // 구역 보기에서는 스탠드 너머 도시가 좌석보다 튀지 않게 가라앉힌다. low 는 불빛을 가려 줄 건물 상자가 없어 좌석 시야의 지평선이 불빛 띠가 되므로 더 낮춘다
-      city.gain.value += ((mode === 'section' ? 0.3 : mode === 'seat' ? (low ? 0.2 : 0.4) : jamsil ? 1 : 0.5) - city.gain.value) * k;
-      city.dots.opacity = 1 - 0.85 * (jamsil ? cur.seat : Math.max(cur.focus, cur.seat)); // 옥상 불빛 점: 낮은 눈높이에서는 건물 윗변의 끊긴 푸른 선으로 읽힌다
+      city.gain.value += ((mode === 'section' ? 0.3 : mode === 'seat' ? (low ? 0.3 : 0.6) : jamsil ? 1 : 0.5) - city.gain.value) * k;
+      city.dots.opacity = 1 - Math.max(cur.seat, jamsil ? 0 : 0.85 * cur.focus); // 옥상 불빛 점: 낮은 눈높이에서는 건물 윗변의 끊긴 푸른 선으로 읽힌다
       for (const m of [adMat, blockMat, ...padMats]) m?.color.setScalar(1 - (m === blockMat || (m === adMat && !jamsil) ? 0.65 : 0.5) * cur.focus); // 구역 보기: 담장 광고와 번호판이 빈 좌석보다 먼저 보이지 않게(잠실은 광고 바탕이 패드 색이라 패드와 같이 낮춘다)
       city.near.value = jamsil ? cur.focus : Math.max(cur.focus, cur.seat);
+      city.seat.value = cur.seat;
       city.points.visible = !(g.dome && cur.seat > 0.97); // 돔 안에 앉으면 바깥 건물이 반투명한 벽에 얼룩으로 비친다
       city.single.opacity = city.gain.value;
     },

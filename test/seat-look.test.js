@@ -75,7 +75,8 @@ for (const id of ['jamsil', 'gocheok']) {
     settle('overview'); const all = look();
     settle('seat', { sectionId: s.id, row: 0, seat: 0 }); assert.deepEqual(look(), all);
     assert.equal(net.value, +(id === 'jamsil'), '잠실 홈 뒤 그물은 탑 빛의 방향을 타지 않는다');
-    assert.ok(frags.some(([, s]) => /uEven > 0\.5\) \{ reflectedLight\.directDiffuse = /.test(s)));
+    assert.ok(frags.some(([, s]) => /even = max\(uEven, uAll\); reflectedLight\.directDiffuse = /.test(s)));
+    const eye = sc.view('seat', { sectionId: s.id, row: 0, seat: 0 }, 1.6); assert.ok(eye.target[1] < eye.position[1], '앞줄 시선은 수평보다 아래다 — 들리면 화면 절반이 빈 하늘이 된다');
     settle('section', { sectionId: s.id }); assert.deepEqual(look(), all);
     settle('overview');
     for (const l of lights.filter((x) => x.isSpotLight)) assert.ok(Math.abs(l.intensity - 5 * 0.75 * l.userData.w * 100 ** l.decay) < 1e-3, '전체 보기의 등 세기');
