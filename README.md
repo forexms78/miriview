@@ -37,7 +37,7 @@ flowchart LR
     D["Venue data<br/>distances, tiers, prices"] --> M["Seat model<br/>758 sections, 186,595 seats"]
     M --> S["three.js scene<br/>stands, roof, lights, field"]
     M --> F["2D fallback<br/>no WebGL needed"]
-    M --> T["387 tests"]
+    M --> T["388 tests"]
     S --> V["Your seat's view"]
     V --> B["Simulated booking"]
     F --> B
@@ -82,7 +82,7 @@ It is not a photograph yet. The stands beyond the infield and the area around mo
 ```sh
 npm install
 npm run dev            # development server
-npm test               # 387 checks, no browser needed
+npm test               # 388 checks, no browser needed
 npm run build          # dist/
 npm run build:single   # dist-single/index.html, one file that opens without a server
 ```
@@ -116,6 +116,7 @@ No open-source license has been chosen for the code yet.
 
 | Version | Date | Summary |
 |---|---|---|
+| v0.2.18 | 2026-12-24 | On a phone held upright, home plate is now in view from every seat (it used to be off screen for about three quarters of the infield), and the view re-aims when the phone is turned or folded. The other eight ballparks sit in their own neighbourhood of avenues, car parks and woods |
 | v0.2.17 | 2026-12-24 | The other eight ballparks catch up with Jamsil from the seat: railings, dugouts, scoreboard frames and roof beams, plus players, umpires and coaches in the colours of the day's two teams. Seats beside the foul poles are fully in frame, and long seat names no longer run into the buttons on narrow windows |
 | v0.2.16 | 2026-12-24 | Home plate stays in view from the back rows under the roof in all nine ballparks (it used to slip behind the seat info, or off the screen, in six of them) |
 | v0.2.15 | 2026-12-24 | First visit opens about 30% faster (4.8s to 3.4s on desktop, 3.4s to 2.5s at phone size, shaders compiled from scratch), empty seats fold up and weather one by one, a skyline where no two buildings repeat, players whose feet and shadows meet the ground |
