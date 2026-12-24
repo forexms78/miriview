@@ -936,6 +936,19 @@ test('도시 건물: 잠실은 바닥이 길에 걸치지 않고, 다른 구장�
     const body = sh.fragmentShader.replace(/\/\/.*|uniform float [^;]*uSeat;/g, ''), blends = body.match(/, uSeat\);|\+= uSeat \*/g);
     assert.ok(blends?.length >= 3); assert.equal(body.split(/\buSeat\b/).length - 1, blends.length);
   }
+  // 판상형 아파트의 창 없는 옆면은 원래 건물의 긴 쪽을 따른다(덧댄 높은 토막은 정면이 옆면보다 좁아 제 크기로 정하면 뒤바뀐다). 항공 장애등은 어느 상자의 꼭대기 바로 위에 선다
+  for (const id of ['sajik', 'daejeon']) {
+    const { blocks, dots } = await city(id, 'high'), kind = blocks.geometry.attributes.aKind, long = new Map(), tops = [], q = new THREE.Quaternion(), s = new THREE.Vector3();
+    let slabs = 0, red;
+    for (let i = 0; i < blocks.count; i++) {
+      blocks.getMatrixAt(i, m); m.decompose(p, q, s); tops.push([p.x, p.y + s.y, p.z]);
+      if (p.y === 0) long.set(kind.getX(i), s.x >= s.z ? 0 : 0.25);
+      if (kind.getY(i) < 0.5) { slabs++; assert.equal(kind.getY(i), long.get(kind.getX(i)), `${id} 토막 ${i}`); }
+    }
+    assert.ok(slabs > long.size * 0.02, `${id} 판상형 ${slabs} / ${long.size}`);
+    blocks.parent.traverse((o) => { if (o.isPoints && o.geometry.attributes.aux && o.geometry.attributes.position !== dots && o.geometry.attributes.position.count < 400) red = o.geometry.attributes.position; });
+    for (let i = 0; i < red.count; i++) assert.ok(tops.some(([x, y, z]) => Math.hypot(x - red.getX(i), z - red.getZ(i)) < 0.01 && Math.abs(y + 1.2 - red.getY(i)) < 0.01), `${id} 허공의 장애등 ${i}`);
+  }
   const hash = createHash('md5'), cm = (a) => Buffer.from(Int32Array.from(a, (v) => Math.round(v * 100)).buffer);
   for (const { id } of BALLPARKS) if (id !== 'jamsil') for (const quality of ['high', 'low']) { const { dots, base } = await city(id, quality); hash.update(cm(base)).update(cm(dots.array)); }
   assert.equal(hash.digest('hex'), '78bf79c14eaa96caced3a5899118388d'); // 여덟 구장 배치 전부(1cm 까지) — 둘레 길 밖 36m 는 주차장, 건물은 거기서 60m 더 물린 배치. 일부러 바꿀 때만 고친다
@@ -953,6 +966,28 @@ test('구역 보기: 고른 구역은 모두 가까운 의자다 — 먼 의자�
       assert.equal(hidden, s.seatCount, `${id} ${s.id}`);
       assert.ok(near.count <= 768, `${id} ${s.id} 가까운 의자 ${near.count}개`); // 하나에 128삼각형 — 구역 보기의 한 장이 느려진다
     }
+  }
+});
+
+test('좌석 시야의 먼 의자: 접힌 판은 앞을 보고, 가까운 의자 모형은 접지 않는다. 앞 의자의 그늘은 먼 의자로 바뀌기 전에 풀린다', async () => {
+  for (const quality of ['high', 'low']) {
+    const sc = await buildScene(buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil')), { quality, signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+    let chairs; const others = []; sc.group.traverse((o) => { if (o.name === 'chairs') chairs = o; else if (o.name === 'near' || /^seat_.*seat_plastic$/.test(o.name)) others.push(o); });
+    const lib = THREE.ShaderLib.physical, sh = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader }; chairs.material.onBeforeCompile(sh);
+    const [front, back] = sh.vertexShader.match(/position\.z > 0\.0 \? vec2\(([^)]*)\) : vec2\(([^)]*)\)/).slice(1).map((v) => v.split(',').map(Number));
+    const lid = (P, k) => Math.abs(P.getY(k) - 0.45) <= 0.0005 && Math.abs(Math.abs(P.getX(k)) - 0.21) <= 0.0005 && Math.abs(Math.abs(P.getZ(k) - 0.045) - 0.195) <= 0.0005;
+    const P = chairs.geometry.attributes.position, N = chairs.geometry.attributes.normal, at = (k) => (lid(P, k) ? new THREE.Vector3(P.getX(k), ...(P.getZ(k) > 0 ? front : back)) : new THREE.Vector3().fromBufferAttribute(P, k));
+    let faces = 0;
+    for (let i = 0; i < P.count; i += 3) {
+      const t = [i, i + 1, i + 2];
+      if (!t.every((k) => N.getY(k) > 0.99 && lid(P, k))) continue;
+      const [a, b, c] = t.map(at), n = b.sub(a).cross(c.sub(a)).normalize();
+      assert.ok(n.z > 0.9, `${quality} 접힌 판의 앞면 ${n.toArray()}`); faces++;
+    }
+    assert.equal(faces, 2);
+    for (const o of others) for (let k = 0; k < o.geometry.attributes.position.count; k++) assert.ok(!lid(o.geometry.attributes.position, k), `${o.name} ${k}`);
+    assert.ok(sh.vertexShader.includes(`aShade * uAll * (1.0 - smoothstep(6.0, ${quality === 'low' ? '10.0' : '16.0'}, dist))`)); // low 는 10m 에서 메시가 바뀐다(fillNear)
+    sc.dispose();
   }
 });
 
