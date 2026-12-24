@@ -229,3 +229,23 @@ test('경기 · 공연 날짜의 요일이 2026년 달력과 맞는다', () => {
 test('모르는 종류는 오류', () => {
   assert.throws(() => buildVenueModel({ kind: 'soccer' }));
 });
+
+test('폴 옆을 잇는 단의 바깥 난간은 끊기지 않는 한 선으로 1층 뒷벽에서 외야 테까지 간다 — 채운 단의 뒷벽이 그 밖으로 나가지 않는다', () => {
+  let rims = 0;
+  for (const data of BALLPARKS) {
+    const { geo: g } = buildVenueModel(data);
+    for (const c of g.corners ?? []) {
+      if (!c.fill) continue;
+      rims++;
+      const name = `rim${c.e}`, gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), lower = g.tiers.filter((t) => t.curve === 'infield').sort((a, b) => a.back.d - b.back.d)[0], of = g.tiers.find((t) => t.id === c.tier);
+      assert.ok(gap(g.pointAt(name, 0, 0), g.pointAt('infield', c.infield, lower.back.d)) < 0.1, `${data.id} ${name} 1층 쪽 끝`);
+      assert.ok(gap(g.pointAt(name, 1, 0), g.pointAt('outfield', c.outfield, of.back.d + 8)) < 0.1, `${data.id} ${name} 외야 쪽 끝`);
+      const rim = Array.from({ length: 801 }, (_, i) => g.pointAt(name, i / 800, 0));
+      for (const f of c.fill) for (let i = 0; i <= 20; i++) {
+        const [t0, t1] = f.tier.spans[0], s = g.pointAt(f.tier.curve, t0 + ((t1 - t0) * i) / 20, f.tier.back.d), q = rim.reduce((m, r) => (gap(r, s) < gap(m, s) ? r : m));
+        assert.ok((s.x - q.x) * q.nx + (s.z - q.z) * q.nz < 0.05, `${data.id} ${f.tier.id} 뒷벽이 난간 밖에 있다`);
+      }
+    }
+  }
+  assert.equal(rims, 5); // 문학 · 사직 양쪽, 수원 3루
+});

@@ -417,6 +417,35 @@ function hull(pts) {
   return [...lo.slice(0, -1), ...hi.slice(0, -1)];
 }
 
+// 폴 옆을 잇는 단(poleEnd.seats): 1층 끝과 외야 끝을 매끈하게 잇는 곡선(`fill0/1`, t=0 이 1층 쪽) 위에 두 스탠드의 줄을 그대로 이어 간다 — 1층 줄 두 토막(폴 쪽은 뒷줄이 짧다)과 외야 줄 한 토막(level 이면 외야 토막 없이 1층 줄이 외야 끝까지).
+// 좌석표에 없는 의자라 구역도 번호도 없다: sections 에 넣지 않고 자리(seats)와 층 꼴(tiers)만 돌려준다
+function fillCorner(data, curves, c, lower, out) {
+  const P = (curve, t, d = 0) => at(curves[curve], uAtT(curves[curve], t), d), name = `fill${c.e}`, T = [0, 1].map((k) => data.tiers.find((x) => x.id === [lower, out][k].id));
+  const cv = (curves[name] = joinCurve(P('infield', c.infield), P('outfield', c.outfield)));
+  const wall = [...Array.from({ length: 9 }, (_, i) => P('infield', c.infield + ((c.e - c.infield) * i) / 8)), ...Array.from({ length: 41 }, (_, i) => P('outfield', c.e + ((c.outfield - c.e) * i) / 40))];
+  // 이 구간에서 담장이 곡선 뒤로 가장 깊이 들어온 거리
+  const deep = (t0, t1) => {
+    let m = 0;
+    for (let k = 0; k <= 20; k++) {
+      const p = P(name, t0 + ((t1 - t0) * k) / 20);
+      for (let i = 0; i + 1 < wall.length; i++) {
+        const a = wall[i], ex = wall[i + 1].x - a.x, ez = wall[i + 1].z - a.z, den = p.nx * ez - p.nz * ex;
+        if (Math.abs(den) < 1e-9) continue;
+        const d = ((a.x - p.x) * ez - (a.z - p.z) * ex) / den, v = ((a.x - p.x) * p.nz - (a.z - p.z) * p.nx) / den;
+        if (v >= 0 && v <= 1 && d < 8) m = Math.max(m, d);
+      }
+    }
+    return m;
+  };
+  const pole = P('outfield', c.e), mid = data.poleEnd.level ? 1 : cv.t[cv.x.reduce((b, x, i) => (Math.hypot(x - pole.x, cv.z[i] - pole.z) < Math.hypot(cv.x[b] - pole.x, cv.z[b] - pole.z) ? i : b), 0)];
+  const made = [[0, mid / 2, 0, Math.round(lower.rows * data.poleEnd.seats[c.e])], [mid / 2, mid, 0, Math.round(lower.rows * data.poleEnd.seats[c.e] * 0.64)], [mid, 1, 1, out.rows]].filter(([t0, t1]) => t1 > t0).map(([t0, t1, k, last]) => {
+    const tier = T[k], skip = Math.max(0, Math.ceil((deep(t0, t1) + 0.5 - (tier.offset - tier.rowDepth / 2)) / tier.rowDepth));
+    return layout({ ...data, tiers: [{ ...tier, id: `${name}-${t0 ? (k ? 'c' : 'b') : 'a'}`, curve: name, span: [t0, t1], gaps: [], canopy: null, lift: null, sectionWidth: 7, levels: [name, name, name],
+      offset: tier.offset + skip * tier.rowDepth, baseY: tier.baseY + skip * tier.rowDepth * Math.tan(tier.rake * D2R), rowBands: tier.rowBands.map((b) => b - skip) }] }, curves, [last - skip]);
+  });
+  return made.map((m, k) => ({ like: k < 2 ? lower.id : out.id, at: k < 2 ? c.infield : c.outfield, tier: { ...m.tiers[0], fill: true, rim: k === 2 }, seats: m.seats, sections: m.sections, shapes: m.shapes }));
+}
+
 export function buildBallpark(data) {
   const f = data.field;
   const curves = { infield: infieldCurve(f, data.foul), outfield: outfieldCurve(f) };
@@ -538,13 +567,24 @@ export function buildBallpark(data) {
     dome: null,
   };
 
-  // 폴 옆 이음: 3루 쪽(t=0 끝)과 1루 쪽(t=1 끝)
+  // 폴 옆 이음: 3루 쪽(e 0, t=0 끝)과 1루 쪽(e 1, t=1 끝)
   if (data.join) {
     const inner = lay.tiers.filter((x) => x.curve === 'infield').sort((a, b) => a.back.d - b.back.d), up = inner[inner.length - 1], of = lay.tiers.find((x) => x.curve === 'outfield');
     geo.joins = [0, 1].map((e) => {
       const end = (t) => (e ? t.spans[t.spans.length - 1][1] : t.spans[0][0]), curve = `join${e}`, merge = end(of) + (e ? -0.1 : 0.1);
       curves[curve] = joinCurve(pointAt('infield', end(up), up.back.d), pointAt('outfield', merge, of.back.d));
       return { curve, upper: end(up), lower: end(inner[0]), outfield: end(of), merge };
+    });
+  } else {
+    // 나머지 구장: 폴 옆 빈터를 막는 바닥의 뒤 가장자리 — 1층 끝과 외야 끝의 뒷줄 자리를 잇는다
+    const lower = lay.tiers.filter((x) => x.curve === 'infield').sort((a, b) => a.back.d - b.back.d)[0], of = lay.tiers.filter((x) => x.curve === 'outfield');
+    geo.corners = [0, 1].map((e) => {
+      const end = (t) => (e ? t.spans[t.spans.length - 1][1] : t.spans[0][0]), curve = `corner${e}`, out = of.reduce((m, t) => ((e ? end(t) > end(m) : end(t) < end(m)) ? t : m)); // 외야가 좌우 두 층으로 갈린 구장은 그 쪽 폴에 가까운 층
+      curves[curve] = joinCurve(pointAt('infield', end(lower), lower.back.d), pointAt('outfield', end(out), out.back.d));
+      const c = { curve, e, infield: end(lower), outfield: end(out), tier: out.id, fill: null };
+      if (data.poleEnd?.seats?.[e]) c.fill = fillCorner(data, curves, c, lower, out);
+      if (c.fill) curves[`rim${e}`] = joinCurve(pointAt('infield', c.infield, lower.back.d), pointAt('outfield', c.outfield, out.back.d + 8)); // 이은 토막 뒤 통로의 바깥 난간 — 토막마다 줄 수가 달라 꺾이는 뒷선을 1층 뒷벽에서 외야 테 바깥까지 한 선으로 감싼다
+      return c;
     });
   }
 
