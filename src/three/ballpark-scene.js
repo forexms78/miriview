@@ -2242,13 +2242,25 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
       segs.push([ax, az, ah, nn, len - l, l]);
       M.conc.flat([ax, ah - 0.14, az], [bx, bh - 0.14, bz], [bx, bh, bz], [ax, ah, az], nn, yellow);
     }
-    // 거리 숫자 자리 — 잠실은 폴 앞의 것을 폴에 가리지 않게 안쪽으로 2.5m 옮긴다(나머지 2m 는 폴 부채꼴이 t 에서 차지하는 몫)
-    const marks = g.distanceMarkers.map((mk) => { const e = 4.5 / oo.length, t = jamsil ? THREE.MathUtils.clamp(mk.t, e, 1 - e) : mk.t; return t === mk.t ? mk : { ...g.pointAt('outfield', t, 0), t, label: mk.label }; });
-    // 광고판: 7.25m 마다(판 사이 1.25m) 6m × 1.5m 판(지어낸 광고 8종을 돌려 가며), 패드 앞 4cm. 판 가운데가 거리 숫자에서 4.6m 안이면 비우고, 폴 쪽 끝은 1.5m 만 비운다(폴 옆 담장이 빈 검은 면으로 남지 않게). 판은 조명을 받는 면이라 탑을 등지면 어둡다
     const at = (sl) => { const sg = segs.find((q) => sl <= q[4] + q[5]) ?? segs[segs.length - 1], f = THREE.MathUtils.clamp((sl - sg[4]) / sg[5], 0, 1), nx = segs[segs.indexOf(sg) + 1] ?? sg; return [sg[0] + (nx[0] - sg[0]) * f, sg[1] + (nx[1] - sg[1]) * f, sg[2] + (nx[2] - sg[2]) * f, sg[3]]; };
+    // 거리 숫자 자리 — 잠실은 폴 앞의 것을 폴에 가리지 않게 안쪽으로 2.5m 옮긴다(나머지 2m 는 폴 부채꼴이 t 에서 차지하는 몫)
+    // 나머지 구장은 담장이 꺾이는 모서리나 폴에 걸리면 숫자판(반폭 ph)이 한 면 안에 들어올 때까지 담장을 따라 옮긴다(가운데 쪽 먼저)
+    const marks = g.distanceMarkers.map((mk) => {
+      if (jamsil) { const e = 4.5 / oo.length, t = THREE.MathUtils.clamp(mk.t, e, 1 - e), q = g.pointAt('outfield', t, 0); return { ...q, label: mk.label, h: H[Math.round(t * (H.length - 1))] ?? 3, ph: 0.6, off: 0.08 }; }
+      const s0 = segs.reduce((m, q) => { const d = Math.hypot(q[0] - mk.x, q[1] - mk.z); return d < m[0] ? [d, q[4]] : m; }, [Infinity, 0])[1], inward = s0 < len / 2 ? 1 : -1;
+      let best;
+      for (let n = 0; n < 60; n++) {
+        const s = s0 + inward * (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 0.25, [x, z, h0, nn] = at(s), ph0 = Math.min(2.8, (h0 - 0.16) * 0.7), span = [-4, -3, -2, -1, 1, 2, 3, 4].map((f) => at(s + (f / 4) * (ph0 + 0.3)));
+        const h = Math.min(h0, ...span.map((q) => q[2])), out = Math.max(...span.map((q) => (q[0] - x) * nn[0] + (q[1] - z) * nn[2])), turn = Math.min(...span.map((q) => q[3][0] * nn[0] + q[3][2] * nn[2])); // 담장이 숫자판 앞으로 나온 만큼 · 가장 크게 꺾인 면
+        if (!best || turn > best.turn + 1e-3) best = { x, z, nx: -nn[0], nz: -nn[2], label: mk.label, h, ph: Math.min(2.8, (h - 0.16) * 0.7), off: Math.max(0.08, out + 0.03), turn };
+        if (best.turn > 0.99) break;
+      }
+      return best;
+    });
+    // 광고판: 7.25m 마다(판 사이 1.25m) 6m × 1.5m 판(지어낸 광고 8종을 돌려 가며), 패드 앞 4cm. 판이 거리 숫자판에 닿으면 비우고, 폴 쪽 끝은 1.5m 만 비운다(폴 옆 담장이 빈 검은 면으로 남지 않게). 판은 조명을 받는 면이라 탑을 등지면 어둡다
     for (let s0 = 1.5, i = 0; s0 + 6 <= len - 1.5; s0 += 7.25) {
       const mid = at(s0 + 3);
-      if (marks.some((mk) => Math.hypot(mk.x - mid[0], mk.z - mid[1]) < (jamsil ? 3.9 : 4.6))) continue;
+      if (marks.some((mk) => Math.hypot(mk.x - mid[0], mk.z - mid[1]) < (jamsil ? 3.9 : mk.ph + 3.1))) continue;
       const k = (i++ * 3) % AD_COUNT, u0 = (k % 2) / 2, v0 = 1 - (Math.floor(k / 2) + 1) / 4, yc = Math.max(0.95, (mid[2] - 0.14) / 2);
       for (let j = 0; j < 6; j++) {
         const a = at(s0 + j), b = at(s0 + j + 1), P = (q, y) => [q[0] + q[3][0] * 0.04, y, q[1] + q[3][2] * 0.04];
@@ -2266,11 +2278,11 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
       x.textAlign = 'center';
       x.textBaseline = 'middle';
       x.fillText(jamsil ? `${mk.label} m` : mk.label, 128, 70, 248);
-      const q = g.pointAt('outfield', mk.t, 0);
-      const h = H[Math.round(mk.t * (H.length - 1))] ?? 3, ph = jamsil ? 0.6 : Math.min(2.8, (h - 0.16) * 0.7); // 잠실은 담장 위쪽의 작은 '100 m'
+      const { h, ph, off } = mk; // 잠실은 담장 위쪽의 작은 '100 m'
       const m = new THREE.Mesh(new THREE.PlaneGeometry(ph * 2, ph), standard({ map: texture(c), roughness: 0.7 }));
-      m.position.set(mk.x - q.nx * 0.08, jamsil ? h - 0.75 : (h - 0.16) / 2, mk.z - q.nz * 0.08);
-      m.rotation.y = Math.atan2(-q.nx, -q.nz);
+      m.position.set(mk.x - mk.nx * off, jamsil ? h - 0.75 : (h - 0.16) / 2, mk.z - mk.nz * off);
+      m.rotation.y = Math.atan2(-mk.nx, -mk.nz);
+      m.name = 'fenceMark';
       m.receiveShadow = true;
       group.add(m);
     }

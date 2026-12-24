@@ -241,6 +241,27 @@ test('좌석 시야를 드나드는 비행은 끊기지 않는다', async (t) =>
   assert.notEqual(pool.tSeat.value, grain, '내린 뒤에도 결 그림이 없다');
 });
 
+test('담장 거리 숫자는 꺾이는 모서리나 폴에 잘리지 않는다 — 그라운드에서 보면 숫자판 다섯 곳이 모두 맨 앞이다', async () => {
+  for (const p of BALLPARKS.filter((b) => b.id !== 'jamsil')) {
+    const sc = await buildScene(buildVenueModel(p), { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });
+    sc.group.updateMatrixWorld(true);
+    const solid = [], marks = [], v = new THREE.Vector3();
+    let ads;
+    sc.group.traverse((o) => { if (o.isMesh && !o.isInstancedMesh) solid.push(o); if (o.name === 'fenceMark') marks.push(o); if (o.material?.polygonOffsetFactor === -1 && o.material.polygonOffsetUnits === -2) ads = o.geometry.attributes.position; });
+    assert.equal(marks.length, 5, p.id);
+    for (const m of marks) for (let i = 0; i < ads.count; i++) {
+      const { width, height } = m.geometry.parameters;
+      m.worldToLocal(v.fromBufferAttribute(ads, i));
+      assert.ok(Math.abs(v.x) > width / 2 || Math.abs(v.y) > height / 2 || Math.abs(v.z) > 0.5, `${p.id} 숫자판이 광고를 덮는다`);
+    }
+    for (const [i, m] of marks.entries()) for (const [x, y] of [[0, 0], [-0.9, -0.8], [0.9, -0.8], [-0.9, 0.8], [0.9, 0.8]]) {
+      const { width, height } = m.geometry.parameters, at = m.localToWorld(new THREE.Vector3((x * width) / 2, (y * height) / 2, 0)), n = new THREE.Vector3(0, 0, 1).transformDirection(m.matrixWorld);
+      const hit = new THREE.Raycaster(at.clone().addScaledVector(n, 2.5), n.negate(), 0, 2.6).intersectObjects(solid, false)[0];
+      assert.equal(hit?.object.name, 'fenceMark', `${p.id} ${i}번째 숫자의 (${x}, ${y})`);
+    }
+  }
+});
+
 test('셰이더에 구장마다 다른 값을 글자로 박지 않는다', async () => {
   // 구장을 바꿀 때 새 구장의 셰이더를 앞 구장이 살아 있는 동안 짓는다. three 는 열쇠가 같으면 앞 것을 그대로 물려주는데, 열쇠에는 끼운 값이 안 들어간다
   const lib = { MeshStandardMaterial: 'standard', MeshPhysicalMaterial: 'physical', MeshLambertMaterial: 'lambert', MeshPhongMaterial: 'phong', MeshBasicMaterial: 'basic', PointsMaterial: 'points', LineBasicMaterial: 'basic', MeshDepthMaterial: 'depth', MeshDistanceMaterial: 'distance' };
