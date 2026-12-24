@@ -701,7 +701,8 @@ const SEAT_VERT = `
   c *= (1.0 + under) * mix(1.0, 1.3 - 1.5 * fract(aSeat.w), under) * ${deep('aLit.x', 'wp', 'dist')};
   // 열린 구역: 빈 좌석은 청록을 의자 면에 칠한 색(면 명암 그대로, 스스로 빛나는 몫은 조금), 팔린 좌석은 제 의자 색을 가라앉힌 것 — 색과 밝기 둘 다로 갈린다
   float tame = mix(1.0, 0.48, uFocus); // 구역 보기는 노출이 두 배라 상태 색을 그만큼 낮춰 넣는다 — 그대로 두면 흰 하늘색으로 뜬다. 한 구역을 통째로 칠하는 가리킴은 더 낮추고, 담음은 채도가 빠질 몫까지 붉은 쪽으로 넣는다
-  c = mix(c, mix(${glsl(SEAT.openFree)} * tame * face, c * mix(0.38, uStage.x / max(1.0, uStage.x * max(c.r, max(c.g, c.b)) / 0.22), uFocus), sold), open);
+  float top = max(c.r, max(c.g, c.b)), lid = mix(0.22, 0.11, smoothstep(0.25, 0.5, min(c.r, min(c.g, c.b)) / max(top, 1e-4))); // 팔린 의자의 한도: 색기가 옅은 의자(고척의 청회색 · 수원의 회색 · 흰 글자)는 같은 값이라도 더 밝아 보인다 — 절반까지만
+  c = mix(c, mix(${glsl(SEAT.openFree)} * tame * face, c * mix(0.38, uStage.x / max(1.0, uStage.x * top / lid), uFocus), sold), open);
   c = mix(c, ${glsl(SEAT.hover)} * mix(1.0, 0.22, uFocus) * face, hov);
   c = mix(c, ${glsl(SEAT.mine)} * mix(vec3(1.0), vec3(0.4, 0.3, 0.05), uFocus) * face, mine);
   c = mix(c, ${glsl(SEAT.white)} * tame * face, pick);
@@ -736,7 +737,7 @@ const DIM = { overview: 0.75, preview: 0.75, section: 0.72, seat: 0.75 };
 // 그라운드만 따로 가라앉히는 배수: 전체 보기에서는 잔디가 혼자 튀지 않게, 구역 보기에서는 고른 구역의 절반 밑으로
 const BOWL_NEAR = 0.15; // 구역 · 좌석 보기에 남기는 탑 그늘(bowl)의 몫
 const LAWN = { overview: 0.74, section: 0.3, seat: 0.9 };
-const STAGE = [1.2, 0.15]; // 의자 밝기 — 구역 보기: 고른 구역의 팔린 좌석 배수(옆 구역보다 앞선다. 센 색은 0.22 까지만 — 주황 의자가 고를 수 있는 청록보다 먼저 보이지 않게). 좌석 시야: 가까운 의자를 어둡게 하는 몫(잔디가 빛의 중심이다)
+const STAGE = [1.2, 0.15]; // 의자 밝기 — 구역 보기: 고른 구역의 팔린 좌석 배수(옆 구역보다 앞선다. 센 색은 0.22, 옅은 색은 0.11 까지만 — 주황 의자가 고를 수 있는 청록보다 먼저 보이지 않게). 좌석 시야: 가까운 의자를 어둡게 하는 몫(잔디가 빛의 중심이다)
 const SKY = { overview: 0.4, preview: 0.4, section: 0.37, seat: 1 }; // 구역 보기는 노출이 높은 만큼 낮춘다
 // 반구광(하늘과 그라운드에서 되튀는 옅은 빛)
 const HEMI = { overview: 0.3, preview: 0.3, section: 0.3, seat: 0.2 };
@@ -1227,6 +1228,7 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(1.15, 1.0, 0.5), uAll * isGrass * (1.0 -
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCloth = position;');
     // 천의 주름: 색기가 없는 옷(흰 · 회색 · 검정)에만 비스듬한 골의 명암. 군데군데 끊어 줄무늬 옷으로 읽히지 않게 한다. 한 골이 두 화소보다 작아지면 사라져 먼 야수가 자글거리지 않는다
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;')
+      .replace('#include <opaque_fragment>', 'outgoingLight *= min(1.0, 1.0 / max(1e-4, max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b))));\n#include <opaque_fragment>') // 탑 가까이 선 흰 옷이 번짐 문턱(1.3)을 넘어 전구처럼 빛나지 않게
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(0.4, 0.38, 0.22) * (0.5 - 0.5 * dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));')
       .replace('#include <color_fragment>', `#include <color_fragment>
 diffuseColor.a = clamp(diffuseColor.a, 0.0, 1.0);
@@ -1236,7 +1238,7 @@ diffuseColor.rgb *= 1.0 - 0.4 * pow(0.5 + 0.5 * sin(ply), 2.0) * smoothstep(-0.2
   };
   team.userData.noAO = true;
   group.add(team);
-  // 난간에 기댄 사람(잠실만 — 다른 구장의 더그아웃은 지붕 밑면이 0.95m 라 사람이 서지 못한다): 난간 가운데(앞선에서 1.8m)에 팔꿈치가 오게 선다. [앞벽을 따라 몫, 도는 각을 흔든 값]
+  // 난간에 기댄 사람(아직 잠실만): 난간 가운데(앞선에서 1.8m)에 팔꿈치가 오게 선다. [앞벽을 따라 몫, 도는 각을 흔든 값]
   const rail = () => (jamsil ? g.dugouts : []).flatMap((d) => (d.home ? [[0.2, 0.2], [0.33, -0.15], [0.72, 0.1]] : [[0.3, -0.1], [0.62, 0.25], [0.75, -0.2]]).map(([f, turn]) => { const q = g.pointAt('infield', d.t[0] + (d.t[1] - d.t[0]) * f, -1.3); return [q.x, q.z, Math.atan2(-q.nx, -q.nz) + turn, d.home ? 'home' : 'away']; }));
   const callTeam = async () => {
     if (teamAt.state && teamAt.title === signage.title) return;
@@ -1932,8 +1934,8 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     if (t1 > t0) {
       const ts = tSamples(g, 'infield', t0, t1, fw, 2), netD = kit ? fw + 0.05 : fw - 0.06; // 모형 기둥은 난간 벽 가운데에 서고 그물은 그 앞면에 붙는다
       sweep(M, g, 'infield', ts, [{ a: [netD, y0], b: [netD, y0 + NH], kind: 'net', v: [0, NH / PERIOD.net] }]); // 맨 위 줄은 두지 않는다 — 1열에서 밝은 하늘을 끝에서 끝까지 가르는 선만 남았다
-      if (kit) group.add(kitNet(kit, g, lowest, ts, kitMats));
-      else for (const k of [0, ts.length - 1]) { const q = g.pointAt('infield', ts[k], fw - 0.1); M.steel.beam([q.x, y0 - 0.3, q.z], [q.x, y0 + NH + 0.1, q.z], 0.05, SILVER); }
+      if (real) group.add(kitNet(kit, g, lowest, ts, kitMats));
+      else for (const k of [0, ts.length - 1]) { const q = g.pointAt('infield', ts[k], kit ? fw + 0.15 : fw - 0.1); M.steel.beam([q.x, y0 - 0.3, q.z], [q.x, y0 + NH + 0.1, q.z], kit ? 0.07 : 0.05, kit ? color('#1d2430') : SILVER); } // 다른 구장은 기둥의 모양과 자리를 사진으로 확인하지 못했다 — 사다리 달린 굵은 기둥으로 옆자리의 홈 쪽을 가리지 않는다
     }
   }
   // 불펜(파울 지역, 폴 가까이 — 마운드 둘은 그라운드 그림에 있다): 파울선에서 1.4m 바깥에 1.6m 그물 울타리(4m 마다 기둥, 위 난간)
@@ -3569,7 +3571,7 @@ if (vThick < 2.0) {
       if (netMat) netMat.opacity = 0.65 - 0.2 * cur.seat; // 노출이 높은 만큼 실을 옅게 — 하얀 창살이 되지 않게
       burn?.(1 + 1.0 * cur.seat); // 사진의 등은 낱개가 아니라 하얗게 탄 덩어리다
       haloRoot.value = 1 - 0.75 * cur.seat; // 좌석 시야의 빛무리는 stage 의 air 가 그린다
-      if (kit) eave.on.value = cur.seat; // 가까운 철물의 번쩍임을 묶는다(dull). 등이 지붕 위에 있는 구장(잠실 · 광주)은 제 지붕이 그 빛을 가리고, 나머지는 eave 가 비어 그대로 지나간다
+      if (kit) eave.on.value = cur.seat; // 가까운 철물의 번쩍임을 묶는다(dull). 등이 지붕 위에 있는 구장(잠실 · 광주)은 제 지붕이 그 빛을 가리고, 나머지는 eave 가 비어 그대로 지나간다. 20m 안 통로 계단도 이 값으로 어둡게 한다(aisleMat)
       if (real) U.uDeep.value = cur.seat;
       // 가까이 보는 몫: 색과 빛은 세 보기가 같고, 그림자를 드리우는 두 등이 앞서는 것만 가까이 볼 때의 일이다
       cur.toneT = THREE.MathUtils.clamp(cur.toneT + (mode === 'seat' || mode === 'section' ? dt : -dt) / FLY, 0, 1);

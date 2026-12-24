@@ -321,7 +321,7 @@ export function drawScoreboard(ctx, W, H, signage, club) {
     [['B', 3], ['S', 2], ['O', 2]].forEach(([t, n], k) => {
       const y = 0.052 + 0.09 * k;
       text(t, 0.835, y, 0.08, '#e8eefc', 0.03, NUM);
-      for (let i = 0; i < n; i++) { ctx.fillStyle = '#39414f'; ctx.beginPath(); ctx.arc((0.862 + 0.027 * i) * W, y * S, 0.033 * S, 0, Math.PI * 2); ctx.fill(); }
+      for (let i = 0; i < n; i++) { ctx.fillStyle = '#39414f'; ctx.beginPath(); ctx.arc((0.862 + 0.027 * i) * W, y * S, Math.min(0.033 * S, 0.012 * W), 0, Math.PI * 2); ctx.fill(); }
       text(['H', 'E', 'FC'][k], 0.965, y, 0.08, '#8794ad', 0.04, NUM);
     });
     // 타순 자리: 번호 · 빈 이름 칸 · 수비 자리

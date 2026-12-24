@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import * as THREE from 'three';
-import { PEN } from '../src/three/ballpark-paint.js';
+import { PEN, CLOCK, drawScoreboard } from '../src/three/ballpark-paint.js';
 import { buildVenueModel } from '../src/model/index.js';
 import { BALLPARKS } from '../src/data/ballparks.js';
 import { surfaces } from '../src/three/surface.js';
@@ -325,6 +325,16 @@ const jamsil = async () => {
 };
 const spots = (mesh, m4 = new THREE.Matrix4()) => Array.from({ length: mesh.count }, (_, k) => (mesh.getMatrixAt(k, m4), m4.elements[0] || m4.elements[2] ? new THREE.Vector3().setFromMatrixPosition(m4) : null)).filter(Boolean); // 크기 0 으로 숨긴 것은 뺀다
 
+test('전광판의 볼 · 스트라이크 · 아웃 등은 어느 구장의 화면 비율에서도 서로 붙지 않는다', () => {
+  for (const p of BALLPARKS) {
+    const { width, height } = buildVenueModel(p).geo.scoreboard, dots = [], W = 1536, H = Math.round((W * height) / width) + CLOCK;
+    const ctx = new Proxy({ arc: (x, y, r) => dots.push([x, y, r]), measureText: () => ({ width: 100 }) }, { get: (o, k) => o[k] ?? (() => {}), set: () => true });
+    drawScoreboard(ctx, W, H, { title: 'LG 트윈스 vs 두산 베어스', lines: ['4.4(토) 17:00'] }, () => '#1b2c52');
+    assert.ok(dots.length >= 7, `${p.id} 등 ${dots.length}`);
+    dots.forEach((a, i) => dots.slice(0, i).forEach((b) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) > a[2] + b[2] + 2, p.id)));
+  }
+});
+
 test('잠실 밖 여덟 구장도 앞 난간 · 그물 기둥 · 더그아웃 · 지붕보 · 전광판 틀을 함께 쓰고, 끝 두 줄의 시야를 막지 않는다', async () => {
   for (const p of BALLPARKS.filter((b) => b.id !== 'jamsil')) {
     const m = buildVenueModel(p), g = m.geo, list = [], ray = new THREE.Raycaster(), roofs = g.tiers.filter((t) => t.canopy);
@@ -333,9 +343,7 @@ test('잠실 밖 여덟 구장도 앞 난간 · 그물 기둥 · 더그아웃 ·
     sc.group.traverse((o) => { if (o.name) list.push(o); });
     const all = (re) => list.filter((o) => re.test(o.name));
     for (const n of [/^rail_front_low/, /^dugout_edge/, /^dugout_rail/, /^dugout_bench/, /^board_frame$/, ...(roofs.length ? [/^roof_girder/] : [])]) assert.ok(all(n).length, `${p.id} ${n}`);
-    const low = g.tiers.reduce((a, b) => (b.curve === 'infield' && b.bands[0].d[0] < a.bands[0].d[0] ? b : a), g.tiers.find((t) => t.curve === 'infield')), b = low.bands[0], ends = spots(all(/^net_mast\.steel_dark$/)[0]);
-    assert.equal(ends.length, 2, p.id);
-    for (const v of ends) assert.ok(b.aisles.some((a) => { const q = g.pointAt(low.curve, a, b.d[0] - 0.15); return Math.hypot(q.x - v.x, q.z - v.z) < 0.05; }), `${p.id} 기둥이 좌석 앞에 섰다`);
+    assert.equal(all(/^net_mast/).length, 0, `${p.id} 의 굵은 그물 기둥`); // 사진으로 확인한 잠실에만
     const wood = all(/^(roof_|truss$)/);
     for (const s of m.sections.filter((x) => roofs.some((t) => t.id === g.sections[x.id]?.tier))) for (const row of [s.rows.length - 2, s.rows.length - 1]) for (const seat of [0, s.rows[row] - 1]) {
       const eye = new THREE.Vector3(...m.seatPosition(s.id, row, seat)); eye.y += 1.15;
