@@ -719,6 +719,7 @@ function applyInsets() {
     if (name && game && first) ins.avoid = { name, game, acts: [first[0], ...acts.slice(1)] }; // 단추 줄은 첫 단추부터 — 그 왼쪽 안내 글은 누름이 지나간다
   }
   document.body.style.setProperty('--top-h', `${ins.top}px`); // 좁은 화면의 #notice 는 날짜·장소 줄 아래에 둔다
+  document.body.style.setProperty('--acts-w', `${Math.ceil(box('#actions')?.width ?? 0)}px`); // 좌석 시야의 한 줄: 정보는 단추 줄이 남긴 폭까지만 쓴다
   const key = JSON.stringify(ins);
   if (key === insetKey) return;
   insetKey = key;

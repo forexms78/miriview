@@ -121,7 +121,7 @@ export function infoView(s, fullscreen) {
   } else {
     // 좌석 시야 — '구역 보기' 바로 옆 큰 숫자가 구역 번호라 되풀이하지 않는다
     const zone = s.model.zones.find((z) => z.id === sec.zoneId);
-    main = `<div class="info-row"><button type="button" class="back" data-act="up" data-key="up">${icon('left')}구역 보기</button>${block(
+    main = `<div class="info-row"><button type="button" class="back" data-act="up" data-key="up">${icon('left')}<span class="t">구역 보기</span></button>${block(
       `<span class="big-num">${esc(sec.label)}</span>`,
       `<span class="l0">${seatText(s.route.row, s.route.seat)}</span>`,
       esc(whereText(sec, zone?.name)),
