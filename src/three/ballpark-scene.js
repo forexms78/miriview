@@ -2830,7 +2830,7 @@ diffuseColor.rgb += vec3(0.05, 0.034, 0.018) * exp(-dot(ld, ld) / 14.0) * smooth
   group.add(chairs);
   // 가까운 의자: view 뒤 update 가 (날아가는 도중에) 한 번, 내 자리 둘레(구역 보기는 고른 구역과 카메라 앞) 좌석(NEAR 개까지. low 는 덜 — fillNear)을 이 메시로 옮기고 먼 의자 메시에서는 0 크기로 숨긴다. 좌석 시야에서는 줄마다 디딤판 앞 모서리에 밝은 콘크리트 띠(nearEdge)
   const NEAR = 1536; // 하나에 128삼각형 — 더 늘리면 한 장이 5ms 넘게 는다(4096 일 때 잰 값)
-  const NEAR_SECTION = 1024; // 구역 보기의 몫: 고른 구역(가장 큰 것이 504석)과 카메라 앞 — 44m 안이면 화면에서 의자가 14화소를 넘고(900 높이), 그런 의자가 구역마다 1000~1300석쯤이다
+  const NEAR_SECTION = 768; // 구역 보기의 몫: 고른 구역(가장 큰 것이 504석)과 카메라 앞 — 44m 안이면 화면에서 의자가 14화소를 넘고(900 높이), 그런 의자가 구역마다 1000~1300석쯤이다. 1024 면 잠실 101 의 한 장이 v0.2.11 보다 1ms 넘게 느리다
   const nearMat = low ? seatMat : seatMat.clone(), seatBase = seatMat.onBeforeCompile; // 플라스틱 결: 좌석 시야에서는 가까운 의자에만, 구역 보기에서는 고른 구역과 바로 옆에만(clone 은 onBeforeCompile 을 옮기지 않는다)
   if (surf) {
     const worn = (k) => (sh) => { seatBase(sh); wearSeat(sh, surf.u, k); }; // 같은 함수라야 three 가 셰이더 하나로 본다
