@@ -930,6 +930,10 @@ test('도시 건물: 잠실은 바닥이 길에 걸치지 않고, 다른 구장�
       for (const u of [-0.5, 0.5]) for (const v of [-0.5, 0.5]) { p.set(u, 0, v).applyMatrix4(m); assert.ok(!jamsilRoad(p.x, p.z), `${quality} ${i} 가 길에 걸친다 ${p.x} ${p.z}`); }
     }
     for (let i = 0; i < dots.count; i += 7) assert.ok(!jamsilRoad(dots.getX(i), dots.getZ(i)), `${quality} 길 위의 창 불빛 ${i}`);
+    // 구역 → 좌석 비행에서 창이 한 장에 툭 바뀌지 않는다: uSeat 는 섞는 몫으로만 쓰고 문턱(step · 비교)에 넣지 않는다
+    const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; blocks.material.onBeforeCompile(sh);
+    const body = sh.fragmentShader.replace(/\/\/.*|uniform float [^;]*uSeat;/g, ''), blends = body.match(/, uSeat\);|\+= uSeat \*/g);
+    assert.ok(blends?.length >= 3); assert.equal(body.split(/\buSeat\b/).length - 1, blends.length);
   }
   const hash = createHash('md5'), cm = (a) => Buffer.from(Int32Array.from(a, (v) => Math.round(v * 100)).buffer);
   for (const { id } of BALLPARKS) if (id !== 'jamsil') for (const quality of ['high', 'low']) { const { dots, base } = await city(id, quality); hash.update(cm(base)).update(cm(dots.array)); }
