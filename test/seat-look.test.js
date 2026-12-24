@@ -1065,6 +1065,21 @@ test('잠실 그라운드의 사람들: 좌석에 들어갈 때 한 번 받아 �
   sc.dispose();
 });
 
+test('나머지 여덟 구장의 사람들: 한 메시로 스물셋 가운데 더그아웃을 뺀 열일곱이 앞벽과 담장 안에 서고, 대기 타자는 홈 팀 더그아웃 쪽이다', async (t) => {
+  const bin = readFileSync(new URL('../src/three/players.bin', import.meta.url));
+  t.mock.method(globalThis, 'fetch', async (u) => new Response(/players/.test(u) ? bin : kitFile));
+  for (const p of BALLPARKS) if (p.id !== 'jamsil') {
+    const m = buildVenueModel(p), g = m.geo, side = g.dugouts.find((d) => d.home).base === '3B' ? -1 : 1, men = lineup(g.curves, [], side), wall = [g.curves.infield, g.curves.outfield];
+    assert.equal(men.length, 17); assert.equal(Math.sign(men.at(-1)[1]), side);
+    for (const [name, x, z] of men) for (const c of wall) assert.ok(Math.min(...Array.from(c.x, (fx, i) => Math.hypot(fx - x, c.z[i] - z))) > 2, `${p.id} ${name} ${x} ${z}`);
+    const sc = await buildScene(m, { quality: 'low', signage: { title: `${p.games[0].home} vs ${p.games[0].away}` }, step: async () => true }), s = m.sections.find((q) => q.kind === 'seats'), team = sc.group.getObjectByName('players');
+    sc.view('seat', { sectionId: s.id, row: 0, seat: 0 }, 1.6); sc.look('seat', true); await new Promise((r) => setTimeout(r, 40)); for (let k = 0; k < 60; k++) sc.update(1 / 30);
+    assert.ok(team.visible && team.geometry.index.count > 60000, p.id);
+    assert.ok(team.geometry.attributes.position.array.every(Number.isFinite) && team.geometry.attributes.color.array.every(Number.isFinite), p.id);
+    sc.dispose();
+  }
+});
+
 test('잠실 모형의 꼭짓점 값은 모두 수다 — 색 하나가 비어도 번짐이 화면 전체를 까맣게 만든다', async () => {
   for (const quality of ['high', 'low']) {
     const sc = await buildScene(buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil')), { quality, signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true });

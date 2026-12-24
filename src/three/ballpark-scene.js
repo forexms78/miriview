@@ -1212,34 +1212,32 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(1.15, 1.0, 0.5), uAll * isGrass * (1.0 -
     for (const sx of [-1, 1]) box(sx * 0.15 + (sx < 0 ? -1.22 : 0), -0.9, 1.22, 1.83); // 타석(그라운드 그림과 같은 자리)
     box(-0.55, 0.95, 1.1, 2.4); // 포수석
   }
-  // 잠실 그라운드의 사람들(타자 · 포수 · 투수 · 야수 일곱 · 심판 넷 · 주루 코치 둘 · 대기 타자 · 더그아웃 난간에 기댄 선수): 좌석에 처음 들어갈 때 받아 메시 하나로 놓는다. 못 받으면 빈 그라운드 그대로.
-  // 투명 재질이라 비행과 같은 걸음으로 나타나고 사라진다(좌석 시야에만 있다). 그라운드처럼 그림자 등에서 빼고, 접지는 모양에 든 얼룩이 맡는다. 색은 잠실의 센 탑 빛에서 흰 옷이 번지지 않게 낮춘다
+  // 그라운드의 사람들(타자 · 포수 · 투수 · 야수 일곱 · 심판 넷 · 주루 코치 둘 · 대기 타자 · 더그아웃 난간에 기댄 선수): 좌석에 처음 들어갈 때 받아 메시 하나로 놓는다. 못 받으면 빈 그라운드 그대로.
+  // 투명 재질이라 비행과 같은 걸음으로 나타나고 사라진다(좌석 시야에만 있다). 그라운드처럼 그림자 등에서 빼고, 접지는 모양에 든 얼룩이 맡는다. 색은 흰 옷이 번지지 않게 구장의 빛에 맞춰 낮춘다
   // 앞면만 그린다 — 양면이면 three 가 투명 재질을 프레임마다 두 번 그리고, 한 번으로 묶으면(forceSinglePass) 반쯤 비칠 때 몸 안쪽이 얼룩져 보인다
-  const team = jamsil ? new THREE.Mesh(kitPlayers(null), standard({ color: gray(PLAYER_TONE), vertexColors: true, transparent: true })) : null, teamAt = { state: '', k: 0, title: '' };
-  if (team) {
-    team.name = 'players';
-    team.renderOrder = -1; // 앞에 오는 그물 · 연무보다 먼저
-    // 반사를 끈다(matte) — 스치는 각에서 검은 얼룩이 흙보다 밝은 띠가 된다. 탑 빛이 닿지 않는 면은 환한 잔디 · 흙이 되쏘는 빛을 받는다(없으면 흰 바지 안쪽이 새까맣다)
-    team.material.onBeforeCompile = (sh) => {
-      matte(sh);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCloth = position;');
-      // 천의 주름: 색기가 없는 옷(흰 · 회색 · 검정)에만 비스듬한 골의 명암. 군데군데 끊어 줄무늬 옷으로 읽히지 않게 한다. 한 골이 두 화소보다 작아지면 사라져 먼 야수가 자글거리지 않는다
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;')
-        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+  const team = new THREE.Mesh(kitPlayers(null), standard({ color: gray(jamsil ? PLAYER_TONE : g.dome ? 0.6 : 0.75), vertexColors: true, transparent: true })), teamAt = { state: '', k: 0, title: '' };
+  team.name = 'players';
+  team.renderOrder = -1; // 앞에 오는 그물 · 연무보다 먼저
+  // 반사를 끈다(matte) — 스치는 각에서 검은 얼룩이 흙보다 밝은 띠가 된다. 탑 빛이 닿지 않는 면은 환한 잔디 · 흙이 되쏘는 빛을 받는다(없으면 흰 바지 안쪽이 새까맣다)
+  team.material.onBeforeCompile = (sh) => {
+    matte(sh);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCloth = position;');
+    // 천의 주름: 색기가 없는 옷(흰 · 회색 · 검정)에만 비스듬한 골의 명암. 군데군데 끊어 줄무늬 옷으로 읽히지 않게 한다. 한 골이 두 화소보다 작아지면 사라져 먼 야수가 자글거리지 않는다
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;')
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 float ply = vCloth.y * 34.0 + 9.0 * (vCloth.x + vCloth.z) + 2.4 * sin(vCloth.x * 13.0 - vCloth.y * 5.0) + 2.0 * sin(vCloth.z * 15.0 + vCloth.y * 7.0), dye = max(vColor.r, max(vColor.g, vColor.b));
 diffuseColor.rgb *= 1.0 - 0.4 * pow(0.5 + 0.5 * sin(ply), 2.0) * smoothstep(-0.2, 0.9, sin(vCloth.x * 23.0 + vCloth.y * 8.0) * sin(vCloth.z * 21.0 - vCloth.y * 11.0) + 0.3 * sin(vCloth.y * 6.0)) * step(dye - min(vColor.r, min(vColor.g, vColor.b)), 0.12 * dye) * (1.0 - smoothstep(1.2, 3.0, fwidth(ply)));`);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(0.4, 0.38, 0.22) * (0.5 - 0.5 * dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));')
-        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a = clamp(diffuseColor.a, 0.0, 1.0);\nif (vColor.a < 0.99) { gl_FragColor = vec4(0.0, 0.0, 0.0, diffuseColor.a); return; }'); // 다중표본은 삼각형 밖에서도 값을 읽는다 — 얼룩 테의 불투명도가 0 아래로 가면 뒤가 두 배로 밝아져 점이 튄다. 발밑 그늘은 검정이라 빛을 셈하지 않는다(여러 겹이라 한 장 값의 대부분이었다)
-    };
-    team.userData.noAO = true;
-    group.add(team);
-  }
-  // 난간에 기댄 사람: 난간 가운데(앞선에서 1.8m)에 팔꿈치가 오게 선다. [앞벽을 따라 몫, 도는 각을 흔든 값]
-  const rail = () => g.dugouts.flatMap((d) => (d.home ? [[0.2, 0.2], [0.33, -0.15], [0.72, 0.1]] : [[0.3, -0.1], [0.62, 0.25], [0.75, -0.2]]).map(([f, turn]) => { const q = g.pointAt('infield', d.t[0] + (d.t[1] - d.t[0]) * f, -1.3); return [q.x, q.z, Math.atan2(-q.nx, -q.nz) + turn, d.home ? 'home' : 'away']; }));
+    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(0.4, 0.38, 0.22) * (0.5 - 0.5 * dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a = clamp(diffuseColor.a, 0.0, 1.0);\nif (vColor.a < 0.99) { gl_FragColor = vec4(0.0, 0.0, 0.0, diffuseColor.a); return; }'); // 다중표본은 삼각형 밖에서도 값을 읽는다 — 얼룩 테의 불투명도가 0 아래로 가면 뒤가 두 배로 밝아져 점이 튄다. 발밑 그늘은 검정이라 빛을 셈하지 않는다(여러 겹이 겹친다)
+  };
+  team.userData.noAO = true;
+  group.add(team);
+  // 난간에 기댄 사람(잠실만 — 다른 구장의 더그아웃은 지붕 밑면이 0.95m 라 사람이 서지 못한다): 난간 가운데(앞선에서 1.8m)에 팔꿈치가 오게 선다. [앞벽을 따라 몫, 도는 각을 흔든 값]
+  const rail = () => (jamsil ? g.dugouts : []).flatMap((d) => (d.home ? [[0.2, 0.2], [0.33, -0.15], [0.72, 0.1]] : [[0.3, -0.1], [0.62, 0.25], [0.75, -0.2]]).map(([f, turn]) => { const q = g.pointAt('infield', d.t[0] + (d.t[1] - d.t[0]) * f, -1.3); return [q.x, q.z, Math.atan2(-q.nx, -q.nz) + turn, d.home ? 'home' : 'away']; }));
   const callTeam = async () => {
-    if (!team || teamAt.state && teamAt.title === signage.title) return;
+    if (teamAt.state && teamAt.title === signage.title) return;
     if (!teamAt.state) teamAt.state = 'loading';
-    const title = (teamAt.title = signage.title), [home, away] = (title || '').split(/\s+vs\s+/i).map((n) => { const c = clubOf(n).toArray(), k = Math.min(1, 0.18 / Math.max(...c)); return c.map((v) => v * k); }); // 센 탑 빛에서 모자가 등불처럼 튀지 않게 눌러 둔다
+    const title = (teamAt.title = signage.title), [home, away] = (title || '').split(/\s+vs\s+/i).map((n) => { const c = clubOf(n).toArray(), k = Math.min(1, (0.18 + c[1]) / Math.max(...c)); return c.map((v) => v * k); }); // 센 탑 빛에서 빨간 모자가 등불처럼 튀지 않게 눌러 둔다(초록 몫이 있는 주황 · 파랑은 덜)
     const got = await loadPlayers(lineup(g.curves, rail(), g.dugouts.find((d) => d.home)?.base === '3B' ? -1 : 1), posts, (x, z) => 0.254 * (1 - THREE.MathUtils.smoothstep(Math.hypot(x, z + 18.44), 0.9, 2.74)), { home, away });
     if (title !== teamAt.title) return got?.dispose(); // 받는 사이 경기를 바꿨다
     teamAt.state = got ? 'ready' : ''; // 못 받았으면 다음 좌석에서 다시
@@ -3563,10 +3561,8 @@ if (vThick < 2.0) {
       bowlK.value = 1 - (1 - BOWL_NEAR) * cur.tone;
       bowlG.value = THREE.MathUtils.lerp(bowlK.value, 0.75, cur.seat);
       U.uClose.value = (low ? 0.6 : 1) * cur.tone; // 먼 스탠드의 줄 그늘도 비행과 같은 걸음으로
-      if (team) {
-        if (teamAt.state === 'ready') teamAt.k = Math.min(1, teamAt.k + dt / 0.5); // 늦게 온 것도 서서히
-        team.visible = (team.material.opacity = cur.seat * teamAt.k) > 0; // 좌석 시야에만 — 구역 보기의 카메라는 그라운드 안이라 선수가 좌석 앞을 가린다
-      }
+      if (teamAt.state === 'ready') teamAt.k = Math.min(1, teamAt.k + dt / 0.5); // 늦게 온 것도 서서히
+      team.visible = (team.material.opacity = cur.seat * teamAt.k) > 0; // 좌석 시야에만 — 구역 보기의 카메라는 그라운드 안이라 선수가 좌석 앞을 가린다
       cur.dim += ((DIM[mode] ?? 1) * (mode === 'section' ? (g.dome ? 0.7 : 1 - 0.55 * cur.wideTo) : 1) - cur.dim) * k; // 외야 구역은 탑을 마주 봐 디딤판이 흰 줄로 타고, 돔은 천장 등이 바로 위라 회색 의자가 하얗게 뜬다
       if (surf) {
         surf.step(dt, Math.max(cur.seat, 0.5 * cur.tone), landed); // 구역 보기는 절반만 — 다 걸면 벽의 물 자국이 때처럼 보인다
