@@ -11,7 +11,7 @@ A seat map tells you the price and the row number. It does not tell you that the
 
 Miriview (미리뷰, from the Korean *miri*, "in advance") moves that moment to before the purchase. Pick a ballpark, pick a section, tap a seat, and the camera flies there and sits down at eye level. Look around, slide to the next seat over, and book the one you like.
 
-No view here is a stored picture. All **186,595 seats** across 758 sections have their own view, drawn live in the browser from where that seat stands. Every 3D model the ballparks load, from the folding chairs to the players, fits in 340 KB.
+No view here is a stored picture. All **186,595 seats** across 758 sections have their own view, drawn live in the browser from where that seat stands. Every 3D model the ballparks load, from the folding chairs to the players, fits in 402 KB.
 
 > Bookings are simulated. No payment is taken and no ticket is issued.
 

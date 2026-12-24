@@ -1072,7 +1072,8 @@ test('나머지 여덟 구장의 사람들: 한 메시로 스물셋 가운데 �
     const m = buildVenueModel(p), g = m.geo, side = g.dugouts.find((d) => d.home).base === '3B' ? -1 : 1, men = lineup(g.curves, [], side), wall = [g.curves.infield, g.curves.outfield];
     assert.equal(men.length, 17); assert.equal(Math.sign(men.at(-1)[1]), side);
     for (const [name, x, z] of men) for (const c of wall) assert.ok(Math.min(...Array.from(c.x, (fx, i) => Math.hypot(fx - x, c.z[i] - z))) > 2, `${p.id} ${name} ${x} ${z}`);
-    const sc = await buildScene(m, { quality: 'low', signage: { title: `${p.games[0].home} vs ${p.games[0].away}` }, step: async () => true }), s = m.sections.find((q) => q.kind === 'seats'), team = sc.group.getObjectByName('players');
+    // 사직은 경기를 고르지 않았을 때처럼 제목이 구장 이름뿐이다
+    const sc = await buildScene(m, { quality: 'low', signage: { title: p.id === 'sajik' ? p.name : `${p.games[0].home} vs ${p.games[0].away}` }, step: async () => true }), s = m.sections.find((q) => q.kind === 'seats'), team = sc.group.getObjectByName('players');
     sc.view('seat', { sectionId: s.id, row: 0, seat: 0 }, 1.6); sc.look('seat', true); await new Promise((r) => setTimeout(r, 40)); for (let k = 0; k < 60; k++) sc.update(1 / 30);
     assert.ok(team.visible && team.geometry.index.count > 60000, p.id);
     assert.ok(team.geometry.attributes.position.array.every(Number.isFinite) && team.geometry.attributes.color.array.every(Number.isFinite), p.id);
