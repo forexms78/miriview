@@ -1120,6 +1120,8 @@ test('나머지 여덟 구장의 사람들: 한 메시로 스물셋 가운데 �
   for (const p of BALLPARKS) if (p.id !== 'jamsil') {
     const m = buildVenueModel(p), g = m.geo, side = g.dugouts.find((d) => d.home).base === '3B' ? -1 : 1, men = lineup(g.curves, [], side), wall = [g.curves.infield, g.curves.outfield];
     assert.equal(men.length, 17); assert.equal(Math.sign(men.at(-1)[1]), side);
+    // 발밑 그늘의 높이는 차례를 4 로 나눈 나머지로 엇갈린다 — 그림자가 닿는 거리의 두 사람이 같은 높이면 깜빡인다
+    men.forEach((a, i) => men.forEach((b, j) => assert.ok(j <= i || (j - i) % 4 || Math.hypot(a[1] - b[1], a[2] - b[2]) > 8, `${p.id} ${i} ${j}`)));
     for (const [name, x, z] of men) for (const c of wall) assert.ok(Math.min(...Array.from(c.x, (fx, i) => Math.hypot(fx - x, c.z[i] - z))) > 2, `${p.id} ${name} ${x} ${z}`);
     // 사직은 경기를 고르지 않았을 때처럼 제목이 구장 이름뿐이다
     const sc = await buildScene(m, { quality: 'low', signage: { title: p.id === 'sajik' ? p.name : `${p.games[0].home} vs ${p.games[0].away}` }, step: async () => true }), s = m.sections.find((q) => q.kind === 'seats'), team = sc.group.getObjectByName('players');
