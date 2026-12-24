@@ -474,6 +474,15 @@ export const padTexture = (plain = false, navy = false) => paint(plain ? 1024 : 
     [[0, 'rgba(170,190,230,0.22)'], [0.1, 'rgba(170,190,230,0)'], [0.85, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.4)']].forEach((c) => v.addColorStop(...c));
     x.fillStyle = v;
     x.fillRect(0, 0, 1024, 64);
+    // 판마다 가운데가 부풀어 빛을 받고 이음 쪽은 꺼진다. 아래에는 흙물이 튀고, 스파이크와 공에 긁힌 자국이 있다
+    let n = 7; const rnd = () => (n = (n * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 20; i++) {
+      const g0 = x.createLinearGradient(i * 51.2, 0, (i + 1) * 51.2, 0), t = rnd();
+      [[0, 'rgba(0,0,0,0.4)'], [0.07, 'rgba(0,0,0,0.08)'], [0.4, `rgba(170,190,230,${0.02 + 0.05 * t})`], [0.92, 'rgba(0,0,0,0.08)'], [1, 'rgba(0,0,0,0.4)']].forEach((c) => g0.addColorStop(...c));
+      x.fillStyle = g0; x.fillRect(i * 51.2, 0, 51.2, 64);
+    }
+    for (let i = 0; i < 260; i++) { const h = 14 * rnd() ** 2; x.fillStyle = `rgba(150,104,66,${0.05 + 0.13 * rnd()})`; x.fillRect(rnd() * 1024, 64 - h, 2 + 9 * rnd(), h); }
+    for (let i = 0; i < 70; i++) { x.strokeStyle = `rgba(190,200,225,${0.05 + 0.12 * rnd()})`; x.lineWidth = 0.4 + 0.5 * rnd(); const X = rnd() * 1024, Y = 14 + 46 * rnd(); x.beginPath(); x.moveTo(X, Y); x.lineTo(X + 10 * rnd() - 5, Y + 6 * rnd() - 3); x.stroke(); }
   }
   if (plain) return;
   const m = 1024 / 48, ads = adCanvas();

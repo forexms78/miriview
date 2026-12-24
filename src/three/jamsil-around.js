@@ -119,9 +119,25 @@ diffuseColor.rgb *= mix(0.45, 1.5, smoothstep(0.25, 0.75, leaf));`);
     return wood;
   });
 }
-// 세워 둔 차 한 대를 땅 그림에 그린다
-const CAR = ['#3a3d45', '#2a2d34', '#45484f', '#0a0c11', '#101319', '#1a2234', '#2c1a1c'];
-export function parked(c, x, z, yaw, rnd) { c.save(); c.translate(x, z); c.rotate(yaw); c.fillStyle = CAR[Math.floor(rnd() * CAR.length)]; c.fillRect(-0.9, -2.2, 1.8, 4.4); c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(-0.75, -0.9, 1.5, 1.9); c.restore(); }
+// 차 한 대: 땅 그림에는 밑의 그늘만 칠하고 자리를 돌려준다(차는 carPark 가 한 메시로 세운다)
+const CAR = [[0.62, 0.63, 0.63], [0.55, 0.55, 0.53], [0.6, 0.6, 0.6], [0.36, 0.37, 0.38], [0.3, 0.3, 0.31], [0.15, 0.155, 0.165], [0.13, 0.13, 0.14], [0.04, 0.04, 0.045], [0.05, 0.053, 0.06], [0.035, 0.037, 0.04], [0.05, 0.07, 0.13], [0.12, 0.03, 0.028]]; // 흰 · 은 · 회 · 검정이 거의 다다
+export function parked(c, x, z, yaw, rnd) { c.save(); c.translate(x, z); c.rotate(yaw); c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(-1.15, -2.5, 2.3, 5); c.restore(); return [x, z, -yaw, Math.floor(rnd() * CAR.length)]; }
+// 차 목록 [x, z, 도는 각, 색 번호]를 스스로 빛나는 메시(out)에 그대로 넣는다 — 따로 세우면 셰이더가 하나 는다. 면마다 밝기(지붕 1 · 옆 0.38 · 유리)를 두고, 가까운 가로등과 구장에서 새는 빛은 차마다 한 번 셈한다(나무와 같은 셈). 앞이 +z
+const SIDE = [0.38, 0.38, 0.38], PANE = [0.09, 0.1, 0.115];
+const CAR_FACES = [ // [네 점, 법선, 밝기]. 밑면은 뺀다
+  ...[-1, 1].flatMap((k) => [[[[0.9 * k, 0.25, -2.2], [0.9 * k, 0.25, 2.2], [0.9 * k, 0.85, 2.2], [0.9 * k, 0.9, -2.2]], [k, 0, 0], SIDE], [[[0.86 * k, 0.9, -1.85], [0.86 * k, 0.85, 1], [0.68 * k, 1.44, 0.2], [0.68 * k, 1.44, -1.3]], [k, 0.3, 0], PANE]]),
+  [[[-0.9, 0.25, 2.2], [0.9, 0.25, 2.2], [0.9, 0.85, 2.2], [-0.9, 0.85, 2.2]], [0, 0, 1], SIDE], [[[-0.9, 0.25, -2.2], [0.9, 0.25, -2.2], [0.9, 0.9, -2.2], [-0.9, 0.9, -2.2]], [0, 0, -1], SIDE],
+  [[[-0.9, 0.85, 2.2], [0.9, 0.85, 2.2], [0.86, 0.87, 1], [-0.86, 0.87, 1]], [0, 1, 0], [0.85, 0.85, 0.85]], [[[-0.9, 0.9, -2.2], [0.9, 0.9, -2.2], [0.86, 0.9, -1.85], [-0.86, 0.9, -1.85]], [0, 1, 0], [0.8, 0.8, 0.8]],
+  [[[-0.86, 0.87, 1], [0.86, 0.87, 1], [0.68, 1.44, 0.2], [-0.68, 1.44, 0.2]], [0, 0.7, 0.7], [0.2, 0.22, 0.26]], [[[-0.86, 0.9, -1.85], [0.86, 0.9, -1.85], [0.68, 1.44, -1.3], [-0.68, 1.44, -1.3]], [0, 0.7, -0.7], PANE],
+  [[[-0.68, 1.44, 0.2], [0.68, 1.44, 0.2], [0.68, 1.44, -1.3], [-0.68, 1.44, -1.3]], [0, 1, 0], [1, 1, 1]],
+];
+export function carPark(out, list, lamps, beyond) {
+  for (const [x, z, yaw, tone] of list) {
+    const leak = 0.3 * Math.exp(-Math.max(0, beyond(x, z)) / 45), e = [0.045 + leak, 0.05 + leak * 0.96, 0.065 + leak * 0.86], sn = Math.sin(yaw), cs = Math.cos(yaw), turn = ([a, h, b]) => [a * cs + b * sn, h, b * cs - a * sn];
+    for (const l of lamps) { const d2 = (l.x - x) ** 2 + (l.z - z) ** 2; if (d2 < 1600 && l.on) for (let n = 0; n < 3; n++) e[n] += ((l.rgb[n] / 255) ** 2.2 * l.on * 34) / (d2 + 70); }
+    for (const [quad, nrm, v] of CAR_FACES) out.flat(...quad.map((p) => { const [a, h, b] = turn(p); return [x + a, h, z + b]; }), turn(nrm), new THREE.Color(...CAR[tone].map((c, n) => c * e[n] * v[n])));
+  }
+}
 
 // 땅 그림(발광 지도 한 장)을 c 에 그리고 가로등 · 나무 · 이웃 건물을 돌려준다. c 의 눈금은 장면의 m. beyond(x, z): 경기장 벽에서 떨어진 거리
 export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, face, col }) {
@@ -138,16 +154,16 @@ export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, 
   };
   c.lineJoin = c.lineCap = 'round';
   // ---- 바닥 ----
-  line(OLYMPIC, 130, '#10151f'); fill([...TANCHEON, ...BANK.toReversed()], '#10171c'); fill(CAMPUS, '#141922'); fill(SCHOOL, '#131822'); for (const w of WOODS) fill(w, '#0b1212'); fill(SAND, '#22242a');
+  line(OLYMPIC, 130, '#15181f'); fill([...TANCHEON, ...BANK.toReversed()], '#14181b'); fill(CAMPUS, '#181a1a'); fill(SCHOOL, '#181b21'); for (const w of WOODS) fill(w, '#0f1512'); fill(SAND, '#2b2a2a');
   fill(RIVER, '#0d1319'); line(BANK, 7, '#1b2027');
   c.save(); path(RIVER, true); c.clip(); line(BANK.map(([x, z]) => [x + 45, z - 17]), 78, '#081220'); c.restore(); // 물
-  for (const p of PAVED) fill(p, '#2b2e36');
-  c.beginPath(); for (let i = 0; i < NA; i++) c.lineTo(...round(i, 15)); c.closePath(); c.fillStyle = '#1b1e27'; c.fill(); // 구장을 두르는 보행로
-  for (const p of LOTS) fill(p, '#23262d');
+  for (const p of PAVED) fill(p, '#29292b');
+  c.beginPath(); for (let i = 0; i < NA; i++) c.lineTo(...round(i, 15)); c.closePath(); c.fillStyle = '#29292b'; c.fill(); // 구장을 두르는 보행로
+  for (const p of LOTS) fill(p, '#212226');
   c.beginPath(); c.arc(GYM[0], GYM[1], GYM[2] + 13, 0, 7); c.fillStyle = '#1c1f27'; c.fill();
   c.beginPath(); c.arc(MAIN[0], MAIN[1], MAIN[2] + 22, 0, 7); c.fill();
-  for (const [p, w] of ROADS) line(p, w + 7, '#2b2e35'); // 보도
-  for (const [p, w] of ROADS) line(p, w, w > 15 ? '#23252b' : '#1c1f26');
+  for (const [p, w] of ROADS) line(p, w + 7, '#2a2a2c'); // 보도
+  for (const [p, w] of ROADS) line(p, w, w > 15 ? '#1c1d20' : '#191a1d');
   // 포장 줄눈과 얼룩
   c.save();
   c.beginPath(); for (const p of PAVED) { p.forEach(([x, z], i) => (i ? c.lineTo(x, z) : c.moveTo(x, z))); c.closePath(); } c.clip();
@@ -155,22 +171,22 @@ export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, 
   c.restore();
   for (let i = 0; i < 2600; i++) { c.fillStyle = rnd() < 0.6 ? 'rgba(0,0,0,0.13)' : 'rgba(150,150,150,0.045)'; c.beginPath(); c.arc(center[0] + (rnd() - 0.5) * 600, center[2] + (rnd() - 0.5) * 560, 0.5 + rnd() * 2.6, 0, 7); c.fill(); }
   // 차선 · 중앙분리대 · 횡단보도 · 회전교차로
-  const PAINT = 'rgba(150,156,168,0.34)';
+  const PAINT = 'rgba(190,190,188,0.5)', cars = [];
   for (const p of [OLYMPIC, OLYMPIC_FAR]) for (const k of [-4.2, 0, 4.2]) line(p.map(([x, z]) => [x - k * 0.46, z - k * 0.89]), 0.35, PAINT, [5, 8]);
   line(EXPRESS, 0.8, 'rgba(120,126,140,0.4)'); for (const k of [-7, 7]) line(EXPRESS.map(([x, z]) => [x + k, z]), 0.35, PAINT, [6, 9]);
   line(TANCHEON, 0.35, 'rgba(170,140,70,0.35)'); line(AVENUE, 0.6, 'rgba(170,140,70,0.35)'); for (const k of [-5, 5]) line(AVENUE.map(([x, z]) => [x + k, z]), 0.3, PAINT, [4, 6]);
-  const zebra = (x, z, ux, uz, len, w) => { for (let s = -len / 2; s < len / 2; s += 1.5) line([[x + ux * s - uz * w, z + uz * s + ux * w], [x + ux * s + uz * w, z + uz * s - ux * w]], 0.75, 'rgba(176,180,188,0.4)'); };
+  const zebra = (x, z, ux, uz, len, w) => { for (let s = -len / 2; s < len / 2; s += 1.5) line([[x + ux * s - uz * w, z + uz * s + ux * w], [x + ux * s + uz * w, z + uz * s - ux * w]], 0.75, 'rgba(205,204,200,0.6)'); };
   for (const [x, z, ux, uz, len] of [[-172, -97, 0.9, -0.44, 22], [35, -231, -0.42, -0.9, 34], [66, -212, 0.9, -0.35, 12], [-203, -160, 0.9, -0.44, 12], [-80, 92, 0.9, -0.44, 20], [-90, 158, 0.7, 0.7, 15]]) zebra(x, z, ux, uz, len, 2);
   c.beginPath(); c.arc(...CIRCLE, 19, 0, 7); c.fillStyle = '#0d1017'; c.fill(); c.beginPath(); c.arc(...CIRCLE, 10, 0, 7); c.fillStyle = '#0c1512'; c.fill(); c.lineWidth = 0.8; c.strokeStyle = '#2a2e38'; c.stroke();
   // 세워 둔 차: 주차장마다 줄 방향과 찬 만큼이 다르다
-  [[0.42, 0.9, 0.72], [0.97, -0.24, 0.6], [0.38, 0.92, 0.5], [0.385, 0.923, 0.26]].forEach(([ux, uz, full], k) => {
+  [[0.42, 0.9, 0.86], [0.97, -0.24, 0.8], [0.38, 0.92, 0.72], [0.385, 0.923, 0.42]].forEach(([ux, uz, full], k) => {
     const p = LOTS[k], xs = p.map((q) => q[0]), zs = p.map((q) => q[1]), mx = (Math.min(...xs) + Math.max(...xs)) / 2, mz = (Math.min(...zs) + Math.max(...zs)) / 2, H = Math.hypot(Math.max(...xs) - mx, Math.max(...zs) - mz);
     for (let v = -H, row = 0; v < H; v += row++ % 2 ? 11.5 : 5.4) for (let u = -H; u < H; u += 2.6) {
       const x = mx + ux * u - uz * v, z = mz + uz * u + ux * v;
       if (!inside(p, x, z) || !inside(p, x - uz * 3, z + ux * 3) || !inside(p, x + uz * 3, z - ux * 3)) continue;
-      line([[x + ux * 1.3 - uz * 2.4, z + uz * 1.3 + ux * 2.4], [x + ux * 1.3 + uz * 2.4, z + uz * 1.3 - ux * 2.4]], 0.18, 'rgba(150,156,168,0.22)');
+      line([[x + ux * 1.3 - uz * 2.4, z + uz * 1.3 + ux * 2.4], [x + ux * 1.3 + uz * 2.4, z + uz * 1.3 - ux * 2.4]], 0.18, 'rgba(190,190,188,0.34)');
       if (rnd() > full * (1.15 + Math.sin(x * 0.043 + 2 * Math.sin(z * 0.031)) * 1.1)) continue; // 드나드는 데 가까운 쪽부터 몰려 찬다
-      parked(c, x, z, Math.atan2(uz, ux), rnd);
+      cars.push(parked(c, x, z, Math.atan2(uz, ux), rnd));
     }
   });
 
@@ -180,11 +196,11 @@ export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, 
     if (blocked(x, z)) return;
     const on = rnd() < 0.07 ? 0 : 0.6 + 0.5 * rnd(), k = Math.min(1, Math.max(0, mix + (rnd() - 0.5) * 0.35)), rgb = tone.map((v, i) => Math.round(v * (1 - k) + WHITE[i] * k));
     lamps.push({ x, z, h, on, rgb });
-    if (on && Math.hypot(x - center[0], z - center[2]) < R) { pool(x, z, r * (1.7 + 0.5 * rnd()), rgb, a * on * 0.5); pool(x, z, r * (0.65 + 0.5 * rnd()), rgb, a * on * 1.15); }
+    if (on && Math.hypot(x - center[0], z - center[2]) < R) { pool(x, z, r * (1.9 + 0.6 * rnd()), rgb, a * on * 0.6); pool(x, z, r * (0.65 + 0.4 * rnd()), rgb, a * on * 1.15); }
   };
   const road = (p, every, side, h, r, a, tone, mix) => along(p, every, 0.24, side, (x, z) => lamp(x, z, h, r, a, tone, mix));
-  road(OLYMPIC, 34, 11, 11, 19, 0.19, WARM, 0.6); road(OLYMPIC_FAR, 37, -11, 11, 19, 0.18, WARM, 0.75);
-  road(EXPRESS, 42, 0, 13, 16, 0.24, SODIUM, 0.35); road(TANCHEON, 33, 6.5, 8, 9, 0.24, SODIUM, 0.15); road(ROADS[4][0], 40, 6, 8, 9, 0.22, SODIUM, 0.1); road(ROADS[7][0], 32, 6, 8, 8, 0.24, SODIUM, 0.2);
+  road(OLYMPIC, 34, 11, 11, 15, 0.42, SODIUM, 0.3); road(OLYMPIC_FAR, 37, -11, 11, 15, 0.42, SODIUM, 0.3);
+  road(EXPRESS, 42, 0, 13, 14, 0.42, SODIUM, 0.15); road(TANCHEON, 33, 6.5, 8, 9, 0.24, SODIUM, 0.15); road(ROADS[4][0], 40, 6, 8, 9, 0.22, SODIUM, 0.1); road(ROADS[7][0], 32, 6, 8, 8, 0.24, SODIUM, 0.2);
   road(AVENUE, 27, -13, 9, 11, 0.34, WARM, 0.6); road(AVENUE, 31, 13, 9, 11, 0.32, WARM, 0.6); road(ROADS[9][0], 28, 6, 7, 8, 0.3, WARM, 0.3); road(ROADS[11][0], 30, 9, 8, 10, 0.28, WARM, 0.4);
   for (const [x, z, h, r, a, m] of [[-108, -96, 5, 7, 0.42, 0.4], [-84, -112, 5, 6, 0.4, 0.3], [-116, -62, 5, 8, 0.44, 0.5], [-141, -104, 5, 6, 0.36, 0.3], [-66, -128, 5, 5, 0.36, 0.2], [-102, 8, 5, 6, 0.36, 0.3], [-96, -28, 5, 7, 0.4, 0.4], [-85, 56, 5, 6, 0.36, 0.3], // 역에서 매표소로 걷는 길
     [-122, 104, 12, 19, 0.3, 0.8], [-88, 170, 12, 17, 0.28, 0.8], [-146, 158, 12, 16, 0.22, 0.7], [-38, 108, 9, 12, 0.3, 0.6], [6, 94, 9, 11, 0.3, 0.6], [-196, 40, 10, 15, 0.22, 0.2], [-172, 58, 10, 14, 0.2, 0.2], [-214, 14, 10, 13, 0.18, 0.2], // 광장 · 주차장의 높은 등
@@ -195,9 +211,18 @@ export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, 
   for (const [x, z] of EXITS) { face.box(x, 1.6, z, 2.8, 1.5, 1.7, -0.46, col.clone().multiplyScalar(0.5)); pool(x, z, 9, WHITE, 0.3); }
   // 달리는 차: 가까운 차로는 전조등, 먼 차로는 후미등. 신호에 걸려 몰린 데가 있고 빈 데가 있다
   c.globalCompositeOperation = 'lighter';
-  const traffic = (p, n, lanes, rgb, a, r) => { let run = 0; along(p, 9, 0.5, 0, (x, z, u, v) => { if (rnd() < 0.12) run = rnd() < n ? 1 : 0; if (!run || rnd() < 0.4 || Math.hypot(x - center[0], z - center[2]) > R) return; const k = lanes[Math.floor(rnd() * lanes.length)]; pool(x - v * k, z + u * k, r, rgb, a * (0.6 + 0.5 * rnd())); }); };
-  traffic(OLYMPIC, 0.85, [-6, -2, 2, 6], [255, 226, 188], 0.8, 3.4); traffic(OLYMPIC_FAR, 0.85, [-6, -2, 2, 6], [255, 60, 36], 0.75, 2.6);
-  traffic(EXPRESS, 0.9, [3, 7, 11], [255, 226, 188], 0.75, 3.4); traffic(EXPRESS, 0.9, [-3, -7, -11], [255, 60, 36], 0.7, 2.6); traffic(TANCHEON, 0.3, [-2.4], [255, 236, 208], 0.4, 2); traffic(AVENUE, 0.4, [4, 8], [255, 52, 34], 0.4, 1.5);
+  const lights = []; // 달리는 차의 등 [x, z, 앞쪽 x, z]
+  const traffic = (p, n, lanes, a) => { let run = 0; along(p, 9, 0.5, 0, (x, z, u, v) => {
+    if (rnd() < 0.12) run = rnd() < n ? 1 : 0;
+    if (!run || rnd() < 0.2 || Math.hypot(x - center[0], z - center[2]) > R) return;
+    const k = lanes[Math.floor(rnd() * lanes.length)], s = Math.sign(k), X = x - v * k, Z = z + u * k, f = [u * s, v * s]; // 오른쪽 통행: 선의 오른쪽 차로는 선을 따라, 왼쪽 차로는 거슬러 간다
+    cars.push([X, Z, Math.atan2(f[0], f[1]), Math.floor(rnd() * CAR.length)]);
+    lights.push([X, Z, ...f]);
+    for (const d of [4.5, 7, 10.5]) pool(X + f[0] * d, Z + f[1] * d, d * 0.42, [255, 232, 200], a * 1.6 / d); // 전조등이 노면에 길게 깔린다
+    pool(X - f[0] * 3, Z - f[1] * 3, 2, [255, 44, 26], a * 0.45);
+  }); };
+  traffic(OLYMPIC, 0.85, [0.01, 3.4, 6.4], 0.8); traffic(OLYMPIC_FAR, 0.85, [-0.01, -3.4, -6.4], 0.8);
+  traffic(EXPRESS, 0.9, [3, 7, 11], 0.75); traffic(EXPRESS, 0.9, [-3, -7, -11], 0.75); traffic(TANCHEON, 0.3, [-2.4, 2.4], 0.6); traffic(AVENUE, 0.4, [4, 8, -4, -8], 0.6);
   c.globalCompositeOperation = 'source-over';
   // 그림 끝은 불 꺼진 땅으로 잦아든다(그림 밖은 가장자리 색이 이어진다)
   const edge = c.createRadialGradient(center[0], center[2], R * 0.74, center[0], center[2], R * 0.985); edge.addColorStop(0, 'rgba(5,10,27,0)'); edge.addColorStop(1, 'rgba(5,10,27,1)'); c.fillStyle = edge; c.fillRect(center[0] - R, center[2] - R, 2 * R, 2 * R);
@@ -230,5 +255,5 @@ export function jamsilAround({ c, rnd, low, R, center, pool, beyond, round, NA, 
     quad(d, e, 0, 31, [n[0], 0, n[1]], i % 2 ? 1 : 0.7);
     face.flat([d[0], 31, d[1]], [e[0], 31, e[1]], [f[0], 27, f[1]], [g[0], 27, g[1]], [0, 1, 0], col.clone().multiplyScalar(i % 2 ? 0.9 : 0.75));
   }
-  return { lamps, meshes: [...woods, post] };
+  return { lamps, cars, lights, meshes: [...woods, post] };
 }

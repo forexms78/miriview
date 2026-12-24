@@ -94,7 +94,7 @@ if (wearK > 0.0) {
     bump: '0.0004 * dH(tGrain, su * 8.0) + 0.004 * dH(tSeat, su)',
     k: 'wearK',
   });
-  sh.fragmentShader = sh.fragmentShader.replace('float gloss = 0.105 +', 'float gloss = 0.105 + 0.5 * uSurf * max(vWear - 1.0, 0.0) +'); // 구역 보기의 윤
+  sh.fragmentShader = sh.fragmentShader.replace('float gloss = 0.105 +', 'float gloss = 0.105 + 0.5 * uSurf * max(vWear - 1.0, 0.0) * (0.25 + 2.6 * vSo.x * vSo.x) * (0.5 + smoothstep(0.55, 0.95, vUp)) +'); // 구역 보기의 윤
 }
 
 // 콘크리트. what: 'sweep' = conc 메시(uv 가 있으면 좌석 줄 바닥, 색을 옮기기 전 바탕 c0 가 푸른 것만 콘크리트다 — 잔디 · 흰 선 · 더그아웃 속도 들어 있다), 'aisle' = 통로 계단(base: 좌석 시야의 바탕색 식)
@@ -112,11 +112,15 @@ if (uSurf > 0.0) { // 화소마다 갈리는 값으로 가르지 않는다 — �
   vec3 cFloor = texture2D(tFloor, vec2(vCu.x + vCp.y * 0.93, vCu.y)).rgb / 0.302 * (1.0 + 0.12 * (grit - 0.5)) * (1.0 + 0.35 * mac.r); // 줄마다 높이만큼 밀어 같은 얼룩이 앞뒤로 줄 서지 않게
   vec3 cBare = (an.y > 0.5 ? vec3(1.05, 0.99, 0.95) : vec3(1.04, 0.99, 0.89) * (1.0 + 0.25 * mac.b)) * (0.5 * grit + 0.75) * (1.0 + (an.y > 0.5 ? 0.7 : 0.3) * mac.r); // 옆면에는 물이 흘러내린 자국을 옅게만
   diffuseColor.rgb = mix(diffuseColor.rgb, dot(cb, vec3(0.2126, 0.7152, 0.0722)) * mix(cBare, cFloor, tread), ${what === 'sweep' ? 'min(uSurf, 1.0 - 0.5 * isCream)' : 'uSurf'} * isConc); // 크림색 벽은 좌석 시야에서도 구역 보기만큼만 — 다 걸면 세로 물 자국이 벽보다 먼저 보인다
-${what === 'sweep' ? `  // 잠실의 크림색 벽: 1.8 x 2.4m 거푸집 줄눈과 판마다 조금씩 다른 빛깔, 넓고 옅은 얼룩, 그라운드 빛을 받는 아래가 밝고 처마 밑으로 갈수록 어둡다
-  vec2 form = vec2(1.8, 2.4), pn = cu / form, jw = fwidth(cu) + 0.015, jd = smoothstep(form * 0.5 - jw, form * 0.5, abs(fract(pn) - 0.5) * form) * min(vec2(1.0), 0.03 / jw);
+${what === 'sweep' ? `  // 잠실의 크림색 벽: 1.8 x 2.4m 거푸집 줄눈과 판마다 조금씩 다른 빛깔, 판마다 넷인 폼타이 구멍, 줄눈과 윗선에서 흘러내린 물 자국, 넓은 얼룩. 그라운드 빛을 받는 아래가 밝고 처마 밑으로 갈수록 어둡다
+  vec2 form = vec2(1.8, 2.4), pn = cu / form, jw = fwidth(cu) + 0.02, jd = smoothstep(form * 0.5 - jw, form * 0.5, abs(fract(pn) - 0.5) * form) * min(vec2(1.0), 0.04 / jw);
   vec3 big = texture2D(tMacro, cu / 27.0).rgb - 0.5;
   float plate = fract(sin(dot(floor(pn), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-  diffuseColor.rgb *= mix(1.0, (1.0 - 0.4 * max(jd.x, jd.y)) * (1.0 + 0.12 * plate) * (1.0 + 0.25 * big.r) * mix(1.12, 0.62, smoothstep(9.0, 26.0, vCp.y)), min(1.0, 2.0 * uSurf) * isCream * (1.0 - an.y));
+  vec2 tie = abs(abs(fract(pn) - 0.5) * form - vec2(0.45, 0.6)); float hole = (1.0 - smoothstep(0.03, 0.03 + jw.x, length(tie))) * min(1.0, 0.05 / jw.x);
+  float run = texture2D(tMacro, vec2(cu.x / 2.6, cu.y / 34.0)).g * 0.6 + texture2D(tMacro, vec2(cu.x / 0.9 + 0.3, cu.y / 21.0)).b * 0.4, drip = smoothstep(0.5, 0.72, run) * (0.35 + 0.65 * fract(pn.y));
+  float side = min(1.0, 2.0 * uSurf) * max(isCream, isConc * (1.0 - tread)) * step(an.y, 0.5); // 다른 구장의 민 벽과 난간벽도 같은 거푸집 콘크리트다
+  diffuseColor.rgb *= mix(1.0, (1.0 - 0.55 * max(jd.x, jd.y)) * (1.0 - 0.6 * hole) * (1.0 + 0.3 * plate) * (1.0 + 0.5 * big.r) * mix(1.0, mix(1.12, 0.62, smoothstep(9.0, 26.0, vCp.y)), isCream), side);
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.5, 0.47, 0.42), 0.75 * drip * side);
 ` : ''}}
 `,
     rough: 'roughnessFactor = mix(roughnessFactor, mix(0.92, 0.62, tread), uSurf * isConc);\n',
@@ -130,6 +134,12 @@ if (uSurf > 0.0) {
   vec3 ga = texture2D(tMacro, vMowW.xz / 37.0).rgb - 0.5, gb = texture2D(tMacro, vMowW.xz / 11.3 + 0.37).rgb - 0.5;
   float gd = smoothstep(1.05, 1.35, diffuseColor.r / max(diffuseColor.g, 0.001));
   diffuseColor.rgb *= mix(1.0, 1.0 + mix(0.30, 0.34, gd) * ga.r + mix(0.22, 0.10, gd) * gb.g, uSurf * (1.0 - isLine));
+  // 구역 보기(uSurf 0.5)에서만: 코앞의 워닝트랙은 갈퀴로 고른 결과 굵은 알갱이, 발자국에 눌린 얼룩이 보인다. 좌석 시야(1)는 그대로다
+  float gk = 4.0 * uSurf * (1.0 - uSurf) * (1.0 - isLine) * gd;
+  if (gk > 0.0) {
+    float rake = texture2D(tMacro, vec2(dot(vMowW.xz, vec2(0.92, 0.39)) / 0.8, dot(vMowW.xz, vec2(-0.39, 0.92)) / 9.0)).g - 0.5, grain = texture2D(tMacro, vMowW.xz / 1.1).b - 0.5, foot = smoothstep(0.58, 0.74, texture2D(tMacro, vMowW.xz / 3.7 + 0.21).r);
+    diffuseColor.rgb *= 1.0 + gk * (0.55 * rake + 0.6 * grain - 0.22 * foot);
+  }
 }
 `;
 
