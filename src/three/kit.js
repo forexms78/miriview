@@ -39,32 +39,45 @@ async function load(url, make = (kit) => kit) {
 }
 export const loadKit = () => load(new URL('./kit.bin', import.meta.url));
 
-// 그라운드의 열한 사람(players.bin — 타자 · 포수 · 주심 · 투수 · 야수): 홈플레이트 원점, -Z 가 중견수, 우타자. [모형, x, z, 도는 각, 발밑 높이, 키]
-// 야수 하나를 일곱 자리(1루 · 2루 · 유격 · 3루, 좌 · 중 · 우)에 세우고 홈을 보게 돌린다. 외야는 그 구장 담장까지의 거리에서 셈한다(잠실 88 · 98m 안팎). 같은 자세가 복제로 보이지 않게 방향과 키를 조금씩 흔든다
+// 그라운드의 사람들(players.bin): 홈플레이트 원점, -Z 가 중견수. 홈 팀이 치고 원정 팀이 지킨다. [모형, x, z, 도는 각, 발밑 높이, 키, 옷(home · away · ump), 좌우 뒤집기]
+// 야수 일곱은 자세 둘(fielder 는 낮게, ready 는 한 발을 앞에 디디고 조금 선 채)을 번갈아 세우고 방향과 키를 흔든다. 뒤집으면 왼손잡이라 1루수와 외야수만 — 2루 · 유격 · 3루는 왼손잡이가 서지 않는다. 외야는 그 구장 담장까지의 거리에서 셈한다(잠실 88 · 98m 안팎)
 // 투수는 던지기 직전 — 뒷발은 투수판 앞 모서리, 앞발은 홈 쪽으로 1.2m 내디뎌 비탈에 닿는다. 발밑 높이는 두 발이 딛는 높이(0.254 · 0.22)의 가운데
-const FIELDERS = [[37, 32, 4, 1.01], [16, 42, -6, 0.98], [-16, 42, 7, 1], [-37, 32, -3, 1.025], [-27, 0.77, 5, 0.985], [0, 0.78, -5, 1.02], [27, 0.77, -8, 0.99]]; // [홈에서 본 각(°, + 는 1루 쪽), 거리(m, 1 아래는 담장까지의 몫), 흔든 각(°), 키]
-export function lineup({ x, z }) { // 외야 담장 선
+const FIELDERS = [['ready', 37, 32, -8, 1, 1], ['fielder', 16, 42, -14, 0.98], ['fielder', -16, 42, 16, 1.01], ['ready', -37, 32, 10, 1.02], ['ready', -27, 0.77, 12, 0.98, 1], ['ready', 0, 0.78, -16, 1.02], ['fielder', 27, 0.77, -8, 0.99, 1]]; // [모형, 홈에서 본 각(°, + 는 1루 쪽), 거리(m, 1 아래는 담장까지의 몫), 흔든 각(°), 키, 뒤집기]
+export function lineup({ outfield: { x, z } }, rail = [], side = 1) { // rail: 홈 팀과 원정 팀의 더그아웃 난간에 기댄 사람 [[x, z, 도는 각, 옷]…], side: 홈 팀 더그아웃이 1루면 1, 3루면 -1
   const fence = (a) => { let best = 0, gap = 9; for (let i = 0; i < x.length; i++) { const e = Math.abs(Math.atan2(x[i], -z[i]) - a); if (e < gap) { gap = e; best = Math.hypot(x[i], z[i]); } } return best; };
+  const facing = (px, pz, turn = 0) => Math.atan2(-px, -pz) + (turn * Math.PI) / 180; // 홈을 본다
   return [
-    ['batter', -0.82, -0.1, Math.PI / 2], ['catcher', 0, 1.4, Math.PI], ['umpire', -0.28, 2.3, Math.PI], ['pitcher', 0, -17.84, -Math.PI / 2, 0.235],
-    ...FIELDERS.map(([deg, r, turn, tall]) => { const a = (deg * Math.PI) / 180, d = r < 1 ? r * fence(a) : r, px = d * Math.sin(a), pz = -d * Math.cos(a); return ['fielder', px, pz, Math.atan2(-px, -pz) + (turn * Math.PI) / 180, 0, tall]; }),
+    ['batter', -0.82, -0.1, Math.PI / 2, 0, 1, 'home'], ['catcher', 0, 1.4, Math.PI, 0, 1, 'away'], ['umpire', -0.28, 2.3, Math.PI, 0, 1, 'ump'], ['pitcher', 0, -17.84, -Math.PI / 2, 0.235, 1, 'away'],
+    ...FIELDERS.map(([name, deg, r, turn, tall, flip]) => { const a = (deg * Math.PI) / 180, d = r < 1 ? r * fence(a) : r, px = d * Math.sin(a), pz = -d * Math.cos(a); return [name, px, pz, facing(px, pz, turn), 0, tall, 'away', flip]; }),
+    // 누심 셋(1루 · 3루는 파울라인 바로 밖, 2루는 유격수 쪽으로 비켜) · 주루 코치 둘(코치 박스) · 대기 타석(그라운드 그림의 원)
+    ['stand', 23.6, -22.2, facing(23.6, -22.2, 6), 0, 1.01, 'ump'], ['umpire', -5.5, -47, facing(-5.5, -47), 0, 1, 'ump'], ['stand', -23.6, -22.2, facing(-23.6, -22.2, -10), 0, 0.99, 'ump', 1],
+    ['stand', 22.9, -15.9, facing(22.9, -15.9, -14), 0, 0.98, 'home', 1], ['stand', -22.9, -15.9, facing(-22.9, -15.9, 8), 0, 1, 'home'],
+    ['batter', side * 11.5, 4.5, Math.PI / 2 - side * 0.5, 0, 1.01, 'home', +(side < 0)],
+    ...rail.map(([px, pz, yaw, who], k) => ['lean', px, pz, yaw, 0, 1 - 0.015 * (k % 3), who, k % 2]),
   ];
 }
-// 메시 하나로 합친 모양(위치 · 법선 · 색 rgba). lights 는 조명탑 자리 [{x, y, z}], ground(x, z) 는 바닥 높이. kit 이 없으면 셰이더만 데울 빈 모양
-export function kitPlayers(kit, men, lights = [], ground = () => 0) {
+// 부위 색(선형): 옷 바탕은 홈이 흰색, 원정이 회색이고 모자 · 소매 끝 · 보호대는 club(구단 색 [r, g, b]) 이다. 0 셔츠 1 바지 2 살 3 머리카락 4 모자 5 신발 6 받쳐 입은 소매 7 방망이 · 글러브 8 보호대 · 장갑 9 허리띠 10 소매 끝
+const SKIN = [0.42, 0.24, 0.16], CLOTH = { home: [0.72, 0.72, 0.70], away: [0.36, 0.36, 0.37] }, UMP = { 0: [0.05, 0.052, 0.06], 1: [0.1, 0.1, 0.11], 4: [0.04, 0.04, 0.045], 7: [0.05, 0.05, 0.055], 8: [0.02, 0.02, 0.02], 10: [0.05, 0.052, 0.06] };
+const zoneColor = (z, name, who, club) => (z === 2 ? SKIN : z === 3 ? [0.03, 0.025, 0.022] : z === 5 ? [0.045, 0.045, 0.05] : z === 9 ? [0.03, 0.03, 0.034] : who === 'ump' ? UMP[z] : z < 2 ? CLOTH[who] : z === 7 ? (name === 'batter' ? [0.42, 0.24, 0.1] : [0.1, 0.055, 0.03]) : club[who]);
+// 메시 하나로 합친 모양(위치 · 법선 · 색 rgba). lights 는 조명탑 자리 [{x, y, z}], ground(x, z) 는 바닥 높이, club 은 { home, away } 구단 색. kit 이 없으면 셰이더만 데울 빈 모양
+export function kitPlayers(kit, men, lights = [], ground = () => 0, club = {}) {
   const P = [], N = [], C = [], I = [], v = new THREE.Vector3();
   const put = (m4, n, p, nor, col, idx) => {
     const k0 = P.length / 3;
-    for (let k = 0; k < n; k++) { P.push(...v.fromArray(p, k * 3).applyMatrix4(m4)); N.push(...v.fromArray(nor, k * 3).transformDirection(m4)); C.push(...col(k)); }
+    for (let k = 0; k < n; k++) { v.fromArray(p, k * 3).applyMatrix4(m4); P.push(v.x, v.y, v.z); v.fromArray(nor, k * 3).transformDirection(m4); N.push(v.x, v.y, v.z); const c = col(k); C.push(c[0], c[1], c[2], c[3]); }
     for (const i of idx) I.push(k0 + i);
   };
   if (!kit) put(new THREE.Matrix4(), 1, [0, -1, 0], [0, 1, 0], () => [0, 0, 0, 0], [0, 0, 0]);
-  else for (const pass of [0, 1]) for (const [name, x, z, yaw, y = 0, tall = 1] of men) { // 얼룩을 모두 먼저 — 투명 재질은 삼각형 차례로 겹친다
-    const { position, normal, color } = kit[name].cloth.attributes, idx = kit[name].cloth.index.array, p = position.array, m4 = at(x, y, z, yaw).scale(v.setScalar(tall));
-    if (pass) { put(m4, position.count, p, normal.array, (k) => [color.array[k * 3], color.array[k * 3 + 1], color.array[k * 3 + 2], 1], idx); continue; }
-    // 그늘 두 가지: 탑마다 몸 윤곽을 바닥에 눕힌 옅은 그림자(짙기는 그 탑이 바닥에 주는 빛의 몫, 멀어질수록 풀린다), 그 위에 발마다 맞닿는 어둠. 겹쳐도 깜빡이지 않게 한 겹에 5mm 씩 올린다
+  else for (const pass of [0, 1]) for (const [name, x, z, yaw, y, tall, who, flip] of men) { // 얼룩을 모두 먼저 — 투명 재질은 삼각형 차례로 겹친다
+    const { position, normal, color } = kit[name].cloth.attributes, idx = kit[name].cloth.index.array, p = position.array, m4 = at(x, y, z, yaw).scale(v.set(flip ? -tall : tall, tall, tall));
+    if (pass) { // 묶음의 정점 색은 [부위, 어둠] 이다
+      const paint = Array.from({ length: 11 }, (_, z) => zoneColor(z, name, who, club)), dim = name === 'lean' ? 0.45 : 1; // 더그아웃 지붕 밑은 탑 빛이 닿지 않는다(그림자 지도가 없어 셰이더는 모른다)
+      put(m4, position.count, p, normal.array, (k) => { const a = color.array[k * 3 + 1] * dim, c = paint[color.array[k * 3]]; return [c[0] * a, c[1] * a, c[2] * a, 1]; }, flip ? idx.map((_, k) => idx[k - (k % 3) + 2 - (k % 3)]) : idx);
+      continue;
+    }
+    // 그늘 두 가지: 탑마다 몸 윤곽을 바닥에 눕힌 옅은 그림자(짙기는 그 탑이 바닥에 주는 빛의 몫, 멀어질수록 풀린다), 그 위에 발마다 맞닿는 어둠. 더그아웃 지붕 밑에는 탑 그림자가 없다. 겹쳐도 깜빡이지 않게 한 겹에 5mm 씩 올린다
     const body = [], shoe = []; let lift = 0.02;
-    for (let k = 0; k < p.length; k += 3) { v.fromArray(p, k).applyMatrix4(m4); body.push([v.x - x, v.y - y, v.z - z]); if (v.y - y < 0.1) shoe.push([v.x - x, v.z - z]); }
+    for (let k = 0; k < p.length; k += 3) { v.fromArray(p, k).applyMatrix4(m4); if (k % 9 === 0) body.push([v.x - x, v.y - y, v.z - z]); if (v.y - y < 0.1) shoe.push([v.x - x, v.z - z]); } // 윤곽은 세 점에 하나면 된다
     const lay = (rows, close) => { // rows: [[옆으로, 앞으로, 짙기]…] 를 줄마다 이은 천
       const n = rows[0].length, bp = [], ba = [], bi = [];
       for (const row of rows) for (const [dx, dz, a] of row) { bp.push(x + dx, ground(x + dx, z + dz) + lift, z + dz); ba.push(a); }
@@ -72,7 +85,7 @@ export function kitPlayers(kit, men, lights = [], ground = () => 0) {
       put(new THREE.Matrix4(), bp.length / 3, bp, bp.map((_, k) => +(k % 3 === 1)), (k) => [0, 0, 0, ba[k]], bi);
       lift += 0.005;
     };
-    const rays = lights.map((l) => { const dx = x - l.x, dz = z - l.z, d = Math.hypot(dx, dz); return { ux: dx / d, uz: dz / d, run: d / l.y, e: l.y / Math.hypot(d, l.y) ** 3 }; }), sum = rays.reduce((n, r) => n + r.e, 0);
+    const rays = (name === 'lean' ? [] : lights).map((l) => { const dx = x - l.x, dz = z - l.z, d = Math.hypot(dx, dz); return { ux: dx / d, uz: dz / d, run: d / l.y, e: l.y / Math.hypot(d, l.y) ** 3 }; }), sum = rays.reduce((n, r) => n + r.e, 0);
     for (const { ux, uz, run, e } of rays) {
       const flat = body.map(([a, h, b]) => [a * ux + b * uz + h * run, b * ux - a * uz]), s0 = Math.min(...flat.map((q) => q[0])), len = Math.max(...flat.map((q) => q[0])) - s0, n = Math.ceil(len / 0.22), span = Array.from({ length: n + 1 }, () => [9, -9]);
       for (const [s, w] of flat) { const c = Math.round(((s - s0) / len) * n), q = span[c]; q[0] = Math.min(q[0], w); q[1] = Math.max(q[1], w); }

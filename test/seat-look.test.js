@@ -998,13 +998,13 @@ test('휴대폰 좌석 시야: 바로 앞 몇 줄만(구역 보기는 고른 구
   sc.dispose();
 });
 
-test('잠실 그라운드의 열한 사람: 좌석에 들어갈 때 한 번 받아 메시 하나로, 발이 잔디 · 흙 · 마운드에 닿는다. 못 받아도 그린다', async (t) => {
+test('잠실 그라운드의 사람들: 좌석에 들어갈 때 한 번 받아 메시 하나로, 발이 잔디 · 흙 · 마운드에 닿는다. 못 받아도 그린다', async (t) => {
   const bin = readFileSync(new URL('../src/three/players.bin', import.meta.url)), kit = readKit(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length));
   for (const [name, part] of Object.entries(kit)) assert.ok(part.cloth.index.count / 3 <= 2500, name);
   t.mock.method(console, 'warn', () => {});
   let ok = false;
   const asked = t.mock.method(globalThis, 'fetch', async (u) => (!/players/.test(u) ? new Response(kitFile) : ok ? new Response(bin) : new Response('', { status: 404 }))), times = () => asked.mock.calls.filter((c) => /players/.test(c.arguments[0])).length;
-  const m = buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil')), men = lineup(m.geo.curves.outfield);
+  const m = buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil')), men = lineup(m.geo.curves);
   const sc = await buildScene(m, { quality: 'low', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true }), all = [];
   sc.group.traverse((o) => { if (o.name === 'players') all.push(o); });
   assert.equal(all.length, 1);
@@ -1045,9 +1045,16 @@ test('잠실 그라운드의 열한 사람: 좌석에 들어갈 때 한 번 받�
     ray.set(new THREE.Vector3(P.getX(foot), lo + 0.5, P.getZ(foot)), new THREE.Vector3(0, -1, 0));
     const floor = ray.intersectObjects(floors, false)[0].point.y;
     assert.ok(lo - floor < 0.01 && lo - floor > -0.06, `${name} 발 ${lo.toFixed(3)} · 바닥 ${floor.toFixed(3)}`);
-    const tall = Math.max(...ys) - lo, [a, b] = { batter: [1.7, 2.1], pitcher: [1.7, 1.95] }[name] ?? { catcher: [0.95, 1.2] }[name] ?? [1.25, 1.5];
+    const tall = Math.max(...ys) - lo, [a, b] = { batter: [1.7, 2.1], pitcher: [1.7, 1.95], stand: [1.65, 1.85], ready: [1.55, 1.75] }[name] ?? { catcher: [0.95, 1.2] }[name] ?? [1.25, 1.5];
     assert.ok(tall > a && tall < b, `${name} 키 ${tall}`);
   }
+  // 뒤집은 사람도 겉이 바깥을 본다(면의 방향과 법선이 맞는다). 경기를 바꾸면 옷이 두 팀의 색으로 바뀐다
+  const face = [0, 1, 2].map(() => new THREE.Vector3()), nor = new THREE.Vector3(); let same = 0, all3 = 0;
+  for (let k = 0; k < I.length; k += 3) if (C.getW(I[k]) === 1) { face.forEach((v, j) => v.fromBufferAttribute(P, I[k + j])); nor.fromBufferAttribute(N, I[k]); same += face[1].sub(face[0]).cross(face[2].sub(face[0])).dot(nor) > 0; all3++; }
+  assert.ok(same / all3 > 0.9, `겉면 ${same / all3}`);
+  const hats = () => { const c = team.geometry.attributes.color, s = new Set(); for (let k = 0; k < c.count; k++) if (c.getX(k) > c.getZ(k) * 6 && c.getX(k) > 0.15) s.add('KIA'); else if (c.getZ(k) > c.getX(k) * 6 && c.getZ(k) > 0.15) s.add('삼성'); return [...s].sort().join(); };
+  sc.setSignage({ title: '삼성 라이온즈 vs KIA 타이거즈' }); await new Promise((r) => setTimeout(r, 30));
+  assert.equal(hats(), 'KIA,삼성'); assert.equal(times(), 2, '옷을 바꾸려고 다시 받지 않는다');
   // 야수는 담장 안에 서고, 발밑 얼룩은 위를 본다
   for (const [name, x, z] of men.slice(4)) assert.ok(Math.min(...Array.from(m.geo.curves.outfield.x, (fx, i) => Math.hypot(fx - x, m.geo.curves.outfield.z[i] - z))) > 15, name);
   const [a, b, c] = [0, 1, 2].map(() => new THREE.Vector3());
