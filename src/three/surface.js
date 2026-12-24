@@ -88,6 +88,10 @@ if (wearK > 0.0) {
   diffuseColor.rgb *= mix(1.0, wear.r + 0.5, wearK);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.75 + 0.16 * dot(diffuseColor.rgb, vec3(1.0)), fade);
   wearR = wearK * (wear.b - 0.348 + 0.5 * fade);
+  // 좌석 시야: 고른 색 한 면으로 읽히지 않게 — 판과 등받이가 만나는 골 · 팔걸이 밑과 옆 의자 쪽 · 등 뒤 아래가 그늘지고, 둥글게 말린 등받이 테가 빛을 받는다. 등 뒤는 그라운드의 되쏨으로 조금 뜬다(홈 뒤 자리는 앞 의자의 등만 보인다)
+  float ax = abs(vSp.x), behind = smoothstep(0.3, 0.7, -vSn.z), edge = smoothstep(0.52, 0.6, vSp.y) * (1.0 - smoothstep(0.45, 0.9, abs(vSn.z)));
+  float nook = mix(0.2, 1.0, smoothstep(0.02, 0.3, length(vSp.yz - vec2(0.45, -0.15)))) * (1.0 - 0.55 * smoothstep(0.08, 0.22, ax) * (1.0 - smoothstep(0.5, 0.7, vSp.y)));
+  diffuseColor.rgb *= mix(1.0, mix(nook, 2.1 * mix(0.45, 1.0, smoothstep(0.35, 0.8, vSp.y)), behind) * (1.0 + 0.7 * edge), uAll * wearK * (1.0 - smoothstep(6.0, 16.0, length(vViewPosition)))); // 가까운 의자 메시가 끝나기 전에 풀어 먼 의자와 금이 서지 않게
 }
 `,
     rough: 'roughnessFactor = clamp(roughnessFactor + wearR, 0.05, 1.0);\n',
@@ -134,8 +138,8 @@ if (uSurf > 0.0) {
   vec3 ga = texture2D(tMacro, vMowW.xz / 37.0).rgb - 0.5, gb = texture2D(tMacro, vMowW.xz / 11.3 + 0.37).rgb - 0.5;
   float gd = smoothstep(1.05, 1.35, diffuseColor.r / max(diffuseColor.g, 0.001));
   diffuseColor.rgb *= mix(1.0, 1.0 + mix(0.30, 0.34, gd) * ga.r + mix(0.22, 0.10, gd) * gb.g, min(uSurf, 0.5) * (1.0 - isLine)); // 좌석 시야에서도 구역 보기만큼만 — 다 걸면 줄무늬보다 얼룩이 먼저 보인다
-  // 구역 보기(uSurf 0.5)에서만: 코앞의 워닝트랙은 갈퀴로 고른 결과 굵은 알갱이, 발자국에 눌린 얼룩이 보인다. 좌석 시야(1)는 그대로다
-  float gk = 4.0 * uSurf * (1.0 - uSurf) * (1.0 - isLine) * gd;
+  // 구역 보기(uFocus)에서만: 코앞의 워닝트랙은 갈퀴로 고른 결과 굵은 알갱이, 발자국에 눌린 얼룩이 보인다. 좌석 시야와 드나드는 비행에는 걸지 않는다
+  float gk = uFocus * min(1.0, 2.0 * uSurf) * (1.0 - isLine) * gd;
   if (gk > 0.0) {
     float rake = texture2D(tMacro, vec2(dot(vMowW.xz, vec2(0.92, 0.39)) / 0.8, dot(vMowW.xz, vec2(-0.39, 0.92)) / 9.0)).g - 0.5, grain = texture2D(tMacro, vMowW.xz / 1.1).b - 0.5, foot = smoothstep(0.58, 0.74, texture2D(tMacro, vMowW.xz / 3.7 + 0.21).r);
     diffuseColor.rgb *= 1.0 + gk * (0.55 * rake + 0.6 * grain - 0.22 * foot);

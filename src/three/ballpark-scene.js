@@ -18,7 +18,7 @@
 //          가까운 좌석 어둠과 발광 끔(카메라에서 25~90m — 거리로 정해, 좌석에서 날아오르는 첫 프레임에 앞 좌석이 하얗게 타지 않는다. 가까이 보는 동안과 나가는 비행에만 걸고 전체 보기에 도착하면 푼다, uGate), 돔 천장 등 고리와 안쪽 벽의 빛(uLit), 담장 패드 무늬, 방 안벽 밝기, 도시 창 불빛 대시
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CAP, MID, loadKit, loadPlayers, kitPlayers, lineup, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, kitDugout, railFits, towerY, LEG_X, LEG_TOP } from './kit.js';
+import { CAP, MID, loadKit, loadPlayers, kitPlayers, lineup, kitSeats, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, kitDugout, railFits, towerY, ROOF, LEG_X, LEG_TOP } from './kit.js';
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
 import { carPark, grove, jamsilAround, jamsilBlocks, jamsilOpen, jamsilRoad, parked } from './jamsil-around.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
@@ -47,6 +47,7 @@ const KIND = {
 const HUT = new THREE.Color(0.01, 0.0105, 0.012); // 수원 1루 폴 뒤 매점의 안쪽: 폭과 깊이를 사진으로 못 재 어둡고 단순하게
 const FASCIA = new THREE.Color(0.018, 0.02, 0.025); // 폴 옆으로 이어지는 지붕 앞 테: 밤 사진에서 하늘보다 어둡다
 const CURB = new THREE.Color(0.005, 0.0055, 0.007), ROOF_LIP = new THREE.Color(0.045, 0.049, 0.057); // 잠실 외야 테의 난간(위에서 보면 구장을 닫는 어두운 선) · 지붕 앞 테의 윗선. 탑 빛을 받지 않는다
+const VISOR = new THREE.Color(3.2, 3.3, 3.6); // 지붕 위 탑: 등갓 윗면에 맺힌 빛(위에서 볼 때 등이 줄지어 달린 틀로 읽힌다)
 const TOWER_LEG = [0.42, 0.28]; // 지붕 위 탑 다리의 밝기(등 바로 밑 → 지붕). 밤 사진에서 다리는 옆 하늘보다 화면 값 50 쯤 밝다
 // LENS: 경기장을 비추는 등의 흰 렌즈 · LENS_WARM: 지붕 밑 · 복도 · 출입구 안쪽 등의 따뜻한 렌즈(그 밑의 빛 웅덩이 M.pool 과 같은 색조, 잠실만)
 const HEAD = new THREE.Color(3.2, 2.9, 2.4), TAIL = new THREE.Color(1.6, 0.09, 0.05); // 달리는 차의 등
@@ -521,7 +522,7 @@ vec3 size = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), l
 vFace = vec4((mix(position.x, position.z, sideX) + 0.5) * mix(size.x, size.z, sideX), lp.y, mix(size.x, size.z, sideX), size.y);
 vKind = vec3(aKind.x, aKind.y < 0.5 && vFace.z < min(14.0, max(size.x, size.z) - 0.1) ? -1.0 : aKind.y, max(1.0, away / 700.0)); // 판상형의 좁은 옆면(-1)은 창 없는 벽이다. 먼 건물은 몇 칸을 한 칸으로 묶는다`);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vWin, vKind;\nvarying vec4 vFace;\nvarying float vFlood, vGain;\nuniform float uCity, uNear, uTone, uSeat;\nfloat hh(float n) { return fract(sin(n) * 43758.5453); }\nvec3 sil = vec3(0.0);\nfloat wall = 1.0;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWin, vKind;\nvarying vec4 vFace;\nvarying float vFlood, vGain;\nuniform float uCity, uNear, uTone, uSeat;\nfloat hh(float n) { return fract(sin(n) * 43758.5453); }\nvec3 paneTone(float p, float warm) { return p < warm ? vec3(0.27, 0.19, 0.105) : p < warm + 0.6 * (1.0 - warm) ? vec3(0.2, 0.205, 0.21) : vec3(0.12, 0.16, 0.25); }\nvec3 sil = vec3(0.0);\nfloat wall = 1.0;')
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 if (vWin.z > 0.5) {
   vec2 cell = floor(vWin.xy), f = fract(vWin.xy), w = fwidth(vWin.xy);
@@ -550,11 +551,10 @@ if (vWin.z > 0.5) {
   float lit = mix(on * m, ratio * mix(0.07, 0.25, uTone), smoothstep(0.25, 0.7, max(w.x, w.y))); // 창이 화소보다 작아지면 평균 밝기로(반짝이지 않게)
   vec3 tone = mix(vec3(0.1, 0.15, 0.27), vec3(0.26, 0.19, 0.11), step(0.75, hh(vWin.z * 2.9)));
   // 실제 지도 구장(uTone): 집은 전구색이 많고 사무실은 흰빛이 많다 — 건물마다 그 비율이 다르고 창마다 갈린다
-  float pick = hh(vWin.z * 3.7 + cell.y * 2.3 + cell.x * 7.9), warm = 0.15 + 0.7 * hh(floor(vWin.z) * 2.9);
-  tone = mix(tone, pick < warm ? vec3(0.27, 0.19, 0.105) : pick < warm + 0.6 * (1.0 - warm) ? vec3(0.2, 0.205, 0.21) : vec3(0.12, 0.16, 0.25), uTone);
+  float warm = 0.15 + 0.7 * hh(floor(vWin.z) * 2.9);
+  tone = mix(tone, paneTone(hh(vWin.z * 3.7 + cell.y * 2.3 + cell.x * 7.9), warm), uTone);
   vec3 pane = tone * lit * vGain * uCity * (1.0 + 0.8 * uNear) * mix(0.3 + 1.4 * hh(vWin.z * 1.7 + cell.y * 4.1 + cell.x * 9.7), 1.0, uTone); // 지어낸 도시는 창마다 세기를 흩어 층이 줄무늬로 서지 않게
-  float hue = hh(sd * 3.7 + qc.y * 2.3 + group * 7.9), cosy = mix(0.35 + 0.5 * b1, 0.12, work);
-  vec3 lamp = hue < cosy ? vec3(0.27, 0.19, 0.105) : hue < cosy + 0.6 * (1.0 - cosy) ? vec3(0.2, 0.205, 0.21) : vec3(0.12, 0.16, 0.25);
+  vec3 lamp = paneTone(hh(sd * 3.7 + qc.y * 2.3 + group * 7.9), mix(0.35 + 0.5 * b1, 0.12, work)); // 두 꼴의 창을 따로 다 구해 마지막에 uSeat 로 섞는다 — 비행 도중 한 장에 툭 바뀌지 않는다
   float room = mix(glass * seen, step(0.0, st) * (1.0 - step(2.5, st)) * some * 0.4, smoothstep(0.45, 1.1, max(qw.x, qw.y))) * step(1.0, qc.y);
   pane = mix(pane, lamp * room * vGain * uCity * mix(0.75, 1.0, uTone), uSeat);
   totalEmissiveRadiance += pane;
@@ -664,6 +664,8 @@ const SEAT_VERT = `
   vec3 wp = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
   float dist = distance(wp, cameraPosition);
   c *= ${POOLED};
+  float wide = clamp(uBowl * 1.18 - 0.18, 0.0, 1.0); // 전체 보기의 몫
+  c *= mix(1.0, (0.78 + 0.44 * fract(sin(aSeat.z * 78.233) * 43758.5453)) * (1.22 - 1.0 * fract(aSeat.w)) * mix(1.0, 0.5, step(1.0, aSeat.w)), wide); // 의자마다 바랜 정도가 다르고 앞줄이 밝고 뒷줄로 가라앉는다. 흰 글자 의자도 옆 의자가 받는 만큼만 — 붙인 글자판이 아니라 의자로 읽힌다
   // 중간 거리(구역 보기) 줄 사이 그늘: 의자 아래쪽은 앞줄 등받이에 가려 어둡다 — 빛 방향과 무관한 가림이라 면 방향 계수는 두지 않는다(면이 받는 빛은 lit 이 법선으로 정한다).
   // 15~25m 에서 켜지고 100~120m 에서 꺼진다(전체 보기 거리면 없다). 그늘만큼 전체를 다시 올리지 않는다
   float form = mix(0.55, 1.0, smoothstep(0.3, 0.86, position.y));
@@ -701,7 +703,7 @@ const SEAT_VERT = `
   // 구역 보기는 기구 몫(uFocus)이 커진다. 좌석 시야와 나가는 동안(uDim)에는 카메라 곁 좌석에 걸지 않는다(far). 흰 글자 의자처럼 밝은 색은 밝기(luma)로 눌러 타지 않게 한다
   vec3 nw = normalize(mat3(instanceMatrix) * normal);
   float lit = towerKey(wp, nw) * aLit.x + aLit.y / ${POOLED} * (2.6 + 1.9 * uFocus * (1.0 - open * (1.0 - sold))); // 구역 보기는(상태 색인 빈 좌석은 빼고) 탑 빛을 낮춰 보므로 머리 위 기구 빛이 앞선다 — 기구 밑 윗줄이 밝고 아래로 줄어든다. uGlow 가 0.17 뿐이라 기구 몫은 2.6배로 — 건너편 2층이 사진처럼 1층의 0.8 배 밝기로 읽힌다
-  lit = mix(lit, 0.45 * lit + 0.75 * lit * lit, clamp(uBowl * 1.18 - 0.18, 0.0, 1.0)); // 전체 보기: 탑 빛이 닿는 스탠드와 닿지 않는 스탠드가 갈린다
+  lit = mix(lit, 0.45 * lit + 0.75 * lit * lit, wide); // 전체 보기: 탑 빛이 닿는 스탠드와 닿지 않는 스탠드가 갈린다
   vGlow = c * max(max(max((1.1 + 0.65 * uGlow) * hov, uGlow * mix(1.0, far, uDim) * lit / max(1.0, 1.7 * dot(c, vec3(0.3, 0.6, 0.1)))), open * 0.2 * (1.0 - sold)), max(0.7 * mine, 1.3 * pick));
 }
 `;
@@ -709,9 +711,9 @@ const SEAT_VERT = `
 // ---- 장면 ----
 
 // grain 0.012: 멈춘 화면은 10장의 평균이라 결이 √10 배 옅어진다 — 그래도 8비트 한 단(1/255)이 남아 하늘에 띠가 서지 않는 가장 낮은 값이다
-// 화면 톤. 노출은 ACES 기준(조명 받은 면이 0.2~1, 발광체가 2 이상 — 블룸 문턱 1.3 을 발광체만 넘는다)
+// 화면 톤. 노출은 ACES 기준(조명 받은 면이 0.2~1, 발광체가 2 이상 — 블룸 문턱 1.2~1.3 을 발광체만 넘는다)
 const LOOKS = {
-  overview: { exposure: 1.6, bloom: [0.85, 0.7, 1.2], fog: ['#1c232e', 0.0006], contrast: 1.06, saturation: 0.92, tint: [1, 1, 1], vignette: 0.5, grain: 0.012, ao: [1, 3] },
+  overview: { exposure: 1.6, bloom: [0.85, 0.7, 1.2], fog: ['#1c232e', 0.0006], contrast: 1.06, saturation: 0.92, tint: [1, 1, 1], vignette: 0.3, grain: 0.012, ao: [1, 3] },
   section: { exposure: 2.5, bloom: [0.5, 0.7, 1.3], fog: ['#3d4654', 0.002], contrast: 1.08, saturation: 0.7, tint: [1, 1, 1], vignette: 0.45, grain: 0.012, ao: [1, 1.2] },
   seat: { exposure: 1.75, bloom: [0.6, 0.55, 1.3], fog: ['#1f2835', 0.003], contrast: 1.08, saturation: 0.92, tint: [1, 1, 1], vignette: 0.28, grain: 0.012, air: 0.35, ao: [1, 1.8] },
 };
@@ -868,6 +870,7 @@ export async function buildScene(model, { quality, signage, step }) {
   const inSeat = { value: 0 }, bowlG = { value: 1 }, // inSeat: 좌석 시야 몫(uAll) · bowlG: 그라운드에만 거는 탑 그늘 — 좌석 시야에서 담장 밑과 스탠드 앞을 가라앉힌다
     mow = { value: 0 }, lawn = { value: LAWN.overview }, skyK = { value: SKY.overview }, domeK = { value: g.dome ? 0.6 : 0 }, domeOpen = { value: 1 }, domeBounce = { value: 1 }, skyFog = new THREE.Color(), haloRoot = { value: 1 }; // haloRoot: 탑 둘레 빛무리와 빛줄기에 남기는 몫의 제곱근 — 빛무리는 색과 알파에 함께 곱해지고 가산 섞기가 둘을 다시 곱하며, 빛줄기는 식에서 제곱한다. 좌석 시야의 0.25 는 빛으로 16분의 1 이다 — 거기서는 stage 의 air 가 빛무리를 그린다. 하늘은 좌석 시야에서만 제 밝기. domeK: 돔 천장과 안쪽 벽이 등 빛을 받는 만큼(update 가 모드에 맞춰 섞는다). domeOpen: 전체 보기에서 돔을 잘라 여는 만큼
   let domeWash = null, roofTop = null, burn = null, netMat = null; // burn(k): 탑 램프를 k 배로 태운다
+  const legs = mesher(); // 지붕 위 탑의 다리
   // 잠실 지붕 위 탑의 빛은 제 지붕 앞 끝을 넘어서만 내려온다(좌석 시야) — 그림자 지도가 없는 탑은 지붕을 뚫고 들어와, 101 구역에서는 자리에 오는 빛의 68% 가 등 뒤 탑이었고 의자 그늘을 메웠다.
   // p[i] = (그라운드 쪽 방향 x · z, 탑에서 지붕 앞 끝까지, 등에서 지붕까지의 높이). 외야 탑은 지붕이 없어 늘 지나간다. 다른 구장도 식은 같고(셰이더를 나눠 쓴다) on 이 0 이다
   // EAVE 만큼은 남긴다: 지붕 밑과 둘레 관중석에서 되튀는 빛 몫 — 다 막으면 의자 등판과 앞 난간벽이 검게 죽는다. 탑에서 75~105m 너머는 멀리서 볼 때(40~80m)만 풀린다(건너편에서 본 홈 뒤 관중석이 검은 쐐기로 떨어지지 않게) — 그 자리에 앉으면(110 · 212) 똑같이 막는다
@@ -1135,7 +1138,7 @@ float underEave(vec3 w, float D, float eye, vec4 e) {
       sh.uniforms.tBowl = { value: bowlTex };
       sh.uniforms.uShadeOn = shadeOn;
       sh.uniforms.uPaint = { value: +jamsil };
-      if (surf) Object.assign(sh.uniforms, surf.u);
+      if (surf) Object.assign(sh.uniforms, surf.u, { uFocus: U.uFocus });
       sh.uniforms.uDirt = { value: model.data.lights.at ? 0.7 : 1 }; // 탑을 실제 자리에 둔 구장은 내야가 외야만큼 밝다 — 어두운 내야에 맞춰 둔 흙 색을 낮춘다(사진의 흙 ÷ 잔디 1.1)
       // 깎은 결(5.4m 줄무늬 두 방향): 색 지도에는 3~5% 만 들어 있고, 낮게 보는 좌석 시야와 구역 보기에서만 uMow 로 8~10% 까지 올린다(uMow 0.2 = 밝은 줄과 어두운 줄의 차 — 겹친 두 방향 가운데 굵은 쪽 기준. 멀어 줄이 화소보다 가늘어지면 사라진다)
       // 결의 밝고 어둠은 보는 방향을 따른다: 잔디가 눕는 쪽(깎은 방향)에서 보면 밝고 마주 보면 어둡다 — 줄마다 깎은 방향이 반대라 같은 줄이 보는 쪽에 따라 뒤바뀐다.
@@ -1146,7 +1149,7 @@ float underEave(vec3 w, float D, float eye, vec4 e) {
 varying vec3 vMowW;
 uniform sampler2D uGrain, uShade, tBowl;
 uniform float uGrainRep, uMow, uLawn, uBowl, uPaint, uDirt, uAll;
-uniform vec2 uShadeOn;${surf ? '\nuniform sampler2D tMacro;\nuniform float uSurf;' : ''}
+uniform vec2 uShadeOn;${surf ? '\nuniform sampler2D tMacro;\nuniform float uSurf, uFocus;' : ''}
 float mowStripe(float v) { float w = fwidth(v) * 1.5, f = abs(fract(v) - 0.5); return (smoothstep(0.25 - w, 0.25 + w, f) - 0.5) * (1.0 - smoothstep(0.2, 0.5, w)); }`)
         // 잔디 · 흙 색: 색 지도는 예전 남색 빛에 맞춰 그린 짙은 색이라, 지도의 결(밝기 차)만 남기고 색을 옮긴다. 흙은 붉은 몫, 잔디는 초록 몫으로 가르고 흰 선은 번지지 않게 누른다.
         // uPaint 1(잠실): 흙보다 r/g 가 훨씬 큰 자리는 붉은 우레탄 길이고, 1 안팎은 그 길이 잔디와 섞인 가장자리다(0.625 는 뒤에 곱하는 밝기의 위 끝 1.6 을 되돌리는 값)
@@ -1322,6 +1325,8 @@ diffuseColor.rgb *= 1.0 - 0.42 * pow(0.5 + 0.5 * sin(ply), 2.0) * step(dye - min
   const signBoard = (curve, t, d, y, w, k) => {
     const q = g.pointAt(curve, t, d), h = w / 4, P = (s, yy, o) => [q.x - q.nx * o - q.nz * s, yy, q.z - q.nz * o + q.nx * s], u = (k % 2) / 2, v = 1 - (Math.floor(k / 2) + 1) / 4;
     M.steel.box(q.x - q.nx * 0.04, y + h / 2, q.z - q.nz * 0.04, w / 2 + 0.09, h / 2 + 0.09, 0.07, Math.atan2(q.nx, q.nz), KIND.roofUnder[1]);
+    // 판 위로 내민 등 셋: 벽에서 나온 팔 끝의 갓(그림의 밝은 얼룩과 같은 자리)
+    for (const f of [-0.335, 0, 0.335]) { M.steel.beam(P(w * f, y + h + 0.02, 0), P(w * f, y + h + 0.24, 0.5), 0.035, KIND.rail[1]); M.steel.beam(P(w * f - 0.2, y + h + 0.24, 0.52), P(w * f + 0.2, y + h + 0.24, 0.52), 0.1, KIND.rail[1]); }
     M.sign.flat(P(-w / 2, y, 0.13), P(w / 2, y, 0.13), P(w / 2, y + h, 0.13), P(-w / 2, y + h, 0.13), [-q.nx, 0, -q.nz], gray(1), [[u, v], [u + 0.5, v], [u + 0.5, v + 0.25], [u, v + 0.25]]);
   };
   // 잠실 내야 외벽(항공 · 바깥 사진): 흰 콘크리트 띠 둘과 그 사이 뚫린 틈을 8m 마다 갈비가 바깥에서 물고, 띠 밑에서 비스듬히 들어가 복도의 기둥으로 선다. 복도 아래는 보통 외벽(facade).
@@ -1381,6 +1386,10 @@ diffuseColor.rgb *= 1.0 - 0.42 * pow(0.5 + 0.5 * sin(ply), 2.0) * step(dye - min
         for (let i = 0; i + 1 < ts.length; i++) {
           M.conc.flat(P(i, a + 0.5), P(i + 1, a + 0.5), P(i + 1, a + 0.8), P(i, a + 0.8), up, KIND.dugout[1]);
           if (i % 2 === 0) M.conc.flat(P(i, a, -0.04), P(i, a, 0.04), P(i, fw + 2, 0.04), P(i, fw + 2, -0.04), up, KIND.dugout[1]);
+          // 아래층 끝 줄 뒤의 쇠 난간(2m 마다 기둥)과 바닥의 점자블록 줄
+          for (const h of [0.55, 1]) M.truss.beam(P(i, a - 0.1).map((v, n) => v + (n === 1 ? h : 0)), P(i + 1, a - 0.1).map((v, n) => v + (n === 1 ? h : 0)), 0.045, KIND.rail[1]);
+          M.truss.beam(P(i, a - 0.1), P(i, a - 0.1).map((v, n) => v + (n === 1 ? 1 : 0)), 0.045, KIND.rail[1]);
+          M.face.flat(P(i, a + 1.5), P(i + 1, a + 1.5), P(i + 1, a + 1.8), P(i, a + 1.8), up, color('#8a6a1c').multiplyScalar(0.2));
           if (i % 12 === 5) for (const [k, c] of [[-0.45, '#2c5a86'], [0.05, '#3f6b45'], [0.55, '#7a7d80']]) { const q = g.pointAt(tier.curve, ts[i], fw - 0.45); M.face.box(q.x + q.nz * k, y + 0.42, q.z - q.nx * k, 0.21, 0.42, 0.2, Math.atan2(q.nx, q.nz), color(c).multiplyScalar(0.4)); }
         }
       }
@@ -1519,6 +1528,15 @@ diffuseColor.rgb *= 1.0 - 0.42 * pow(0.5 + 0.5 * sin(ply), 2.0) * step(dye - min
           M.truss.beam(B((i + 1) / 6), T((i + 1) / 6), 0.09, col);
         }
         M.truss.beam(P(back.d - 0.2, back.y), P(back.d - 0.2, roofY - 0.2), 0.3, col);
+      }
+      // 잠실 지붕 밑의 설비(사진 09 의 배관과 스피커): 보를 가로질러 이어지는 소화 배관 · 전선 받침, 세 칸마다 보에 매단 스피커 둘 — 같은 판이 되풀이되는 천장으로 보이지 않게
+      if (real) {
+        const D = (f, y = 0) => [d0 + depth * f, under(d0 + depth * f) - 0.62 - y];
+        if (k + 4 < ts.length) for (const [f, r, c] of [[0.2, 0.09, '#7c2a22'], [0.23, 0.05, '#6f747a'], [0.54, 0.16, '#50555c']]) for (let i = 0; i < 4; i++) M.truss.beam(F(tier.curve, ts[k + i], ...D(f)), F(tier.curve, ts[k + i + 1], ...D(f)), r, color(c));
+        if (k % 12 === 4) for (const e of [-0.62, 0.62]) {
+          const [d, y] = D(0.13, 0.75), o = P(d, y), at = (h) => [o[0] + q.nz * e, h, o[2] - q.nx * e];
+          M.face.box(...at(y), 0.34, 0.55, 0.32, yaw, color('#121417')); M.truss.beam(at(y + 0.5), at(y + 1.3), 0.05, col);
+        }
       }
       // 뒷벽에 떨어진 기구 빛(기구마다 하나 — 실제 스포트는 가까운 하나뿐이라 나머지는 벽에 얹은 빛 얼룩으로 그린다)
       if (!jamsil && k >= 3 && k + 3 < ts.length) for (let j = -3; j < 3; j++) {
@@ -2047,13 +2065,13 @@ diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.25 - rw, 0.25 + rw, rd)) * (
     const pools = texture(pv);
     pools.repeat.set(BIG / R, BIG / R);
     pools.offset.set(0.5 - BIG / R / 2, 0.5 - BIG / R / 2);
-    const land = new THREE.Mesh(new THREE.CircleGeometry(BIG, 96).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x0a0e18, emissiveMap: pools, emissive: new THREE.Color(0.73, 0.79, 0.72) }));
+    const land = new THREE.Mesh(new THREE.CircleGeometry(BIG, 96).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x0a0e18, emissiveMap: pools, emissive: new THREE.Color(0.72, 0.76, 0.8) }));
     ground = land.material;
     land.position.set(center[0], -0.06, center[2]);
     land.receiveShadow = true;
     group.add(land);
     // 램프 머리: 작고 또렷한 점(번짐은 점 지름의 두 배 안)
-    const heads = glowPoints(lampPts, lampCol ? 4 : 5, new THREE.Color(1.5, 1.6, 1.85), glowTex);
+    const heads = glowPoints(lampPts, 5, new THREE.Color(1.5, 1.6, 1.85).multiplyScalar(lampCol ? 2 : 1), glowTex);
     if (lampCol) { heads.geometry.setAttribute('color', new THREE.Float32BufferAttribute(lampCol, 3)); heads.material.vertexColors = true; }
     group.add(heads);
   }
@@ -2543,7 +2561,12 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
       ]).translate(0, 0, -0.9).rotateX(0.36).translate(0, H, 0); // 광원(탑 자리)보다 뒤로 — 틀 안에 두면 틀 안쪽이 코앞의 빛에 하얗게 탄다
       const front = new THREE.PlaneGeometry(hw * 2 - 0.6, hh * 2 - 0.6).translate(0, 0, -0.6).rotateX(0.36).translate(0, H, 0);
       for (const geo of [head, front]) geo.rotateY(l.yaw).translate(x, 0, z);
-      if (!real) { heads.push(head); fronts.push(front); }
+      if (!real) {
+        heads.push(head); fronts.push(front);
+        // 등갓 윗면에 맺힌 빛: 뒤에서 내려다보는 탑도 등이 줄지어 달린 틀로 읽힌다(VISOR)
+        const cs = Math.cos(l.yaw), sn = Math.sin(l.yaw), P = (u, v, e) => { const y = v * Math.cos(0.36) - e * Math.sin(0.36), f = v * Math.sin(0.36) + e * Math.cos(0.36); return [x + u * cs + f * sn, H + y, z - u * sn + f * cs]; };
+        for (const v of rows) for (const u of cols) M.glow.flat(P(u - w / 34, v + h / 21, -0.25), P(u + w / 34, v + h / 21, -0.25), P(u + w / 34, v + h / 21, -0.6), P(u - w / 34, v + h / 21, -0.6), [0, 1, 0], VISOR);
+      }
       glows.push(x + Math.sin(l.yaw) * 1.2, H - 0.3, z + Math.cos(l.yaw) * 1.2);
       faces.push(Math.sin(l.yaw), 0, Math.cos(l.yaw));
       // 연무 속 빛 원뿔: 스포트와 같은 쪽(탑 → 겨눈 자리. 조명 담당이 탑마다 겨눈 자리를 posts[i].aim 에 넣으면 그것을 따른다)으로 짧게. 램프 판 크기에서 시작해 28m 에서 사라진다
@@ -2566,16 +2589,18 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
       }));
       if (boards.length) group.add(Object.assign(new THREE.Mesh(mergeGeometries(boards), basic({ map: towerAds(), color: gray(0.5) })), { name: 'tower_board' }));
       // 지붕 위 탑의 다리 셋: 사진처럼 아래로 벌어지는 격자(폭 0.55 → 1.1m, 지붕 윗면 0.1m 밑까지)와 셋을 잇는 보. 제 등에서 새는 빛으로 밤하늘보다 밝다(등에서 멀수록 어둡다) — 빛무리는 하늘과 다리에 똑같이 얹혀, 다리가 어두우면 묻히고 등이 떠 보인다
+      // 위에서 내려다보면 등 뒤라 그 밝기가 흰 막대로 읽힌다 — 따로 세워 전체 보기에서는 어두운 쇠로 낮춘다(legMat). 등마다 윗갓이 받는 빛 한 줄은 위에서만 보인다
       for (const l of lamps) if (l.on) {
         const cs = Math.cos(l.yaw), sn = Math.sin(l.yaw), N = 6, P = (x, y, z) => [l.x + x * cs + z * sn, l.H + y, l.z - x * sn + z * cs], lit = (k) => new THREE.Color(1, 1, 1.04).multiplyScalar(TOWER_LEG[0] + ((TOWER_LEG[1] - TOWER_LEG[0]) * k) / N);
         for (const x of LEG_X) {
           const at = (i, k) => { const r = 0.275 + (0.275 * k) / N, [a, b] = [[-r, -r], [r, -r], [r, r], [-r, r]][i % 4]; return P(x + a, LEG_TOP - (5.85 * k) / N, b - 0.45); };
           for (let k = 0; k < N; k++) for (let i = 0; i < 4; i++) {
-            M.glow.beam(at(i, k), at(i, k + 1), 0.2, lit(k + 0.5));
-            M.glow.beam(at(i + (k % 2), k), at(i + 1 - (k % 2), k + 1), 0.11, lit(k + 0.5));
+            legs.beam(at(i, k), at(i, k + 1), 0.2, lit(k + 0.5));
+            legs.beam(at(i + (k % 2), k), at(i + 1 - (k % 2), k + 1), 0.11, lit(k + 0.5));
           }
         }
-        for (const y of [-4.5, -5.1]) M.glow.beam(P(LEG_X[0], y, -0.45), P(LEG_X[2], y, -0.45), 0.24, lit(3.3));
+        for (const y of [-4.5, -5.1]) legs.beam(P(LEG_X[0], y, -0.45), P(LEG_X[2], y, -0.45), 0.24, lit(3.3));
+        for (const [x, y] of ROOF) M.glow.flat(P(x - 0.27, y + 0.31, 0.62), P(x + 0.27, y + 0.31, 0.62), P(x + 0.27, y + 0.36, 0.2), P(x - 0.27, y + 0.36, 0.2), [0, 1, 0], VISOR);
       }
     } else {
       solid(mergeGeometries(heads), standard({ color: gray(0.4), roughness: 0.6 })).name = 'lamp_rack'; // 아연 도금한 철
@@ -2590,7 +2615,7 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
         sh.vertexShader = sh.vertexShader
           .replace('#include <common>', '#include <common>\nattribute vec3 facing;\nvarying float vFace;')
           // 점은 가운데가 화면을 벗어나면 통째로 잘린다 — 비행이 곁을 스치는 가까운 탑(90m 안)은 화면 끝에 닿기 전에 서서히 끈다
-          .replace('#include <project_vertex>', '#include <project_vertex>\nvFace = smoothstep(-0.25, 0.55, dot(normalize(cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz), facing)) * (1.0 - smoothstep(0.6, 0.98, max(abs(gl_Position.x), abs(gl_Position.y)) / max(gl_Position.w, 0.001)) * (1.0 - smoothstep(90.0, 130.0, gl_Position.w)));');
+          .replace('#include <project_vertex>', '#include <project_vertex>\nfloat edgeK = 1.0 - smoothstep(0.6, 0.98, max(abs(gl_Position.x), abs(gl_Position.y)) / max(gl_Position.w, 0.001)) * (1.0 - smoothstep(90.0, 130.0, gl_Position.w));\nvFace = smoothstep(-0.25, 0.55, dot(normalize(cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz), facing)) * edgeK;');
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', '#include <common>\nvarying float vFace;\nuniform float uHalo;')
           .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor *= vFace * uHalo;');
@@ -2618,7 +2643,7 @@ totalEmissiveRadiance += diffuseColor.rgb * (uBounce * 0.45 * faceDown * (1.0 - 
         .replace('#include <common>', '#include <common>\nuniform float uHaze, uPx;\nvarying float vNear;')
         .replace('#include <fog_vertex>', `#include <fog_vertex>
 vNear = smoothstep(0.5, 1.0, uHaze);
-vFace = max(vFace, 0.62 * (1.0 - vNear)); // 등지고 선 탑도 제 빛에 둘레 공기가 뜬다(좌석 시야는 그대로)
+vFace = max(vFace, 0.62 * (1.0 - vNear) * edgeK); // 등지고 선 탑도 제 빛에 둘레 공기가 뜬다(좌석 시야는 그대로). 화면 끝에서 끄는 몫은 남긴다
 gl_PointSize = max(gl_PointSize * (2.0 - vNear), 40.0 * uPx);`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying float vNear;')
@@ -2696,7 +2721,7 @@ if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.dire
       Object.assign(sh.uniforms, { uFocus: U.uFocus, uAll: U.uAll, uPale: { value: 0.22 } });
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFocus, uAll, uPale;')
         // 구역 보기: 벽과 층 앞 띠가 고른 구역의 의자보다 밝지 않게(좌석 줄의 디딤판은 아래 uGate 가 맡는다). 좌석 시야(uAll)는 절반 — 출입구 벽이 의자 사이의 흰 조각으로 뜬다(317). 휴대폰은 때와 얼룩을 입히는 표면 결이 없어 둘레의 난간벽과 발밑이 희게 뜬다 — 가까운 콘크리트를 한 번 더 낮춘다(잔디 언덕은 빼고)
-        .replace('#include <lights_physical_fragment>', `diffuseColor.rgb *= 1.0 - (0.68 * uFocus + 0.5 * uAll) * smoothstep(${(TREAD * 1.03).toFixed(5)}, ${(TREAD * 1.08).toFixed(5)}, cl);\ndiffuseColor.rgb *= 1.0 + 4.0 * uAll * step(distance(c0, ${glsl(CREAM)}), 0.002) * smoothstep(40.0, 90.0, length(vViewPosition)); // 먼 출입구의 크림색 옆벽\n${low ? '\ndiffuseColor.rgb *= 1.0 - 0.7 * uAll * step(c0.g, 1.5 * max(c0.r, c0.b)) * (1.0 - smoothstep(20.0, 45.0, length(vViewPosition)));' : ''}\n#include <lights_physical_fragment>`);
+        .replace('#include <lights_physical_fragment>', `diffuseColor.rgb *= 1.0 - (0.68 * uFocus + 0.5 * uAll) * smoothstep(${(TREAD * 1.03).toFixed(5)}, ${(TREAD * 1.08).toFixed(5)}, cl);\nfloat gateD = length(vViewPosition), nearK = 1.0 - smoothstep(8.0, 20.0, gateD); // 출입구 옆벽: 바로 옆은 콘크리트로 읽히게 밝히고 갓돌이 빛을 받는다. 20~105m 는 의자 사이의 흰 조각으로 뜨지 않게 묻고, 건너편은 출입구로 읽히게 밝힌다\ndiffuseColor.rgb *= mix(1.0, mix(mix(0.45, 2.4 + 1.2 * smoothstep(0.5, 0.9, inverseTransformDirection(normal, viewMatrix).y), nearK), 5.0, smoothstep(105.0, 130.0, gateD)), uAll * step(distance(c0, ${glsl(CREAM)}), 0.002));\n${low ? '\ndiffuseColor.rgb *= 1.0 - 0.7 * uAll * step(c0.g, 1.5 * max(c0.r, c0.b)) * (1.0 - smoothstep(20.0, 45.0, length(vViewPosition)));' : ''}\n#include <lights_physical_fragment>`);
     };
   }
   if (surf) {
@@ -2798,7 +2823,7 @@ if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.dire
     Object.assign(sh.uniforms, towerU, { uFocus: U.uFocus, uDeep: U.uDeep, uAll: U.uAll, uStep: { value: 0.18 }, uStepNear: { value: jamsil ? new THREE.Vector2(0.25, 0.25) : new THREE.Vector2(0.055, 0.024) } }); // uStep: 계단 밝기 — 콘크리트 중간 회색(좌석 시야에는 0.6, 구역 보기는 uStepNear = 챌판 · 디딤판), 챌판도 덜 어두워 디딤판 끝이 흰 줄로 서지 않는다. 잠실 밖은 의자가 한 색이라 계단이 먼저 읽힌다 — 옆 의자보다 어둡게, 위에서 빛을 받는 디딤판을 더 낮춰 줄무늬를 없앤다
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aBowl;\nvarying float vKey, vDeep;\nuniform float uDeep;' + TOWER_GLSL).replace('#include <begin_vertex>', '#include <begin_vertex>\nvKey = towerKey((modelMatrix * vec4(position, 1.0)).xyz, normalize(mat3(modelMatrix) * normal)) * uv.x;\nvDeep = ' + deep('uv.x', 'position', 'distance((modelMatrix * vec4(position, 1.0)).xyz, cameraPosition)', '1.5', '2.6') + ' * bowlLit(aBowl);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vKey, vDeep;\nuniform float uFocus, uAll, uStep;\nuniform vec2 uStepNear;')
-      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb = ${CONC} * mix(mix(uStep, 0.6, uAll), mix(uStepNear.x, uStepNear.y, step(0.7, diffuseColor.g / ${AISLE.g.toFixed(4)})), uFocus) * vDeep * (1.0 - 0.5 * uEaveOn * (1.0 - smoothstep(20.0, 45.0, length(vViewPosition))));`) // 콘크리트 색. 구역 보기에서는 흰 줄로 서지 않게, 잠실 좌석 시야의 가까운 계단은 흰 조각으로 타지 않게(104) 한 단 어둡게
+      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb = ${CONC} * mix(mix(uStep, 0.6, uAll), mix(uStepNear.x, uStepNear.y, step(0.7, diffuseColor.g / ${AISLE.g.toFixed(4)})), uFocus) * vDeep * (1.0 - ${low ? '0.75 * uAll' : '0.5 * uEaveOn'} * (1.0 - smoothstep(20.0, 45.0, length(vViewPosition))));`) // 콘크리트 색. 구역 보기에서는 흰 줄로 서지 않게, 잠실 좌석 시야의 가까운 계단은 흰 조각으로 타지 않게(104) 한 단 어둡게
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= diffuseColor.rgb * smoothstep(25.0, 90.0, length(vViewPosition)) * vKey;');
     leaky(sh, leak('1.0', '1.0', '0.3'));
     if (surf) wearConc(sh, surf.u, 'aisle', 'diffuseColor.rgb');
@@ -2806,8 +2831,10 @@ if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.dire
   solid(bowled(M.aisle.geometry()), aisleMat, false);
   const padMats = [M.pad, M.fence].map((o, i) => solid(o.geometry(), standard({ map: padTexture(jamsil || i > 0, jamsil), roughness: jamsil ? 0.5 : 0.7, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide })).material);
   const hushed = (sh) => { // 구역 보기: 담장 광고의 흰 글자와 흰 판을 낮춘다 — 짙은 바탕은 그대로 두고 고른 구역보다 먼저 읽히지 않게
-    sh.uniforms.uHush = U.uFocus;
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uHush;')
+    Object.assign(sh.uniforms, { uHush: U.uFocus, uAll: U.uAll, uCap: { value: jamsil ? 0 : 1 } });
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uHush, uAll, uCap;')
+      // 잠실 밖의 좌석 시야: 탑이 바로 뒤에 선 담장의 흰 판이 등처럼 타서 번지지 않게 밝기를 묶는다(대구 V1)
+      .replace('#include <opaque_fragment>', 'outgoingLight /= mix(1.0, max(1.0, max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)) / 0.8), uAll * uCap);\n#include <opaque_fragment>')
       .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= 1.0 - 0.65 * uHush * smoothstep(0.1, 0.4, dot(sampledDiffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));');
   };
   for (const mat of padMats) mat.onBeforeCompile = (sh) => { dull(sh); hushed(sh); }; // 잠실 밖의 내야 앞벽은 광고가 패드 그림에 들어 있다
@@ -2838,7 +2865,7 @@ if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.dire
   if (M.rimAd.count) solid(M.rimAd.geometry(), standard({ map: rimAds(), roughness: 0.6 }), false).name = 'rim_ribbon';
   const signMat = M.sign.count ? solid(M.sign.geometry(), standard({ map: adAtlas(), roughness: 0.6 }), false).material : null;
   const glowMat = basic({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
-  if (jamsil) { // 앉은 자리에서는 머리 위 지붕 기구의 렌즈(이 메시에서 1.5 를 넘는 색은 렌즈뿐)를 절반 밝기로 — 번짐이 그라운드보다 먼저 보이지 않게. 구역 보기는 그대로다
+  if (jamsil) { // 앉은 자리에서는 머리 위 지붕 기구의 렌즈(이 메시에서 1.5 를 넘는 색은 렌즈와 탑 등갓에 맺힌 빛뿐)를 절반 밝기로 — 번짐이 그라운드보다 먼저 보이지 않게. 구역 보기는 그대로다
     glowMat.onBeforeCompile = (sh) => {
       sh.uniforms.uAll = U.uAll;
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uAll;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= (1.0 - 0.5 * uAll * step(1.5, vColor.g)) * (1.0 + 1.5 * uAll * step(abs(vColor.b - 1.04 * vColor.g), 0.001) * step(abs(vColor.r - vColor.g), 0.001)); // 뒤의 것은 탑 다리(TOWER_LEG 의 색조) — 등 둘레의 공기보다 밝아야 받침으로 읽힌다');
@@ -2846,6 +2873,8 @@ if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.dire
     glowMat.customProgramCacheKey = () => 'lens';
   }
   group.add(new THREE.Mesh(M.glow.geometry(), glowMat));
+  const legMat = legs.count ? Object.assign(glowMat.clone(), { onBeforeCompile: glowMat.onBeforeCompile, customProgramCacheKey: glowMat.customProgramCacheKey }) : null;
+  if (legMat) group.add(Object.assign(new THREE.Mesh(legs.geometry(), legMat), { name: 'tower_leg' }));
   const ribbonMat = basic({ map: ribbonTex, color: gray(1.5) });
   // 띠 높이가 13화소 아래로 내려가면(화소 하나에 그림 5점, 8.5점에서 온전히) 글자를 낱말 크기의 흐린 빛으로 뭉갠다 — 바탕은 어두운 채 대비만 낮아, 깨진 흰 조각도 흰 띠도 되지 않는다
   ribbonMat.onBeforeCompile = (sh) => {
@@ -2870,7 +2899,7 @@ diffuseColor *= mix(texture2D(map, vMapUv), 0.3 * textureLod(map, vMapUv, 7.0) +
   if (M.pool.count) group.add(new THREE.Mesh(M.pool.geometry(), basic({ map: poolTex, vertexColors: true, color: jamsil ? new THREE.Color(1.5, 1.2, 0.86) : new THREE.Color(0.95, 1.08, 1.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
   // 더그아웃 형광등 빛 자국은 줄 빛이라 둥근 번짐(glowTex) 그대로
   if (M.dpool.count) group.add(new THREE.Mesh(M.dpool.geometry(), basic({ map: glowTex, vertexColors: true, color: new THREE.Color(0.95, 1.08, 1.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
-  // 골판과 바닥판의 이음매: uv.x 정수마다 한 줄(화소보다 가늘어지면 옅어진다). uv.y 는 길의 안쪽 0 ~ 바깥 난간 1 — 안쪽 광고판과 난간벽 밑이 어둡고, 난간의 등(24m 마다) 밑이 옅게 밝다. 지붕은 0.5 라 이음매만 있다
+  // 골판과 바닥판의 이음매: uv.x 정수마다 한 줄(화소보다 가늘어지면 옅어진다). uv.y 는 길의 안쪽 0 ~ 바깥 난간 1 — 안쪽 광고판과 난간벽 밑이 어둡고, 난간의 등(24m 마다) 밑이 옅게 밝다. 지붕의 v 는 0.5 ~ 0.5012 에 몰아 두고(처마 0.5 → 뒤 0.501, 뒷벽 바깥 0.5012) 셰이더가 rd 로 펴서 골 · 겹침 · 탑 빛을 입힌다
   const seamed = (mat) => {
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, towerU);
@@ -2891,7 +2920,11 @@ if (rd > -0.01 && rd < 1.21) { // 지붕(항공 사진): 1.4m 마다 솟은 이�
     vec3 A = normalize(uTowerA[i] - uTowerP[i].xyz);
     lit += uTowerP[i].w * (1.3 * exp(-d * d / 420.0) + smoothstep(0.55, 0.95, dot(-D / d, A)) * (0.10 + 1.4 * max(D.y / d, 0.0)) * 90.0 / max(d, 45.0)); // 제 등 둘레로 새는 빛 + 맞은편 탑이 스치는 빛
   }
-  diffuseColor.rgb = vec3(0.105, 0.135, 0.165) * worn * (1.0 + 0.55 * rib) * (1.0 - 0.35 * lap) * (0.13 + 1.5 * lit);
+  float roofK = 1.0;
+#ifdef USE_COLOR
+  roofK -= smoothstep(0.0, 0.55, distance(vColor.rgb, ${glsl(KIND.roofSkin[1])}) / ${KIND.roofSkin[1].clone().sub(KIND.deck[1]).toArray().reduce((n, v) => Math.hypot(n, v), 0).toFixed(5)}); // 지붕이 외야 테로 이어지는 판은 색이 바닥판으로 옮겨 가는 만큼 풀리고, v 가 0.5 를 지나는 다른 바닥판에는 걸리지 않는다
+#endif
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.105, 0.135, 0.165) * worn * (1.0 + 0.55 * rib) * (1.0 - 0.35 * lap) * (0.13 + 1.5 * lit), roofK);
 }`);
     };
     mat.customProgramCacheKey = () => 'seam';
@@ -2900,7 +2933,7 @@ if (rd > -0.01 && rd < 1.21) { // 지붕(항공 사진): 1.4m 마다 솟은 이�
   if (M.deck.count) group.add(new THREE.Mesh(M.deck.geometry(), seamed(basic({ vertexColors: true }))));
   if (M.roofTop.count) {
     // 청회색 골판: 좌석 위는 비쳐서 구역이 보인다(잠실의 뒷벽 바깥은 jamWall 이 막힌 판을 깐다). 빛을 받지 않는 재질이다 — 바로 위 조명탑의 스포트가 얇은 판에 흰 얼룩으로 맺힌다
-    const top = roofTop = new THREE.Mesh(M.roofTop.geometry(), seamed(basic({ color: new THREE.Color(0.009, 0.02, 0.038), transparent: true, opacity: 0.74, depthWrite: false })));
+    const top = roofTop = new THREE.Mesh(M.roofTop.geometry(), seamed(basic({ color: new THREE.Color(0.009, 0.02, 0.038), transparent: true, opacity: 0.88, depthWrite: false })));
     top.renderOrder = 3;
     group.add(top);
   }
@@ -2990,7 +3023,7 @@ if (vThick < 2.0) {
       .replace('#include <common>', '#include <common>\nattribute vec4 aSeat;\nattribute vec2 aLit;\nattribute float aBowl;\nuniform sampler2D uSecTex;\nuniform float uRest, uFocus, uSeat, uGlow, uDim, uGate, uClose, uDeep;\nuniform vec4 uPool;\nuniform vec2 uStage;\nuniform float uAll, uAside;\nvarying vec3 vGlow;\nvarying vec3 vRow;' + TOWER_GLSL)
       .replace('#include <color_vertex>', '#include <color_vertex>\n' + SEAT_VERT);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGlow;\nvarying vec3 vRow;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGlow;\nvarying vec3 vRow;\nuniform float uAll;')
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + rowShade('0.46', '0.86', ' + 0.8 * smoothstep(0.845, 0.865, vRow.x)') + (low ? '\nrowS *= gl_FrontFacing ? 1.0 : 0.5; // 한 장짜리 등받이의 뒷면(가까운 의자 뒷면에 구운 밝기와 같다)' : '') + '\ndiffuseColor.rgb = clamp(diffuseColor.rgb, 0.0, 1.0) * rowS;') // 묶는 까닭: 화소보다 작은 삼각형은 보간값이 꼭짓점 범위 밖으로 튄다(다중 표본) — 비행 가운데 흰 점으로 반짝인다
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += clamp(vGlow, 0.0, 12.0) * rowS;')
       // 플라스틱 윤은 남기되 멀리서 좌석 색이 흰 반사로 바래지 않게 정반사를 줄인다(붉은 의자가 분홍으로 바래지 않게 하고, 가까운 의자의 윗모서리에만 짧은 반사를 남긴다). 스치는 각의 반사(F90)도 같이 줄인다 — 빼면 맞은편 탑 빛이 등판을 스칠 때 하얗게 덮는다
@@ -3410,7 +3443,7 @@ if (vThick < 2.0) {
       const open = sh.curve !== 'infield' && !backed;
       const el = (open ? 24 : cy > 10 ? 5 : backed ? 8 : 10) * D2R, fov = !open && cy > 10 ? 44 : 40, th = Math.tan((fov * D2R) / 2);
       const wDist = (f) => (w1 - w0) / f / 2 / (th * aspect);
-      const hDist = ((sy[1] - sy[0]) * Math.cos(el) + (d1 - d0) * Math.sin(el)) / 0.3 / 2 / th;
+      const hDist = ((sy[1] - sy[0]) * Math.cos(el) + (d1 - d0) * Math.sin(el)) / (!open && cy > 10 && aspect >= 1 ? 0.35 : 0.3) / 2 / th; // 위층은 조금 더 다가간다 — 멀면 위는 지붕 판, 아래는 빈 콘코스가 화면을 차지한다
       let dist = THREE.MathUtils.clamp(aspect >= 1 ? THREE.MathUtils.clamp(hDist, wDist(0.45), wDist(0.16)) : wDist(0.5), 24, 80);
       // 내려다보는 각은 둘 중 작은 쪽: 구역 맨 뒷줄이 화면 위 70% 선(세로 화면은 위 글자 줄을 피해 60%)에 닿는 각, 담장 밑이 화면 아래 30% 선에 닿는 각. 높은 스탠드는 둘이 함께 들어올 때까지 물러난다.
       // 세로 화면은 뒷줄 각만 쓴다 — 구역을 위에 붙여야 아래에서 올라오는 좌석 시트에 덜 가린다(잔디는 긴 화면 아래쪽에 어차피 든다)
@@ -3438,7 +3471,15 @@ if (vThick < 2.0) {
       };
       // 폴 옆이 이어진 구장(joins)의 아래층 끝 구역은 늘 안쪽으로 비낀다 — 바깥쪽에 서면 이어진 외야석이 화면 앞을 채우고 폴대가 좌석을 가른다
       const lo = Math.min(...sh.t) - span[0] < 1e-6, hi = span[1] - Math.max(...sh.t) < 1e-6, inner = g.joins && sh.curve === 'infield' && !here.canopy && lo !== hi;
-      const [px, pz] = inner ? at(lo === up ? 1 : -1) : cut(at(sg0)) > 0.05 && cut(at(-sg0)) < cut(at(sg0)) ? at(-sg0) : at(sg0);
+      const sg1 = inner ? (lo === up ? 1 : -1) : cut(at(sg0)) > 0.05 && cut(at(-sg0)) < cut(at(sg0)) ? -sg0 : sg0;
+      // 코앞(32m 안)의 폴대는 화면을 위아래로 가르는 굵은 기둥이 된다 — 없애지 않고 비켜선다: 옆으로 더 돌거나(36° 까지) 조금 옆을 겨누어(pan, 화면 반폭의 몫) 폴대를 화면 끝 0.86 너머로 보낸다. 가장 덜 움직이는 자리를 고른다
+      const seen = (sg) => { const [x, z] = at(sg), ux = (cx - x) / hd, uz = (cz - z) / hd; return g.foulPoles.map((fp) => { const a = fp.x - x, b = fp.z - z, f = a * ux + b * uz; return f > 0.3 && Math.hypot(a, b) < 32 ? (b * ux - a * uz) / f / (th * aspect) : 9; }).filter((v) => Math.abs(v) < 1.2); };
+      let turn = sg1, pan = 0;
+      if (seen(sg1).some((v) => Math.abs(v) < 0.86)) for (let k = -12, best = 1.6; k <= 12; k++) for (let p = -0.24; p < 0.25; p += 0.04) {
+        const cost = Math.abs(k) / 12 + Math.abs(p) / 0.48, sg = sg1 + (k * 3 * D2R) / SIDE;
+        if (cost < best && seen(sg).every((v) => Math.abs(v - p) >= 0.86)) [best, turn, pan] = [cost, sg, p];
+      }
+      const [px, pz] = at(turn), aside = pan * th * aspect; // 겨누는 자리를 화면 오른쪽(+)으로 옮기는 몫
       surf?.load(); // 바닥 · 콘크리트 결은 구역 보기에서도 보인다
       kitAt.next = [[px, py, pz], -1, model.sections.indexOf(s), new THREE.Vector3(cx - px, cy - py, cz - pz).normalize()]; // 고른 구역과 양옆은 가까운 의자로
       cur.viewP = s.center;
@@ -3446,7 +3487,7 @@ if (vThick < 2.0) {
       cur.open = open;
       return {
         position: [px, py, pz],
-        target: [cx, open ? py - Math.tan(aspect < 1 ? pitch(dist)[0] : Math.min(...pitch(dist))) * hd : aspect < 1 ? cy + dist * (cy <= 10 && backed ? 0.07 : cy > 10 ? -0.1 : -0.065) : py - Math.tan(Math.min(Math.atan2(py - sy[0], hd - d1) - Math.atan(LOW * th), Math.atan2(py - sy[1] - 1, hd - d0) + Math.atan(0.72 * th))) * hd, cz], fov, look: false, // 세로 화면은 아래에서 올라오는 시트를 피해 조금 위에 놓는다(위층을 올려다보는 아래층은 가운데보다 조금 아래)
+        target: [cx - (cz - pz) * aside, open ? py - Math.tan(aspect < 1 ? pitch(dist)[0] : Math.min(...pitch(dist))) * hd : aspect < 1 ? cy + dist * (cy <= 10 && backed ? 0.07 : cy > 10 ? -0.1 : -0.065) : py - Math.tan(Math.min(Math.atan2(py - sy[0], hd - d1) - Math.atan(LOW * th), Math.atan2(py - sy[1] - 1, hd - d0) + Math.atan(0.72 * th))) * hd, cz + (cx - px) * aside], fov, look: false, // 세로 화면은 아래에서 올라오는 시트를 피해 조금 위에 놓는다(위층을 올려다보는 아래층은 가운데보다 조금 아래)
       };
     },
 
@@ -3468,7 +3509,7 @@ if (vThick < 2.0) {
     },
 
     // 구도는 구장마다 저절로: 가로 화면은 경기장 + 광장 둘레가, 세로 화면은 경기장 건물이 화면 폭에 들게(좌석 면은 fill 로 묶지 않는다)
-    overview: (aspect) => (aspect < 1 ? { elevation: 70 * D2R, fill: 0.99, xfill: 0.98, azimuth: 0, frame: hull } : { elevation: 48 * D2R, fill: 0.99, xfill: 0.8, frame: ring(PLAZA + (g.dome ? 14 : 0)) }), // 돔은 남은 지붕 꼭대기까지 화면에 들게 조금 더 물러난다
+    overview: (aspect) => (aspect < 1 ? { elevation: 70 * D2R, fill: 0.99, xfill: 0.98, azimuth: 0, frame: hull } : { elevation: 48 * D2R, fill: 0.99, xfill: 0.8, lift: 0.05, frame: ring(PLAZA + (g.dome ? 14 : 0)) }), // 돔은 남은 지붕 꼭대기까지 화면에 들게 조금 더 물러난다
 
     update(dt, _t, landed = true) { // landed: 카메라가 내려 있다(stage 가 준다)
       const k = cur.snap ? 1 : 1 - Math.exp((-dt * 5) / FLY), mode = cur.mode ?? 'overview'; // 날지 않고 바로 옮겨진 뒤 첫 프레임은 서서히 따라가지 않고 곧장 그 모드의 값이다
@@ -3527,6 +3568,7 @@ if (vThick < 2.0) {
         if (l.castShadow) l.shadow.intensity = cur.shade;
         l.intensity = TOWER.power * THREE.MathUtils.lerp(l.userData.w, l.userData.wSeat, cur.tone) * boost * cur.dim * TOWER.ref ** l.decay * (1 + (low ? -0.3 : 0.9 * p.key - 0.4) * cur.tone); // 가까이 볼 때는 그림자를 드리우는 두 등이 앞서야 의자 사이 그늘이 읽힌다. 전체 보기는 탑마다 고르다 — 그라운드가 한쪽으로 치우치지 않는다
       }
+      legMat?.color.setScalar(0.14 + 0.86 * cur.tone);
       ground.emissiveIntensity = 1 - 0.45 * cur.tone; // 광장의 밝기는 위에서 볼 때의 것이다 — 가까이 볼 때는 스탠드 너머가 그라운드와 다투지 않게
       hemi.intensity += ((HEMI[mode] ?? 0.16) - hemi.intensity) * k;
       roomMat.color.copy(ROOM_LIT).multiplyScalar(1 - 0.82 * cur.focus); // 층 사이 방 창: 구역 보기에서만 0.18 배 — 좌석 줄보다 밝은 흰 띠로 뜨지 않게
@@ -3552,6 +3594,8 @@ if (vThick < 2.0) {
         mixSec(i, 0, i === hl.hover && i !== hl.open, kr);
         mixSec(i, 1, i === hl.open, ks);
       }
+      // 지붕은 좌석이 겨우 비칠 만큼 짙다 — 지붕 밑 구역을 가리킬 때만 옅어져 그 구역이 보인다
+      if (roofTop) roofTop.material.opacity += ((mode === 'overview' && hl.hover >= 0 && tierById[g.sections[model.sections[hl.hover].id]?.tier]?.canopy ? 0.6 : 0.88) - roofTop.material.opacity) * kr;
       wallSpot.intensity += ((off ? 0 : cur.spot * (mode === 'section' ? 80 : 240)) - wallSpot.intensity) * ks;
       cur.wide += (cur.wideTo - cur.wide) * ks;
       lawn.value += ((LAWN[mode] ?? LAWN.overview) * (mode === 'section' ? 1 - 0.45 * cur.wideTo : 1) - lawn.value) * ks; // 외야 구역은 구역 빛이 넓어 앞 잔디까지 닿는다
