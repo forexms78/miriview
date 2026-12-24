@@ -495,7 +495,7 @@ export const AD_COUNT = 8;
 export const NAVY = '#18203a';
 const CREAM = '#e9e3cf'; // 잠실 담장(Commons 'Doosan Bears vs LG Twins' 2018 사진에서 잰 색)
 // navy: 판 없이 남색 바탕에 크림색 이름과 도형만(잠실 담장)
-const adCache = []; // [색 판, 남색] 캔버스는 한 번씩만 그린다(내야 앞벽 패드가 같은 그림을 옮겨 쓴다)
+const adCache = []; // [틀 있는 색 판, 틀 없는 색 판, , 남색] 캔버스는 한 번씩만 그린다(내야 앞벽 패드가 같은 그림을 옮겨 쓴다)
 function adCanvas(navy = false, plain = navy) { // plain: 틀 · 얼룩 없는 판(담장 패드에 찍는 남색, 조명탑의 세로 광고판이 마크만 떼어 쓰는 것)
   const key = 2 * navy + plain;
   if (adCache[key]) return adCache[key];

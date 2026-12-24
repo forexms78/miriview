@@ -132,7 +132,7 @@ body[data-phase="overview"]::after { background: linear-gradient(to top, rgba(3,
 /* 좌석 시야는 앞좌석 · 잔디가 밝아 글자 줄(바닥에서 90~140px)까지 짙게 */
 body[data-phase="seat"]::after { background: linear-gradient(to top, rgba(3, 7, 15, 0.8), rgba(3, 7, 15, 0.56) 62%, rgba(3, 7, 15, 0)); }
 /* 넓은 화면은 글자 줄 아래가 비어 있다 — 앞 의자가 어둠에 묻히지 않게 그 밑은 도로 옅게 */
-@media (min-width: 1101px) { body[data-phase="seat"]::after { background: linear-gradient(to top, rgba(3, 7, 15, 0.42), rgba(3, 7, 15, 0.64) 42%, rgba(3, 7, 15, 0.56) 62%, rgba(3, 7, 15, 0)); } }
+@media (min-width: 1101px) and (orientation: landscape) { body[data-phase="seat"]::after { background: linear-gradient(to top, rgba(3, 7, 15, 0.42), rgba(3, 7, 15, 0.64) 42%, rgba(3, 7, 15, 0.56) 62%, rgba(3, 7, 15, 0)); } }
 
 #loading { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 30; background: var(--line); }
 #loading::after { content: ""; position: absolute; inset: 0; background: var(--hi); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform var(--dur); }

@@ -91,7 +91,7 @@ if (wearK > 0.0) {
   // 좌석 시야: 고른 색 한 면으로 읽히지 않게 — 판과 등받이가 만나는 골 · 팔걸이 밑과 옆 의자 쪽 · 등 뒤 아래가 그늘지고, 둥글게 말린 등받이 테가 빛을 받는다. 등 뒤는 그라운드의 되쏨으로 조금 뜬다(홈 뒤 자리는 앞 의자의 등만 보인다)
   float ax = abs(vSp.x), behind = smoothstep(0.3, 0.7, -vSn.z), edge = smoothstep(0.52, 0.6, vSp.y) * (1.0 - smoothstep(0.45, 0.9, abs(vSn.z)));
   float nook = mix(0.2, 1.0, smoothstep(0.02, 0.3, length(vSp.yz - vec2(0.45, -0.15)))) * (1.0 - 0.55 * smoothstep(0.08, 0.22, ax) * (1.0 - smoothstep(0.5, 0.7, vSp.y)));
-  diffuseColor.rgb *= mix(1.0, mix(nook, 2.1 * mix(0.45, 1.0, smoothstep(0.35, 0.8, vSp.y)), behind) * (1.0 + 0.7 * edge), uAll * wearK);
+  diffuseColor.rgb *= mix(1.0, mix(nook, 2.1 * mix(0.45, 1.0, smoothstep(0.35, 0.8, vSp.y)), behind) * (1.0 + 0.7 * edge), uAll * wearK * (1.0 - smoothstep(6.0, 16.0, length(vViewPosition)))); // 가까운 의자 메시가 끝나기 전에 풀어 먼 의자와 금이 서지 않게
 }
 `,
     rough: 'roughnessFactor = clamp(roughnessFactor + wearR, 0.05, 1.0);\n',

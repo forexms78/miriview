@@ -1286,7 +1286,7 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(1.15, 1.0, 0.5), uAll * isGrass * (1.0 -
     const q = g.pointAt(curve, t, d), h = w / 4, P = (s, yy, o) => [q.x - q.nx * o - q.nz * s, yy, q.z - q.nz * o + q.nx * s], u = (k % 2) / 2, v = 1 - (Math.floor(k / 2) + 1) / 4;
     M.steel.box(q.x - q.nx * 0.04, y + h / 2, q.z - q.nz * 0.04, w / 2 + 0.09, h / 2 + 0.09, 0.07, Math.atan2(q.nx, q.nz), KIND.roofUnder[1]);
     // 판 위로 내민 등 셋: 벽에서 나온 팔 끝의 갓(그림의 밝은 얼룩과 같은 자리)
-    for (const f of [-0.335, 0, 0.335]) { M.truss.beam(P(w * f, y + h + 0.02, 0), P(w * f, y + h + 0.24, 0.5), 0.035, KIND.rail[1]); M.truss.beam(P(w * f - 0.2, y + h + 0.24, 0.52), P(w * f + 0.2, y + h + 0.24, 0.52), 0.1, KIND.rail[1]); }
+    for (const f of [-0.335, 0, 0.335]) { M.steel.beam(P(w * f, y + h + 0.02, 0), P(w * f, y + h + 0.24, 0.5), 0.035, KIND.rail[1]); M.steel.beam(P(w * f - 0.2, y + h + 0.24, 0.52), P(w * f + 0.2, y + h + 0.24, 0.52), 0.1, KIND.rail[1]); }
     M.sign.flat(P(-w / 2, y, 0.13), P(w / 2, y, 0.13), P(w / 2, y + h, 0.13), P(-w / 2, y + h, 0.13), [-q.nx, 0, -q.nz], gray(1), [[u, v], [u + 0.5, v], [u + 0.5, v + 0.25], [u, v + 0.25]]);
   };
   // 잠실 내야 외벽(항공 · 바깥 사진): 흰 콘크리트 띠 둘과 그 사이 뚫린 틈을 8m 마다 갈비가 바깥에서 물고, 띠 밑에서 비스듬히 들어가 복도의 기둥으로 선다. 복도 아래는 보통 외벽(facade).
@@ -2825,7 +2825,7 @@ if ( keyK > 1.0 ) reflectedLight.directSpecular = keySpec + (reflectedLight.dire
   if (M.rimAd.count) solid(M.rimAd.geometry(), standard({ map: rimAds(), roughness: 0.6 }), false).name = 'rim_ribbon';
   const signMat = M.sign.count ? solid(M.sign.geometry(), standard({ map: adAtlas(), roughness: 0.6 }), false).material : null;
   const glowMat = basic({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
-  if (jamsil) { // 앉은 자리에서는 머리 위 지붕 기구의 렌즈(이 메시에서 1.5 를 넘는 색은 렌즈뿐)를 절반 밝기로 — 번짐이 그라운드보다 먼저 보이지 않게. 구역 보기는 그대로다
+  if (jamsil) { // 앉은 자리에서는 머리 위 지붕 기구의 렌즈(이 메시에서 1.5 를 넘는 색은 렌즈와 탑 등갓에 맺힌 빛뿐)를 절반 밝기로 — 번짐이 그라운드보다 먼저 보이지 않게. 구역 보기는 그대로다
     glowMat.onBeforeCompile = (sh) => {
       sh.uniforms.uAll = U.uAll;
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uAll;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= (1.0 - 0.5 * uAll * step(1.5, vColor.g)) * (1.0 + 1.5 * uAll * step(abs(vColor.b - 1.04 * vColor.g), 0.001) * step(abs(vColor.r - vColor.g), 0.001)); // 뒤의 것은 탑 다리(TOWER_LEG 의 색조) — 등 둘레의 공기보다 밝아야 받침으로 읽힌다');
