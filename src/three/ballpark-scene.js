@@ -1553,6 +1553,33 @@ diffuseColor.rgb *= uLawn * (0.78 + 0.32 * texture2D(uGrain, vMapUv * uGrainRep)
     for (const p of rail) M.steel.beam([p[0], p[1] - 0.95, p[2]], p, 0.05, KIND.rail[1]);
     for (const [t, y, d, k] of [[0.17, 5.55, -0.85, 5], [0.48, 4.25, 0, 2]]) signBoard(j.curve, t, d, deck + y, 6.4, k);
   }
+  // 폴 옆(잠실 밖 여덟 구장): 내야 앞벽이 폴로 가며 외야 담장 높이까지 비스듬히 올라 담장과 만나 닫히고, 그 뒤 빈터는 1층 앞 통로에서 외야로 오르는 경사 바닥과 뒤 난간벽이 막는다
+  // (대전 · 창원 · 광주 양쪽 폴 사진에서 본 앞벽의 꼴. 바닥은 1층 줄과 외야 첫 줄보다 낮아 좌석 시야에 걸리지 않는다)
+  for (const { curve, e, infield, outfield, tier } of g.corners ?? []) {
+    const O = tierById[tier], H = g.fence.h[e ? g.fence.h.length - 1 : 0], y0 = lowest.bands[0].y[0], fw = lowest.bands[0].d[0] - 0.3, mix = THREE.MathUtils.lerp;
+    const yO = Math.min(O.bands[0].y[0], H - 0.9), yB = Math.max(lowest.back.y / 2, yO + 0.8), TH = 0.3; // 외야 쪽 바닥 · 뒤 난간벽 앞 바닥 · 벽 두께
+    const e0 = F('infield', infield, 0, 0), e1 = F('infield', e, 0, 0), short = Math.hypot(e0[0] - e1[0], e0[2] - e1[2]) < 1; // 사직: 1층이 폴 옆 끝까지 와 있어 벽을 올리면 첫 줄 앞을 가린다
+    // 앞 가장자리: 1층 끝 → 내야 곡선 끝(여기까지 새로 세우는 앞벽) → 폴 → 외야 스탠드 끝(있던 담장)
+    const wall = tSamples(g, 'infield', infield, e, 0, 2).map((t, i, a) => { const f = i / (a.length - 1); return [F('infield', t, fw * (1 - f), 0), y0 + 0.75 + (short ? 0 : (H - y0 - 0.75) * f)]; });
+    const line = [...wall.map(([p]) => p), ...tSamples(g, 'outfield', e, outfield, 0, 2).map((t) => F('outfield', t, 0, 0))].filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[2] - a[i - 1][2]) > 1e-3);
+    const len = line.reduce((l, p, i) => [...l, i ? l[i - 1] + Math.hypot(p[0] - line[i - 1][0], p[2] - line[i - 1][2]) : 0], []), us = len.map((l) => l / len[len.length - 1]);
+    const G = (i, v) => { const a = line[i], b = F(curve, us[i], 0, 0); return [mix(a[0], b[0], v), mix(mix(y0, yO, us[i]), yB, v), mix(a[2], b[2], v)]; }, lift = (p, y) => [p[0], y, p[2]];
+    for (let i = 0; i + 1 < line.length; i++) {
+      for (let r = 0; r < 4; r++) M.conc.flat(G(i, r / 4), G(i + 1, r / 4), G(i + 1, (r + 1) / 4), G(i, (r + 1) / 4), up, KIND.walk[1]);
+      const u = (us[i] + us[i + 1]) / 2, q = g.pointAt(curve, u, 0), out = [q.nx, 0, q.nz], P = (k, d, y) => F(curve, us[k], d, y), T = yB + 1.1;
+      M.conc.flat(P(i, 0, yB), P(i + 1, 0, yB), P(i + 1, 0, T), P(i, 0, T), out.map((v) => -v), KIND.wall[1]);
+      M.conc.flat(P(i, 0, T), P(i + 1, 0, T), P(i + 1, TH, T), P(i, TH, T), up, KIND.cap[1]);
+      M.face.flat(P(i, TH, T), P(i + 1, TH, T), P(i + 1, TH, 0), P(i, TH, 0), out, KIND.facade[1]);
+    }
+    for (let i = 0; i + 1 < wall.length; i++) {
+      const [[a, ya], [b, yb]] = [wall[i], wall[i + 1]], l = Math.hypot(b[0] - a[0], b[2] - a[2]);
+      if (l < 1e-3) continue;
+      const q = g.pointAt('infield', mix(infield, e, (i + 0.5) / (wall.length - 1)), 0), inn = [-q.nx, 0, -q.nz], B = (p, y) => [p[0] + q.nx * TH, y, p[2] + q.nz * TH], [ua, ub] = [i, i + 1].map((k) => (k * l) / PERIOD.pad);
+      M.fence.flat(a, b, lift(b, yb), lift(a, ya), inn, gray(1), [[ua, 0], [ub, 0], [ub, 1], [ua, 1]]);
+      M.conc.flat(lift(a, ya), lift(b, yb), B(b, yb), B(a, ya), up, KIND.parapet[1]);
+      M.conc.flat(B(a, y0 - 0.1), B(b, y0 - 0.1), B(b, yb), B(a, ya), [q.nx, 0, q.nz], KIND.wall[1]);
+    }
+  }
   // ---- 구장마다 실물에서 가장 눈에 띄는 구조물(평가서 7). 실물 사진으로 확인한 것만 ----
   let roofRet = null; // 고유 지붕을 전체 보기에서 걷는 정도(0 덮음 ~ 1 걷음) — update 가 domeK 를 따라 움직인다
   const landmarks = {

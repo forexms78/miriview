@@ -538,13 +538,21 @@ export function buildBallpark(data) {
     dome: null,
   };
 
-  // 폴 옆 이음: 3루 쪽(t=0 끝)과 1루 쪽(t=1 끝)
+  // 폴 옆 이음: 3루 쪽(e 0, t=0 끝)과 1루 쪽(e 1, t=1 끝)
   if (data.join) {
     const inner = lay.tiers.filter((x) => x.curve === 'infield').sort((a, b) => a.back.d - b.back.d), up = inner[inner.length - 1], of = lay.tiers.find((x) => x.curve === 'outfield');
     geo.joins = [0, 1].map((e) => {
       const end = (t) => (e ? t.spans[t.spans.length - 1][1] : t.spans[0][0]), curve = `join${e}`, merge = end(of) + (e ? -0.1 : 0.1);
       curves[curve] = joinCurve(pointAt('infield', end(up), up.back.d), pointAt('outfield', merge, of.back.d));
       return { curve, upper: end(up), lower: end(inner[0]), outfield: end(of), merge };
+    });
+  } else {
+    // 나머지 구장: 폴 옆 빈터를 막는 바닥의 뒤 가장자리 — 1층 끝과 외야 끝의 뒷줄 자리를 잇는다
+    const lower = lay.tiers.filter((x) => x.curve === 'infield').sort((a, b) => a.back.d - b.back.d)[0], of = lay.tiers.filter((x) => x.curve === 'outfield');
+    geo.corners = [0, 1].map((e) => {
+      const end = (t) => (e ? t.spans[t.spans.length - 1][1] : t.spans[0][0]), curve = `corner${e}`, out = of.reduce((m, t) => ((e ? end(t) > end(m) : end(t) < end(m)) ? t : m)); // 외야가 좌우 두 층으로 갈린 구장은 그 쪽 폴에 가까운 층
+      curves[curve] = joinCurve(pointAt('infield', end(lower), lower.back.d), pointAt('outfield', end(out), out.back.d));
+      return { curve, e, infield: end(lower), outfield: end(out), tier: out.id };
     });
   }
 
