@@ -110,12 +110,15 @@ Built with [three.js](https://threejs.org) and [Vite](https://vite.dev), and no 
 - **Player bodies** are based on CC0 data from [MakeHuman](https://static.makehumancommunity.org) and MPFB.
 - **Fonts**: Barlow Condensed, and Inter for the seat numbers, both under the SIL Open Font License.
 
-No open-source license has been chosen for the code yet.
+## License
+
+The code and the models made for this project are released under the [MIT License](LICENSE). The OpenStreetMap data, textures, body data and fonts listed above keep their own licenses, and the names of clubs, venues and festivals belong to their owners.
 
 ## Version history
 
 | Version | Date | Summary |
 |---|---|---|
+| v0.2.19 | 2026-12-28 | The code is now open source under the MIT License |
 | v0.2.18 | 2026-12-24 | On a phone held upright, home plate is now in view from every seat (it used to be off screen for about three quarters of the infield), and the view re-aims when the phone is turned or folded. The other eight ballparks sit in their own neighbourhood of avenues, car parks and woods |
 | v0.2.17 | 2026-12-24 | The other eight ballparks catch up with Jamsil from the seat: railings, dugouts, scoreboard frames and roof beams, plus players, umpires and coaches in the colours of the day's two teams. Seats beside the foul poles are fully in frame, and long seat names no longer run into the buttons on narrow windows |
 | v0.2.16 | 2026-12-24 | Home plate stays in view from the back rows under the roof in all nine ballparks (it used to slip behind the seat info, or off the screen, in six of them) |
