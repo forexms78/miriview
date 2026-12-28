@@ -1,6 +1,6 @@
 // KBO 야구장 9곳. 조사 자료(구장 크기·수용 인원·층 수·돔·외야 형태·가격)를 옮기고, 자료에 없는 치수는
 // 수용 인원과 구장의 알려진 모양에 맞춰 정한 값이다(층별 열 수·경사·통로·좌우중간 거리 일부·조명 수 등).
-// 형식 설명: ~/.claude/projects/miriview/docs/SPEC.md 4절. 계산은 src/model/ballpark.js.
+// 계산은 src/model/ballpark.js.
 //
 // 화면이 읽는 키(이름과 뜻을 바꾸지 않는다)
 //   id kind name fullName city clubs opened capacity note dome homeDugout('1B'|'3B') zones games maxTickets

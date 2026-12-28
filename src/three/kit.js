@@ -75,7 +75,7 @@ export function kitPlayers(kit, men, lights = [], ground = () => 0, club = {}) {
       put(m4, position.count, p, normal.array, (k) => { const a = color.array[k * 3 + 1] * dim, c = paint[color.array[k * 3]]; return [c[0] * a, c[1] * a, c[2] * a, 1]; }, flip ? idx.map((_, k) => idx[k - (k % 3) + 2 - (k % 3)]) : idx);
       continue;
     }
-    // 그늘 두 가지: 탑마다 몸 윤곽을 바닥에 눕힌 옅은 그림자(짙기는 그 탑이 바닥에 주는 빛의 몫, 멀어질수록 풀린다), 그 위에 발마다 맞닿는 어둠. 더그아웃 지붕 밑에는 탑 그림자가 없다. 겹쳐도 깜빡이지 않게 분필 선(2cm) 위에서 한 겹에 5mm 씩 올리고, 이웃한 사람끼리는 그 사이로 엇갈린다
+    // 그늘 두 가지: 탑마다 몸 윤곽을 바닥에 눕힌 옅은 그림자(짙기는 그 탑이 바닥에 주는 빛의 몫, 멀어질수록 풀린다), 그 위에 발마다 맞닿는 어둠. 등이 하나뿐이면(낮의 해) 끝까지 고르게 짙다. 더그아웃 지붕 밑에는 탑 그림자가 없다. 겹쳐도 깜빡이지 않게 분필 선(2cm) 위에서 한 겹에 5mm 씩 올리고, 이웃한 사람끼리는 그 사이로 엇갈린다
     const body = [], shoe = []; let lift = 0.025 + (nth % 4) * 0.00125;
     for (let k = 0; k < p.length; k += 3) { v.fromArray(p, k).applyMatrix4(m4); if (k % 9 === 0) body.push([v.x - x, v.y - y, v.z - z]); if (v.y - y < 0.1) shoe.push([v.x - x, v.z - z]); } // 윤곽은 세 점에 하나면 된다
     const lay = (rows, close) => { // rows: [[옆으로, 앞으로, 짙기]…] 를 줄마다 이은 천
@@ -91,7 +91,7 @@ export function kitPlayers(kit, men, lights = [], ground = () => 0, club = {}) {
       for (const [s, w] of flat) { const c = Math.round(((s - s0) / len) * n), q = span[c]; q[0] = Math.min(q[0], w); q[1] = Math.max(q[1], w); }
       span.forEach((q, c) => { if (q[0] > q[1]) span[c] = [...(span[c - 1] ?? span[c + 1])]; });
       lay(span.map(([lo, hi], c) => {
-        const s = s0 + (len * c) / n, soft = 0.03 + 0.05 * Math.max(0, s), a = c % n ? Math.min(0.6, 2.8 * (e / sum)) * (1 - c / n) : 0, mid = (lo + hi) / 2, half = Math.max(0.08, (hi - lo) / 2 - soft);
+        const s = s0 + (len * c) / n, soft = 0.03 + 0.05 * Math.max(0, s), a = c % n ? (rays.length > 1 ? Math.min(0.6, 2.8 * (e / sum)) * (1 - c / n) : 0.82) : 0, mid = (lo + hi) / 2, half = Math.max(0.08, (hi - lo) / 2 - soft);
         return [[mid - half - 2 * soft, 0], [mid - half, a], [mid + half, a], [mid + half + 2 * soft, 0]].map(([w, k]) => [s * ux - w * uz, s * uz + w * ux, k]);
       }), 0);
     }

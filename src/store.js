@@ -3,14 +3,17 @@
 // route  {name:'home'|'venue'|'orders', venueId, sectionId, row, seat}
 // venue(데이터) · model(VenueModel) · eventId(경기, 페스티벌은 null) · previewId(홈에서 고른 곳)
 // phase  'home'|'overview'|'section'|'seat'|'orders'
-// hover  {sectionId,row,seat}|null · zoneFilter
-// lastOpened 마지막으로 연 구역 · lastSeat 마지막으로 본 좌석 {sectionId,row,seat} — 돌아왔을 때 '좌석 보기'·'시야 보기'
-// gameMenu 위 오른쪽 경기 목록이 열렸는가
+// hover  {sectionId,row,seat}|null · zone 펼친 등급 · zoneFilter 3D 에서 밝힐 등급
+// lastOpened 마지막으로 연 구역 · lastSeat 마지막으로 본 좌석 {sectionId,row,seat}
 // cart   [] SeatItem | PassItem (src/contracts.js)
-// orders [] {id, createdAt, items, total}
+// orders [] {id, createdAt, items, total} · orderSel 내 예매에서 고른 것
 // eventByVenue {venueId: eventId} 구장마다 마지막에 고른 경기
-// panel  null|'sections'|'cart'|'tickets' — 결제·완료는 대화상자(checkout 단계로 따로 둔다)
-// stage  {loading:0~1|null, flat:boolean, failed:boolean, boot:boolean} 3D 화면 상태(boot: 첫 장면을 기다리는 중)
+// pick   {ticketId, start, qty} 페스티벌에서 고르는 표
+// panel  null|'cart' · checkout null|'review'|'paying'|{order, saved} 완료
+// confirm {title, text, ok, danger, run}|null 되묻는 창
+// light  고른 낮·밤 'day'|'night' · lit 3D 가 지금 보이는 것(낮은 처음 한 번 준비가 걸린다)
+// seen   이 경기에서 본 좌석(최근 것부터) · cmp 비교 중인 순번|null · cmpNext 다음에 고르는 좌석을 비교로 연다
+// load   3D 를 기다리는 중 · flat 평면 화면 · failed 3D 를 못 띄웠다
 
 const KEY = 'miriview.orders.v3';
 // 옛 판(새것부터)과 옮겨 올 항목 — 구역 번호가 다른 자리를 가리키게 된 예매는 버린다
@@ -51,15 +54,25 @@ export const state = {
   hover: null,
   lastOpened: null,
   lastSeat: null,
-  gameMenu: false,
+  zone: null,
   zoneFilter: null,
   cart: [],
   orders: loadOrders(),
+  orderSel: null,
   eventByVenue: {},
+  pick: null,
   panel: null,
-  checkout: null, // null|'review'|'paying'|{order, saved} 완료
+  checkout: null,
+  confirm: null,
   payMethod: 0, // 결제 수단(모양만)
-  stage: { loading: null, flat: false, failed: false, boot: true },
+  light: 'night',
+  lit: 'night',
+  seen: [],
+  cmp: null,
+  cmpNext: false,
+  load: true,
+  flat: false,
+  failed: false,
 };
 
 const subs = new Set();

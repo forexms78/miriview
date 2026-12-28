@@ -1,6 +1,7 @@
 // 두 장면 파일이 같이 쓰는 작은 도구 — 캔버스 텍스처, 번짐 점, 정리.
 import * as THREE from 'three';
 
+// 3D 글자는 받은 화면 글꼴(Miri Sans)을 부르지 않고 기기 글꼴로 둔다 — 잘라 낸 글꼴에 광고판 글자가 없고, 먼저 뜬 구장과 나중 구장의 글꼴이 갈린다
 export const FONT = '"Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
 
 export function canvas2d(w, h) {

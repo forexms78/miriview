@@ -68,13 +68,24 @@
 // setInsets({left, right, top, bottom}) — CSS px, 기본 0. 화면 위에 글자·목록·패널이 덮는 자리를 알려 주면 전체 보기·미리보기에서
 //   경기장(좌석 면 윤곽)을 남은 네모 안에 맞추고 그 가운데에 놓는다(카메라 view offset — 집기·project() 도 같이 따라간다).
 //   구역 보기는 가로만 (left - right)/2 옮겨 구역을 남은 폭의 가운데에 둔다(구도는 그대로). 좌석 시야는 옮기지 않는다.
+//   세로 화면(폭 < 높이)의 구역 보기 · 좌석 시야는 bottom 위에 남은 네모를 화면 전체로 보고 구도를 잡는다(장면에 주는 aspect 도 그 네모의 것) — 아래 판이 홈플레이트나 고른 구역을 가리지 않는다.
 //   전부 0 이면 전과 같은 구도. 모드가 바뀌면 옮기는 양은 부드럽게 새 값으로 간다.
-//   avoid({name, game, acts}, 저마다 [왼쪽, 위, 오른쪽, 아래] px)는 구역 보기에서만 쓴다 — 고른 구역이 글자 · 단추 줄(acts)에 걸리지 않게 가로로만 민다(거리와 전체 보기 구도는 그대로).
 //
 // setShown(false) — 화면에서 이 캔버스가 한 점도 안 보일 때. 그리기를 쉬고(깨워도 안 그린다. 구장 짓기와 상태 기억은 그대로 한다) true 가 오면 바로 다음 프레임부터 다시 그린다.
 //
 // 이벤트(on(type, cb) → 해제 함수): progress(0~1) · ready · sectionhover · sectionclick · seathover · seatclick · groundclick ·
 //   modechange({mode, settled}) · frame · contextlost. setVenue 가 새 setVenue 에 밀려 버려지면 ready 없이 그냥 끝난다.
+//
+// 낮과 밤 — stage.setTime('day' | 'night') → Promise, stage.time 은 마지막으로 고른 값(못 바꿨으면 'night')
+//   언제 풀리나   'day' 를 처음 부르면 낮 재료를 만드는 동안(1~3초) 밤 화면이 그대로 움직이고, 화면이 낮으로 바뀐 때 풀린다. 그 구장의 두 번째부터와 'night' 는 바로다.
+//                 준비 중에 'day' 를 또 불러도 한 번만 만든다. 둘 다 같은 때 풀린다
+//   준비 중 'night' 바로 풀리고 밤에 머문다. 먼저 부른 'day' 도 준비가 끝나면 풀리지만 화면은 밤 그대로다 — 늘 마지막에 고른 값이 이긴다.
+//                 그러니 단추는 풀린 뒤에 stage.time 을 보고 칠한다. 만든 재료는 남아 다음 'day' 는 바로다
+//   구장 바꾸기   고른 값은 구장을 넘어 이어진다. 'day' 인 채 setVenue 하면 새 구장을 낮까지 다 만들고 'ready' 를 낸다(그만큼 늦다) — 늘 밤으로 열려면 setVenue 앞에서 'night' 를 부른다.
+//                 준비 중에 구장을 바꾸면 앞 구장 것은 버리고 풀린다. setVenue 가 도는 동안 부른 setTime 은 기억만 하고 바로 풀린다 — 화면에 나오는 때는 'ready' 다
+//   낮이 없는 곳  고척(돔)과 페스티벌은 기억만 하고 바로 풀린다. 화면은 그대로다
+//   못 받았을 때  낮 파일을 못 받으면 거절(reject)하고 밤에 머문다(stage.time 'night'). 다시 부르면 다시 받는다(실패한 import 를 기억하는 옛 브라우저는 새로 고쳐야 한다). setVenue 도중이면 거절 없이 밤으로 연다
+//   무대를 새로 만들면(contextlost) 고른 값도 밤부터다 — 부르는 쪽이 setTime 으로 다시 고른다
 //   modechange 의 settled:false 뒤에는 반드시 settled:true 가 따라온다 — 나는 도중에 setMode · resetLook 이 끼어들어도 마지막 움직임이 끝날 때 낸다.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -138,16 +149,26 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     composer.addPass(gtao);
   }
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.75, 0.55, 1.0);
+  // 절반 해상도 번짐은 첫 단계가 화면의 4분의 1 이라 한 번만 읽으면 4x4 화소 가운데 2x2 만 담긴다 — 작게 보이는 조명탑은 읽힌 전구 쪽으로만 빛무리가 졌다. 네 번 읽어 다 담는다
+  if (low) bloom.materialHighPassFilter.fragmentShader = `uniform sampler2D tDiffuse; uniform float luminosityThreshold, smoothWidth; varying vec2 vUv;
+    void main() {
+      vec2 px = 1.0 / vec2(textureSize(tDiffuse, 0));
+      gl_FragColor = vec4(0.0);
+      for (int i = 0; i < 4; i++) {
+        vec4 c = texture2D(tDiffuse, vUv + px * vec2(i % 2 * 2 - 1, i / 2 * 2 - 1));
+        gl_FragColor += 0.25 * c * smoothstep(luminosityThreshold, luminosityThreshold + smoothWidth, luminance(c.rgb));
+      }
+    }`;
   composer.addPass(bloom);
   const grade = new ShaderPass(new THREE.ShaderMaterial({
     toneMapped: false, transparent: true, blending: THREE.NoBlending, // 섞기는 멈춘 뒤 장을 겹칠 때만 켠다(part 가 그 장의 몫)
     uniforms: {
       tDiffuse: { value: null }, exposure: { value: 1 }, contrast: { value: 1 }, saturation: { value: 1 },
-      tint: { value: new THREE.Vector3(1, 1, 1) }, vignette: { value: 0 }, grain: { value: 0 }, seed: { value: 0 }, part: { value: 1 },
+      tint: { value: new THREE.Vector3(1, 1, 1) }, vignette: { value: 0 }, tray: { value: 0 }, grain: { value: 0 }, seed: { value: 0 }, part: { value: 1 },
       air: { value: 0 }, tDepth: { value: composer.renderTarget2.depthTexture }, lamps: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, camW: { value: camera.matrixWorld }, projInv: { value: camera.projectionMatrixInverse },
     },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform sampler2D tDiffuse; uniform float exposure, contrast, saturation, vignette, grain, seed, part, air; uniform vec3 tint; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float exposure, contrast, saturation, vignette, tray, grain, seed, part, air; uniform vec3 tint; varying vec2 vUv;
       uniform highp sampler2D tDepth; uniform vec4 lamps[8]; uniform mat4 camW, projInv;
       // 등에서 나와 공기에 흩어진 빛을 보는 줄을 따라 더한 값(점 광원의 해석해): 줄이 등 곁을 지날수록 짙고, 앞을 막는 것이 있으면 거기까지만 쌓인다 — 하늘의 빛무리와 스탠드 위의 옅은 연무가 한 식에서 나온다
       float glow() {
@@ -176,7 +197,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
         c = mix(vec3(l), c, mix(saturation, max(saturation, 1.0), cyan)); // 상태 색은 채도를 빼지 않는다 — 화면 글자의 점과 같은 색으로 읽힌다
         c = (c - 0.5) * contrast + 0.5;
         c *= mix(tint, vec3(1.0), smoothstep(0.0, 0.55, l));
-        c *= 1.0 - vignette * smoothstep(0.35, 1.0, length((vUv - 0.5) * vec2(1.25, 1.45))) * (1.0 - min(1.0, 3.0 * air) * smoothstep(0.8, 1.0, c.g)); // 좌석 시야: 하얗게 탄 등은 가장자리에서도 회색으로 눌리지 않는다
+        // tray: 세로 화면에서 아래 판이 덮은 몫 — 가장자리는 그 위에 남은 네모의 것이다
+        c *= 1.0 - vignette * smoothstep(0.35, 1.0, length((vec2(vUv.x, (vUv.y - tray) / (1.0 - tray)) - 0.5) * vec2(1.25, 1.45))) * (1.0 - min(1.0, 3.0 * air) * smoothstep(0.8, 1.0, c.g)); // 좌석 시야: 하얗게 탄 등은 가장자리에서도 회색으로 눌리지 않는다
         c += (fract(sin(dot(gl_FragCoord.xy + seed, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * grain;
         gl_FragColor = vec4(c, part);
       }`,
@@ -184,25 +206,25 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   composer.addPass(grade);
   // 멈춘 화면 다듬기: 순환을 끄기 전 마지막 한 장을, 카메라만 화소 하나 안에서 옮긴 SHOTS 장의 평균으로 바꾼다(가는 줄의 끊김 · 튀는 점). shot 0 은 평소, 1~SHOTS 는 겹치는 중. 휴대폰은 한 장 그대로
   const SHOTS = low ? 1 : 10;
-  let shot = 0, avg = null, blit = null;
+  let shot = 0, avg = null, blit = null, pic = null; // pic: still 이 화면 대신 담는 대상
+  const paint = grade.render.bind(grade), mat = grade.material;
   if (!low) {
     avg = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
     blit = new FullScreenQuad(new THREE.ShaderMaterial({ ...CopyShader, uniforms: { tDiffuse: { value: avg.texture }, opacity: { value: 1 } }, toneMapped: false }));
-    const paint = grade.render.bind(grade), mat = grade.material;
-    grade.render = (r, write, read) => {
-      if (!shot) return paint(r, write, read);
-      avg.setSize(canvas.width, canvas.height);
-      grade.uniforms.part.value = 1 / shot; // 앞 장들 위에 이만큼 얹으면 늘 지금까지의 평균이다
-      mat.blending = THREE.NormalBlending;
-      grade.renderToScreen = r.autoClear = false;
-      paint(r, avg, read);
-      r.autoClear = true;
-      mat.blending = THREE.NoBlending;
-      grade.uniforms.part.value = 1;
-      r.setRenderTarget(null);
-      blit.render(r);
-    };
   }
+  grade.render = (r, write, read) => {
+    if (!shot || low) { if (pic) grade.renderToScreen = false; return paint(r, pic ?? write, read); }
+    avg.setSize((pic ?? canvas).width, (pic ?? canvas).height);
+    grade.uniforms.part.value = 1 / shot; // 앞 장들 위에 이만큼 얹으면 늘 지금까지의 평균이다
+    mat.blending = THREE.NormalBlending;
+    grade.renderToScreen = r.autoClear = false;
+    paint(r, avg, read);
+    r.autoClear = true;
+    mat.blending = THREE.NoBlending;
+    grade.uniforms.part.value = 1;
+    r.setRenderTarget(pic);
+    blit.render(r);
+  };
   // 후처리 셰이더는 여기서 한꺼번에 짓기 시작한다 — 처음 그릴 때 지으면 하나 짓고 기다리기를 되풀이해, 처음 여는 사람의 화면이 0.5초 굳는다
   const flat = new THREE.PlaneGeometry().deleteAttribute('normal'), passes = new THREE.Scene(); // 패스가 쓰는 판에는 법선이 없다(있으면 다른 셰이더가 된다)
   for (const p of [gtao, bloom]) for (const m of Object.values(p ?? {}).flat()) if (m?.isMaterial && m !== gtao?.normalMaterial) passes.add(new THREE.Mesh(flat, m));
@@ -215,13 +237,77 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     renderer.compile(what, camera, into);
     renderer.setRenderTarget(rt);
   }
+  // 한 장면이 쓸 셰이더를 모두 짓기 시작한다
+  function compileAll(warm) {
+    compileIn(composer.renderTarget2, warm);
+    // 그릴 때만 갈아 끼우는 재질(그늘 패스의 법선 · 그림자의 깊이)은 위에서 빠진다 — 잠깐 끼워 짓고 되돌린다. 안 그러면 첫 프레임에 하나씩 지어져 0.9초가 굳는다
+    if (gtao || renderer.shadowMap.enabled) {
+      const own = new Map(), side = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide }; // three 의 그림자 굽기와 같은 면
+      warm.traverse((o) => { if (o.isMesh) { own.set(o, o.material); if (gtao) o.material = gtao.normalMaterial; } });
+      if (gtao) compileIn(composer.renderTarget2, warm);
+      warm.fog = null; // 그림자는 안개 없이 굽는다
+      const casters = Object.assign(new THREE.Group(), { children: [...own.keys()].filter((o) => o.castShadow && !Array.isArray(own.get(o))) }); // 그림자를 드리우는 것만 — 장면째 지으면 쓰지 않을 안개 없는 셰이더가 여덟 는다
+      for (const o of casters.children) { const m = own.get(o); o.material = o.customDepthMaterial ?? Object.assign(new THREE.MeshDepthMaterial(), { map: m.map ?? null, alphaMap: m.alphaMap ?? null, alphaTest: m.alphaTest, side: m.shadowSide ?? side[m.side] }); }
+      compileIn(composer.renderTarget2, casters, warm);
+      for (const [o, m] of own) o.material = m;
+    }
+  }
+  // 낮(장면의 day · setTime): 처음 부를 때 낮 재료를 만들고 그 셰이더를 다 지은 뒤에 갈아 끼운다 — 바꾸는 장에서 멈추지 않는다. host: 장면이 걸린 곳
+  const ready = new WeakSet(), making = new WeakMap(); // 낮 셰이더를 지어 둔 장면 · 짓는 중인 장면(두 번 눌러도 한 번만 짓는다)
+  const putTime = (h, host, t) => { h.setTime(t); host.environment = h.environment ?? null; renderer.shadowMap.enabled = !low || t === 'day'; }; // 휴대폰도 낮에는 해 그림자를 굽는다 — 내 자리가 해인지 그늘인지가 낮의 값어치다
+  const readyDay = (h, host, gone) => making.get(h) ?? making.set(h, makeDay(h, host, gone).catch((e) => { making.delete(h); throw e; })).get(h); // 못 받았으면 잊는다 — 다시 부르면 다시 받는다
+  async function makeDay(h, host, gone) { // gone(): 짓는 사이에 구장을 바꿨다 — 버려진 장면은 건드리지 않는다
+    await h.day();
+    if (gone()) return;
+    let until = performance.now() + 3500; // 그리기 신호를 기다리는 끝 — 신호가 안 오는 기기에서 묶음마다 새로 기다리지 않게, 맡기는 동안과 그 뒤에 한 번씩만 정한다
+    const seen = new Set(); // 낮에 끄는 것(등 · 빛무리 · 밤하늘)은 지을 것이 없다
+    h.group.traverse((o) => { if (o.visible) seen.add(o); });
+    putTime(h, host, 'day');
+    // 재질마다 하나씩(깊이 셰이더가 갈리는 그림자 유무 · 인스턴스까지 가른다) 골라, 몇 개씩 나눠 짓고 아주 작은 대상에 미리 그린다 — 한꺼번에 맡기면 0.6초, 첫 장에서 0.3초가 굳는다
+    const kinds = new Map(), lights = [], part = new THREE.Scene(), tiny = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: low ? 2 : 4 });
+    h.group.traverse((o) => {
+      if (o.isLight) { if (o.visible) lights.push(o); } else if (o.material && (o.visible || !seen.has(o))) kinds.set([o.material].flat().map((m) => m.uuid) + o.castShadow + !!o.isInstancedMesh, o);
+    });
+    const each = async (some, work) => {
+      const all = [...kinds.values()];
+      for (let i = 0; i < all.length; i += some) {
+        const now = all.slice(i, i + some), was = now.map((o) => [o.visible, o.frustumCulled, o.count]);
+        putTime(h, host, 'day');
+        Object.assign(part, { children: [...now, ...lights], environment: host.environment, fog: scene.fog });
+        for (const o of now) Object.assign(o, { visible: true, frustumCulled: false }, o.isInstancedMesh && { count: o.count || 1 });
+        work();
+        now.forEach((o, k) => Object.assign(o, { visible: was[k][0], frustumCulled: was[k][1] }, o.isInstancedMesh && { count: was[k][2] }));
+        putTime(h, host, 'night');
+        await drained(until);
+        if (gone()) return;
+      }
+    };
+    await each(2, () => compileAll(part));
+    until = performance.now() + 5000; // 맡기는 데 오래 걸린 느린 기기도 여기서부터 셰이더를 기다린다 — 덜 지어진 것을 그리면 그만큼 굳는다
+    while (!gone() && performance.now() < until && renderer.info.programs.some((p) => !p.isReady())) await new Promise((res) => setTimeout(res, 16));
+    if (!gone()) await each(3, () => { renderer.setRenderTarget(tiny); renderer.render(part, camera); renderer.setRenderTarget(null); });
+    part.children = [];
+    tiny.dispose();
+    if (!gone()) ready.add(h);
+  }
   // 화면 톤: 지금 값(lk)이 목표(lkTo)를 따라간다
   const fogTo = new THREE.Color(NIGHT);
-  let lk = null, lkTo = { ...LOOK0 };
+  let lk = null, lkTo = { ...LOOK0 }, toned = 'preview', tonedFrom = toned; // toned: 톤을 맞춘 모드와 그 앞 모드(날다가 되돌아 그 모드의 값에서 떠나지 않았으면 null)
   function setLook(instant) {
+    [tonedFrom, toned] = [anim && !anim.quiet ? null : toned, mode];
     lkTo = { ...LOOK0, ...(sc?.look?.(mode, !!instant) ?? {}) };
     fogTo.set(lkTo.fog[0]);
     if (instant) lk = null;
+  }
+  // 나는 도중에 낮 · 밤이 바뀌었다: 장면이 섞던 값은 그대로 두고, 톤만 새 시간의 두 모드 사이에서 지금 비행만큼 온 값으로 옮긴다
+  function retone() {
+    lk = null;
+    anim.k = anim.s ?? 0;
+    for (const m of [tonedFrom, toned]) {
+      lkTo = { ...LOOK0, ...sc.tone(m) };
+      fogTo.set(lkTo.fog[0]);
+      applyLook(0);
+    }
   }
   function applyLook(dt) {
     // 카메라가 나는 동안은 톤도 그 걸음(anim.k)으로 옮긴다 — 시간으로만 섞으면 카메라가 눈높이를 떠나기도 전에 전체 보기의 노출·번짐이 먼저 와서 화면이 밝아졌다 어두워진다
@@ -254,7 +340,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   const emit = (type, arg) => { for (const cb of handlers[type] ?? []) cb(arg); };
 
   // ---- 상태 ----
-  let model = null, sc = null, buildId = 0, building = false;
+  let model = null, sc = null, buildId = 0, building = false, time = 'night';
   let mode = 'preview', payload = {};
   let view = null; // sc.view() 결과(section·seat)
   let look = null; // 눈높이 시야 {yaw0, pitch0, yaw, pitch}
@@ -268,37 +354,10 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   let zone = null;
   let width = 1, height = 1;
   const insets = { left: 0, right: 0, top: 0, bottom: 0 };
-  const shift = { x: 0, y: 0, snap: true }; // 화면을 옮기는 양(px, 오른쪽·아래가 +) — 지금 값. 전체 보기에서의 목표는 방위마다 orbit.sx · sy
+  const shift = { x: 0, y: 0, tray: 0, snap: true }; // 화면을 옮기는 양(px, 오른쪽·아래가 +) — 지금 값. 전체 보기에서의 목표는 방위마다 orbit.sx · sy
 
   // ---- 카메라 자리 ----
   const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
-
-  // 구역 보기에서 고른 구역의 의자가 왼쪽 아래 이름을 벗어나는 데까지 오른쪽으로 미는 양(px). 오른쪽 위 대진 글자와 화면 끝을 넘지 않고, 오른쪽 아래 단추 줄에 새로 걸리지 않는 데까지만 민다 — 좁아서 다 못 지키면 이름에 조금 걸린다(이름은 누름이 3D 로 지나간다)
-  const dodge = { avoid: null, view: null, px: 0 };
-  function dodgePx() {
-    const s = model?.sectionById[payload?.sectionId];
-    if (!dodge.avoid || !view || look || !s) return 0;
-    if (dodge.view === view) return dodge.px;
-    dodge.view = view;
-    const { name, game, acts } = dodge.avoid, GAP = 8, cam = new THREE.PerspectiveCamera(view.fov, camera.aspect, 0.1, 2000), p = new THREE.Vector3();
-    cam.position.set(...view.position);
-    cam.lookAt(...view.target);
-    cam.updateMatrixWorld();
-    let need = 0, room = Infinity;
-    s.rows.forEach((n, row) => { for (let q = 0; q < n; q++) {
-      const [x, y, z] = model.seatPosition(s.id, row, q);
-      let l = Infinity, r = -Infinity, t = Infinity, b = -Infinity; // 의자 하나가 화면에서 차지하는 네모
-      for (const dx of [-0.25, 0.25]) for (const dz of [-0.25, 0.25]) for (const h of [0, 0.88]) {
-        p.set(x + dx, y + h, z + dz).project(cam);
-        const px = ((p.x + 1) / 2) * width, py = ((1 - p.y) / 2) * height;
-        l = Math.min(l, px); r = Math.max(r, px); t = Math.min(t, py); b = Math.max(b, py);
-      }
-      if (b > name[1] && t < name[3]) need = Math.max(need, name[2] + GAP - l);
-      room = Math.min(room, (t < game[3] ? game[0] : width) - GAP - r);
-      if (b > acts[1] && t < acts[3] && l < acts[2]) room = Math.min(room, acts[0] - GAP - r);
-    } });
-    return (dodge.px = Math.max(0, Math.min(need, room)));
-  }
 
   function orbitPose() {
     const d = ringAt(orbit.fits, orbit.az, 300) * orbit.zoom;
@@ -310,11 +369,14 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     };
   }
 
+  // 세로 화면에서 아래 판이 덮은 높이(px). 가로 화면은 0
+  const tray = () => (width < height ? Math.min(insets.bottom, height * 0.9) : 0);
+  const seatAspect = () => width / (height - tray());
   // 구역 보기에 넘기는 화면비 — 옆 패널이 덮고 남은 영역이 세로꼴이면 그 영역의 화면비(구역이 남은 폭에 들게 물러난다),
-  // 아니면 화면 그대로(넓은 화면의 구역 크기는 장면이 화면 폭에 맞춰 둔 값). 좁은 화면은 위아래만 덮이므로 늘 화면 그대로
+  // 아니면 화면 그대로(넓은 화면의 구역 크기는 장면이 화면 폭에 맞춰 둔 값). 세로 화면은 아래 판 위에 남은 네모의 화면비
   const sectionAspect = () => {
-    const vis = Math.max(1, width - insets.left - insets.right) / height;
-    return vis < 1 ? vis : camera.aspect;
+    const vis = Math.max(1, width - insets.left - insets.right) / (height - tray());
+    return vis < 1 || tray() ? vis : camera.aspect;
   };
 
   function restPose() {
@@ -436,23 +498,38 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     if (camera.fov !== p.fov) camera.fov = p.fov;
   }
 
+  // 점의 크기는 three 가 화면 캔버스의 높이로 셈한다 — 구도를 그보다 작은 네모(아래 판 위 · still 의 캔버스)에 맞출 때는 그 몫(k)만큼 줄인다
+  const sizeDots = (k) => sc?.group.traverse(({ material: m }) => { if (m?.isPointsMaterial) m.size = (m.userData.size ??= m.size) * k; });
+
+  const facing = () => {
+    const d = v3(view.target).sub(v3(view.position));
+    return { yaw0: Math.atan2(d.x, d.z), pitch0: Math.atan2(d.y, Math.hypot(d.x, d.z)) };
+  };
+
+  // 화면 모양이 바뀌면(휴대폰을 돌리거나 폴더블을 접거나 아래 판이 오르내리면) 눈높이 시선을 그 모양에 맞춰 다시 잡는다(둘러보던 만큼은 그대로). 세로 화면은 비율마다 시선이 다르다 — 주소창이 접히는 작은 변화는 넘긴다
+  function reaim() {
+    if (!look || (mode !== 'seat' && width >= height)) return false;
+    const a = mode === 'seat' ? seatAspect() : sectionAspect();
+    if (Math.min(aimed, a) >= 1 || Math.abs(a / aimed - 1) <= 0.05) return false;
+    view = sc.view(mode, payload, (aimed = a)) ?? view;
+    Object.assign(look, facing());
+    return true;
+  }
+
   // 지금 모드의 카메라 자리를 정하고(못 정하면 한 단계씩 물러난다) 날아가거나 바로 옮긴다
   function enter(instant) {
     const wasNear = !!view, wasLook = !!look;
     view = null;
     look = null;
     if (mode === 'seat') {
-      view = sc.view('seat', payload, (aimed = camera.aspect));
+      view = sc.view('seat', payload, (aimed = seatAspect()));
       if (!view) mode = 'section';
     }
     if (mode === 'section') {
-      view = sc.view('section', payload, sectionAspect(), 1 - (insets.left + insets.right) / width);
+      view = sc.view('section', payload, (aimed = sectionAspect()), 1 - (insets.left + insets.right) / width);
       if (!view) mode = 'overview';
     }
-    if (view?.look) {
-      const d = v3(view.target).sub(v3(view.position));
-      look = { yaw0: Math.atan2(d.x, d.z), pitch0: Math.atan2(d.y, Math.hypot(d.x, d.z)), yaw: 0, pitch: 0 };
-    }
+    if (view?.look) look = { ...facing(), yaw: 0, pitch: 0 };
     clearPointerHover();
     hoverAt ??= lastAt; // 포인터는 그대로여도 밑에 놓인 것이 바뀐다 — 카메라가 멈춘 프레임에 그 자리를 다시 집는다
     refreshHighlight();
@@ -475,7 +552,10 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
 
   function refreshHighlight() {
     wake();
-    if (!sc) return;
+    if (sc) highlight();
+  }
+
+  function highlight() {
     // 좌석 상태 색은 구역 보기에서만 — 좌석 시야에서는 앞줄이 빛나는 타일로 시야를 가린다
     const open = mode === 'section' ? payload.sectionId ?? null : null;
     const ext = hoverExt?.sectionId ? hoverExt : null;
@@ -643,33 +723,33 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   canvas.addEventListener('wheel', onWheel, { passive: false });
 
   // ---- 크기·가시성·컨텍스트 ----
+  // 큰 창에서는 그리는 화소가 2048² 을 넘지 않게 한 번 더 누른다(1440x900 은 1.5 그대로)
+  const ratio = (w, h) => Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt((2048 * 2048) / (w * h)));
+  function fit(w, h, pr) {
+    composer.setPixelRatio(pr);
+    composer.setSize(w, h);
+    if (low) bloom.setSize((w * pr) / 2, (h * pr) / 2);
+  }
   function resize() {
+    const was = height;
     width = Math.max(1, canvas.clientWidth);
     height = Math.max(1, canvas.clientHeight);
     // 화소 비율은 바뀔 수 있다(브라우저 확대·축소, 화소 밀도가 다른 모니터로 옮김) — 그때마다 다시 정한다
-    // 큰 창에서는 그리는 화소가 2048² 을 넘지 않게 한 번 더 누른다(1440x900 은 1.5 그대로)
-    const pr = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt((2048 * 2048) / (width * height)));
-    if (pr !== renderer.getPixelRatio()) { renderer.setPixelRatio(pr); composer.setPixelRatio(pr); }
+    const pr = ratio(width, height);
+    if (pr !== renderer.getPixelRatio()) renderer.setPixelRatio(pr);
     renderer.setSize(width, height, false);
-    composer.setSize(width, height);
-    if (low) bloom.setSize((width * pr) / 2, (height * pr) / 2);
+    fit(width, height, pr);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     computeFit();
-    if (reducedMotion) shift.snap = true; // 앱이 글자 자리를 먼저 알리고(setInsets) 크기는 한 프레임 뒤에 온다 — 옛 크기로 옮긴 데서 미끄러지지 않게
+    if (reducedMotion || height !== was) shift.snap = true; // 옛 높이로 잰 판(tray)을 새 높이로 나누면 눕힌 휴대폰에서 확대값이 음수가 된다
     hoverAt ??= lastAt;
     // 구역 보기는 화면 폭에 맞춰 거리를 정하므로 다시 구한다
     if (sc && mode === 'section' && view && !look) {
       view = sc.view('section', payload, sectionAspect(), 1 - (insets.left + insets.right) / width) ?? view;
       if (!anim) applyPose(restPose());
     }
-    // 휴대폰을 돌리거나 폴더블을 접으면 좌석 시선도 그 모양에 맞춰 다시 잡는다(둘러보던 만큼은 그대로). 세로 화면은 비율마다 시선이 다르다 — 주소창이 접히는 작은 변화는 넘긴다
-    if (sc && mode === 'seat' && look && Math.min(aimed, camera.aspect) < 1 && Math.abs(camera.aspect / aimed - 1) > 0.05) {
-      view = sc.view('seat', payload, (aimed = camera.aspect)) ?? view;
-      const d = v3(view.target).sub(v3(view.position));
-      Object.assign(look, { yaw0: Math.atan2(d.x, d.z), pitch0: Math.atan2(d.y, Math.hypot(d.x, d.z)) });
-      if (!anim) applyPose(restPose());
-    }
+    if (sc && reaim() && !anim) applyPose(restPose());
   }
   const ro = new ResizeObserver(() => { resize(); wake(); });
   ro.observe(canvas);
@@ -701,6 +781,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   const onLost = (e) => {
     e.preventDefault();
     lost = true;
+    cutOff();
     stop();
     emit('contextlost');
   };
@@ -760,24 +841,33 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     if (shot < 2) applyLook(dt);
     scene.fog.density = Math.min(lk.fog, 0.45 / camera.position.distanceTo(curTarget));
     // 가까운 면: 눈높이 시야는 바짝, 멀리서는 깊이 정밀도를 위해 멀리
-    camera.near = look && !anim ? 0.1 : clamp(camera.position.distanceTo(curTarget) * 0.012, 0.1, 6);
+    camera.near = look && (!anim || anim.near) ? 0.1 : clamp(camera.position.distanceTo(curTarget) * 0.012, 0.1, 6);
     // 덮인 자리만큼 화면 옮기기 — 전체 보기·미리보기는 방위마다 구한 양, 구역 보기는 가로만 남은 폭의 가운데로
-    // (세로 화면은 장면이 구역을 시트 위에 붙여 두므로 세로는 옮기지 않는다), 좌석 시야는 0
+    // 세로 화면의 구역 보기 · 좌석 시야는 아래 판(tray) 위에 남은 네모가 그 구도의 화면 전체다 — 네모 가운데로 올리고 그 크기만큼 줄인다(zoom)
     const orbiting = mode === 'overview' || mode === 'preview', sk = shift.snap ? 1 : 1 - Math.exp(-dt * 6);
-    const dx = (orbiting ? ringAt(orbit.sx, orbit.az) : mode === 'section' ? (insets.left - insets.right) / 2 + dodgePx() : 0) - shift.x, dy = (orbiting ? ringAt(orbit.sy, orbit.az) : 0) - shift.y;
+    const dx = (orbiting ? ringAt(orbit.sx, orbit.az) : mode === 'section' ? (insets.left - insets.right) / 2 : 0) - shift.x, dy = (orbiting ? ringAt(orbit.sy, orbit.az) : -tray() / 2) - shift.y, dh = (orbiting ? 0 : tray()) - shift.tray;
     shift.x += dx * sk;
     shift.y += dy * sk;
-    shift.late = Math.abs(dx) + Math.abs(dy) > 0.1; // 아직 옮기는 중
+    shift.tray += Math.abs(dh) < 0.1 ? dh : dh * sk;
+    grade.uniforms.tray.value = shift.tray / height;
+    if (camera.zoom !== 1 - shift.tray / height) sizeDots(camera.zoom = 1 - shift.tray / height);
+    shift.late = Math.abs(dx) + Math.abs(dy) + Math.abs(dh) > 0.1; // 아직 옮기는 중
     shift.snap = false;
-    const j = (shot * 7 + 8) % SHOTS, at = (i) => ((i + 0.5) / SHOTS - 0.5) / renderer.getPixelRatio(); // 가운데 가까이에서 시작해 가로·세로를 고르게 한 번씩 — 다 더하면 치우침이 0
-    if (shot) camera.setViewOffset(width, height, at(j) - shift.x, at((j * 3) % SHOTS) - shift.y, width, height);
+    if (shot) nudge(width, height, renderer.getPixelRatio(), shift);
     else if (Math.abs(shift.x) + Math.abs(shift.y) > 0.25) camera.setViewOffset(width, height, -shift.x, -shift.y, width, height);
     else if (camera.view) camera.clearViewOffset();
     camera.updateProjectionMatrix();
+    if (sc) compose(dt); // 첫 구장이 서기 전에는 그릴 것이 없다(기다리는 화면이 덮고 있다)
+    if (shot < 2) emit('frame');
+  }
+  function nudge(w, h, pr, { x, y }) {
+    const j = (shot * 7 + 8) % SHOTS, at = (i) => ((i + 0.5) / SHOTS - 0.5) / pr; // 가운데 가까이에서 시작해 가로·세로를 고르게 한 번씩 — 다 더하면 치우침이 0
+    camera.setViewOffset(w, h, at(j) - x, at((j * 3) % SHOTS) - y, w, h);
+  }
+  function compose(dt) {
     composer.readBuffer = composer.renderTarget2; // 켜진 패스 수가 홀수면 두 대상이 프레임마다 뒤바뀐다 — 장면은 늘 다중표본 대상에
     composer.writeBuffer = composer.renderTarget1;
-    if (sc) composer.render(dt); // 첫 구장이 서기 전에는 그릴 것이 없다(기다리는 화면이 덮고 있다)
-    if (shot < 2) emit('frame');
+    composer.render(dt);
   }
   start();
 
@@ -787,6 +877,74 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     gl.flush();
     do await new Promise((res) => setTimeout(res, 8)); while (done && performance.now() < limit && gl.getSyncParameter(done, gl.SYNC_STATUS) !== gl.SIGNALED);
     gl.deleteSync(done);
+  }
+
+  // ---- 다른 자리 한 장(still) ----
+  // 화면의 캔버스에는 그리지 않는다 — 합성기를 잠깐 그 크기로 바꿔 따로 담고, 장면을 지금 보기로 돌려놓는 데까지 한 호흡(await 없이)에 한다
+  let queue = Promise.resolve(), stillId = 0, cutOff;
+  const cut = new Promise((res) => { cutOff = res; }); // 그래픽 연결이 끊기거나 무대를 치우면 풀린다 — 끊긴 뒤의 읽기는 끝내 안 풀릴 수 있다
+  const viewAgain = () => view && (look ? sc.view(mode, payload, aimed) : sc.view('section', payload, sectionAspect(), 1 - (insets.left + insets.right) / width)); // 자리는 이미 안다 — 장면이 기억하는 것만 되돌린다
+  async function drawStill(seat, el, live) {
+    // 짓기 · 비행 · 늦게 오는 그림을 기다린다. 화면이 멈췄거나 가려져 update 가 안 돌 수 있으니 여기서도 돌린다(가려지면 비행은 남은 채 멈춰 있다)
+    const idle = async () => {
+      while (live() && (building || !sc || (anim && raf) || sc.busy)) {
+        if (sc?.busy && !building && !(anim && raf)) sc.update(0.1, performance.now() / 1000);
+        await new Promise((res) => setTimeout(res, 16));
+      }
+      return live();
+    };
+    if (!(await idle())) return false;
+    // 좌석 시야에만 쓰는 그림(표면 결 · 선수)을 아직 안 받았으면 여기서 받는다
+    if (!sc.view('seat', seat, 1)) return false;
+    viewAgain();
+    const w = el.clientWidth, h = el.clientHeight;
+    if (!(await idle()) || !w || !h) return false;
+    const pr = ratio(w, h), W = Math.floor(w * pr), H = Math.floor(h * pr), out = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false }), px = new Uint8ClampedArray(W * H * 4);
+    const cam = camera.clone(), was = { shot, lk, lkTo, seed: grade.uniforms.seed.value, fog: scene.fog.color.clone(), fogTo: fogTo.clone(), density: scene.fog.density };
+    try {
+      const v = sc.view('seat', seat, w / h);
+      sc.setHighlight({ hover: null, open: null, seat: null, zone, rest: false });
+      lk = null;
+      lkTo = { ...LOOK0, ...sc.look('seat', true) };
+      fogTo.set(lkTo.fog[0]);
+      sc.update(1, performance.now() / 1000); // 바로 옮긴 뒤의 첫 update 는 섞는 값을 모두 목표로 보낸다
+      applyLook(0);
+      renderer.shadowMap.needsUpdate = true;
+      Object.assign(camera, { fov: v.fov, aspect: w / h, near: 0.1, zoom: 1 });
+      grade.uniforms.tray.value = 0;
+      camera.position.set(...v.position);
+      camera.lookAt(...v.target);
+      scene.fog.density = Math.min(lk.fog, 0.45 / 40); // 40: 눈높이 시야의 목표점 거리(restPose)
+      fit(w, h, pr);
+      sizeDots((h * pr) / (height * renderer.getPixelRatio()));
+      pic = out;
+      for (shot = 1; shot <= SHOTS; shot++) { nudge(w, h, pr, { x: 0, y: 0 }); compose(0); }
+      renderer.setRenderTarget(null);
+    } finally {
+      pic = null;
+      fit(width, height, renderer.getPixelRatio());
+      camera.copy(cam);
+      sizeDots(camera.zoom);
+      grade.uniforms.tray.value = 1 - camera.zoom;
+      viewAgain();
+      highlight();
+      sc.look(mode, true);
+      sc.update(1, performance.now() / 1000);
+      ({ shot, lk, lkTo } = was);
+      fogTo.copy(was.fogTo);
+      scene.fog.color.copy(was.fog);
+      scene.fog.density = was.density;
+      applyLook(0);
+      grade.uniforms.seed.value = was.seed;
+      if (raf) wake(); // 겹치던 중이었으면 그 평균(avg)을 여기서 썼다 — 처음부터 다시 겹친다
+    }
+    try { if (live()) await Promise.race([renderer.readRenderTargetPixelsAsync(out, 0, 0, W, H, px).then(() => {}), cut]); } // 결과(px)는 비운다 — cut 이 무대만큼 오래 살아 겨룬 결과를 다 붙든다
+    finally { out.dispose(); }
+    if (!live()) return false;
+    const img = new ImageData(W, H);
+    for (let y = 0; y < H; y++) img.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4); // GL 은 아래 줄부터 준다
+    Object.assign(el, { width: W, height: H }).getContext('2d').putImageData(img, 0, 0);
+    return true;
   }
 
   // ---- 공개 메서드 ----
@@ -822,18 +980,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       // 되묻기는 한 번에 몰아서 한다 — 첫 하나만 밀린 그리기를 기다리고(30~40ms) 나머지는 바로 끝난다(사이사이 쉬면 하나하나가 새 프레임을 기다려 0.5초가 는다)
       const warm = Object.assign(new THREE.Scene(), { background: scene.background, fog: scene.fog, environment: built.environment ?? null });
       warm.add(built.group);
-      compileIn(composer.renderTarget2, warm);
-      // 그릴 때만 갈아 끼우는 재질(그늘 패스의 법선 · 그림자의 깊이)은 위에서 빠진다 — 잠깐 끼워 짓고 되돌린다. 안 그러면 첫 프레임에 하나씩 지어져 0.9초가 굳는다
-      if (gtao) {
-        const own = new Map(), side = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide }; // three 의 그림자 굽기와 같은 면
-        warm.traverse((o) => { if (o.isMesh) { own.set(o, o.material); o.material = gtao.normalMaterial; } });
-        compileIn(composer.renderTarget2, warm);
-        warm.fog = null; // 그림자는 안개 없이 굽는다
-        const casters = Object.assign(new THREE.Group(), { children: [...own.keys()].filter((o) => o.castShadow && !Array.isArray(own.get(o))) }); // 그림자를 드리우는 것만 — 장면째 지으면 쓰지 않을 안개 없는 셰이더가 여덟 는다
-        for (const o of casters.children) { const m = own.get(o); o.material = o.customDepthMaterial ?? Object.assign(new THREE.MeshDepthMaterial(), { map: m.map ?? null, alphaMap: m.alphaMap ?? null, alphaTest: m.alphaTest, side: m.shadowSide ?? side[m.side] }); }
-        compileIn(composer.renderTarget2, casters, warm);
-        for (const [o, m] of own) o.material = m;
-      }
+      compileAll(warm);
       // 셰이더가 다 지어져도 처음 그릴 때 그래픽 쪽 준비가 재질마다 또 든다(몰리면 0.2초). 아주 작은 대상에 조금씩 미리 그리고, 다 그려졌는지 보고 다음으로 간다(기다리지 않고 넣으면 밀려서 똑같이 몰린다)
       const all = [], lit = [], some = sc ? 4 : 24; // 첫 구장은 기다리는 화면이 덮고 있으니 크게 나눠 빨리 끝낸다
       warm.traverse((o) => { if (o.isLight) lit.push([o, o.intensity]); else all.push([o, o.visible, o.frustumCulled, o.count]); });
@@ -865,7 +1012,9 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       put(false);
       for (const [l, v] of lit) l.intensity = v; // 페스티벌은 바닥을 그릴 때 카메라 높이로 달빛과 스포트를 정한다 — 두면 첫 장이 조명 없이 나온다
       tiny.dispose();
+      warm.fog = scene.fog;
       await new Promise((res) => setTimeout(res, 0)); // 여기까지와 장면 바꾸기(첫 프레임에 버퍼를 올린다)를 다른 프레임으로 나눈다
+      if (time === 'day' && built.day) await readyDay(built, warm, () => id !== buildId).catch((e) => { console.warn(e); if (id === buildId) time = 'night'; }); // 낮을 못 받아도 구장은 밤으로 연다
       if (id !== buildId) { built.dispose(); return; }
       building = false;
       const first = !sc;
@@ -876,7 +1025,9 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       sc = built;
       model = next;
       scene.add(sc.group);
-      scene.environment = sc.environment ?? null;
+      if (camera.zoom !== 1) sizeDots(camera.zoom);
+      if (sc.day) putTime(sc, scene, ready.has(sc) ? time : 'night');
+      else { scene.environment = sc.environment ?? null; renderer.shadowMap.enabled = !low; }
       grade.uniforms.lamps.value.forEach((v, i) => { const l = sc.air?.[i]; if (l) v.set(...l); else v.w = 0; });
       // 빛 수만 먼저 채워 둔다 — render 는 그림자 굽기가 빛 정리보다 앞이라, 이것이 없으면 첫 굽기의 깊이 셰이더가 앞 구장의 빛 수로 지어졌다가 다음 굽기에서 다시 지어진다
       renderer.compile(new THREE.Group(), camera, scene);
@@ -904,6 +1055,29 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       if (sc && !building) enter(false);
     },
 
+    // 낮 · 밤(약속은 파일 머리의 '낮과 밤')
+    get time() { return time; },
+    async setTime(t) {
+      time = t === 'day' ? 'day' : 'night';
+      const h = sc;
+      if (!h?.day || building) return; // 짓는 중이면 setVenue 가 time 을 읽는다
+      if (time === 'day') await readyDay(h, scene, () => h !== sc).catch((e) => { if (h === sc) { time = 'night'; putTime(h, scene, time); } throw e; });
+      if (h !== sc || (time === 'day' && !ready.has(h))) return;
+      putTime(h, scene, time);
+      if (anim && !anim.quiet && tonedFrom) retone(); else setLook(true);
+      wake();
+    },
+
+    // 자리 비교: 그 자리의 처음 시선을 2D 캔버스 el 의 화면 크기에 맞춰 그려 담는다(지금 낮 · 밤, 멈춘 좌석 시야와 같은 화질). 지금 화면은 그대로다.
+    // 겹쳐 부르면 차례로 돈다. 다 담으면 true, 그 사이 구장이 바뀌거나 still(null) 로 거두었으면(그런 자리가 없어도) false
+    still(seat, el) {
+      if (!seat) { stillId++; return Promise.resolve(false); }
+      const id = stillId, venue = buildId, live = () => id === stillId && venue === buildId && !lost && !renderer.getContext().isContextLost(); // 끊겼다는 알림은 늦게 온다
+      const done = queue.then(() => drawStill(seat, el, live)).catch((e) => { if (live()) throw e; return false; });
+      queue = done.catch(() => {});
+      return done;
+    },
+
     setSeatStates(sectionId, arr) {
       states.set(sectionId, arr);
       wake();
@@ -925,8 +1099,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       sc?.setSignage(s);
     },
 
-    setInsets({ left = 0, right = 0, top = 0, bottom = 0, avoid = null } = {}) {
-      if (avoid || dodge.avoid) { dodge.avoid = avoid; dodge.view = null; shift.snap ||= reducedMotion; wake(); }
+    setInsets({ left = 0, right = 0, top = 0, bottom = 0 } = {}) {
       const next = { left, right, top, bottom };
       for (const k in next) next[k] = Math.max(0, Number(next[k]) || 0);
       if (Object.keys(next).every((k) => next[k] === insets[k])) return;
@@ -938,8 +1111,9 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       hoverAt ??= lastAt; // 구도가 바뀌면 포인터 밑의 구역도 바뀐다
       // 구역 보기는 보이는 폭에 맞춰 거리를 다시 구한다(패널은 구역에 들어간 뒤에 열린다)
       if (mode === 'section' && view && !look) view = sc.view('section', payload, sectionAspect(), 1 - (insets.left + insets.right) / width) ?? view;
-      // 거리가 바뀌므로 전체 보기·구역 보기에 서 있을 때는 부드럽게 옮겨 간다(날고 있으면 그 비행이 새 자리로 간다)
-      if (!anim && !look && !reducedMotion) anim = { from, t0: performance.now(), dur: 500, quiet: true };
+      const turned = reaim();
+      // 거리가 바뀌므로 전체 보기·구역 보기에 서 있을 때는 부드럽게 옮겨 간다(날고 있으면 그 비행이 새 자리로 간다). 눈높이 시야는 시선이 바뀔 때만
+      if (!anim && (!look || turned) && !reducedMotion) anim = { from, t0: performance.now(), dur: 500, quiet: true, near: !!look };
       if (reducedMotion) shift.snap = true;
     },
 
@@ -959,6 +1133,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       const from = { pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov };
       if (look) look.yaw = look.pitch = 0;
       else if (mode === 'overview' || mode === 'preview') Object.assign(orbit, { az: orbit.az0, el: orbit.el0, zoom: 1 });
+      if (anim) tonedFrom = null;
       if (!reducedMotion) anim = { from, t0: performance.now(), dur: 700, quiet: anim ? !!anim.quiet : true }; // 모드를 바꾸며 나는 중이었으면 이 움직임이 끝날 때 settled 를 낸다
     },
 
@@ -979,6 +1154,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       buildId++;
       stop();
       lost = true; // 늦게 온 wake(글꼴)가 정리한 무대를 다시 돌리지 않게
+      cutOff();
       ro.disconnect();
       dprQuery.removeEventListener('change', onDpr);
       document.removeEventListener('visibilitychange', onVisibility);

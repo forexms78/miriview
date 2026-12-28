@@ -1,5 +1,4 @@
 // 모듈 사이 약속 — 타입 설명만 있고 실행 코드는 없다.
-// 정본 설계서: ~/.claude/projects/miriview/docs/SPEC.md
 // 고쳐야 하면 혼자 바꾸지 말고 보고에 적는다(통합 단계에서 3D·UI 양쪽을 같이 맞춘다).
 
 /**
@@ -67,9 +66,12 @@
  * @property {(hover:{sectionId?:string,row?:number,seat?:number}|null)=>void} setHover
  * @property {(zoneId:string|null)=>void} setZoneFilter
  * @property {(signage:Signage)=>void} setSignage
+ * @property {(time:'day'|'night')=>Promise<void>} setTime  // 언제 풀리는지는 three/stage.js 머리의 '낮과 밤'
+ * @property {'day'|'night'} time  // 마지막으로 고른 값
  * @property {(p:[number,number,number])=>{x:number,y:number,visible:boolean}} project   CSS px
  * @property {()=>void} resetLook
  * @property {(on:boolean)=>void} [setShown]   캔버스가 화면에 조금이라도 보이는가. false 면 그리기를 쉰다(3D 만)
+ * @property {(at:{sectionId:string,row:number,seat:number}|null, canvas?:HTMLCanvasElement)=>Promise<boolean>} [still]   그 자리의 시야를 화면 크기가 잡힌 2D 캔버스에 한 장 담는다(화면은 그대로, 부른 차례로). 다 담으면 true, 못 담았거나 거두었으면 false. null 이면 남은 것을 거둔다(3D 만)
  * @property {(type:StageEventType, cb:Function)=>(()=>void)} on            해제 함수를 돌려준다
  * @property {()=>void} dispose
  */

@@ -1,6 +1,6 @@
 {
   "name": "miriview",
-  "version": "0.2.19",
+  "version": "0.3.0",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -12,7 +12,12 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
+    "@astryxdesign/core": "^0.7.17",
+    "@astryxdesign/theme-neutral": "^0.7.17",
     "@fontsource/barlow-condensed": "^5.3.1",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "three": "^0.187.0"
   },
   "devDependencies": {

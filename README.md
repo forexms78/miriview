@@ -9,9 +9,9 @@ A 3D ticketing demo for nine Korean ballparks and six music festivals, modeled a
 
 A seat map tells you the price and the row number. It does not tell you that the foul pole will cut your view of home plate in half, or how small the batter looks from the upper deck. You find that out after you have paid and sat down.
 
-Miriview (미리뷰, from the Korean *miri*, "in advance") moves that moment to before the purchase. Pick a ballpark, pick a section, tap a seat, and the camera flies there and sits down at eye level. Look around, slide to the next seat over, and book the one you like.
+Miriview (미리뷰, from the Korean *miri*, "in advance") moves that moment to before the purchase. Pick a ballpark, pick a section, tap a seat, and the camera flies there and sits down at eye level. Look around, slide to the next seat over, put two seats side by side, and book the one you like.
 
-No view here is a stored picture. All **186,595 seats** across 758 sections have their own view, drawn live in the browser from where that seat stands. Every 3D model the ballparks load, from the folding chairs to the players, fits in 402 KB.
+No view here is a stored picture. The nine ballparks have **186,595 seats** across 758 sections, and each seat has its own view, drawn live in the browser from where it stands. Festivals are sold by area rather than by numbered seat, so there you see the view from each area. Every 3D model the ballparks load, from the folding chairs to the players, fits in 402 KB.
 
 > Bookings are simulated. No payment is taken and no ticket is issued.
 
@@ -19,14 +19,16 @@ No view here is a stored picture. All **186,595 seats** across 758 sections have
 
 | | |
 |---|---|
-| [![Upper deck behind home plate](docs/media/seat-upper.jpg)](https://miriview.pages.dev/#/v/jamsil/317/6-8) | [![Field level behind the plate](docs/media/seat-plate.jpg)](https://miriview.pages.dev/#/v/jamsil/110/5-8) |
-| [Jamsil 317, row 6: upper deck behind home](https://miriview.pages.dev/#/v/jamsil/317/6-8) | [Jamsil 110, row 5: right behind the plate, through the net](https://miriview.pages.dev/#/v/jamsil/110/5-8) |
-| [![First-base side, near the foul pole](docs/media/seat-pole.jpg)](https://miriview.pages.dev/#/v/jamsil/101/5-12) | [![Choosing a seat inside a section](docs/media/section.jpg)](https://miriview.pages.dev/#/v/jamsil/317) |
-| [Jamsil 101, row 5: far end of the first-base side](https://miriview.pages.dev/#/v/jamsil/101/5-12) | [Picking a seat: cyan ones are still open](https://miriview.pages.dev/#/v/jamsil/317) |
+| [![Upper deck behind home plate](docs/media/seat-upper.jpg)](https://miriview.pages.dev/#/v/jamsil/317/6-9) | [![Field level behind the plate](docs/media/seat-plate.jpg)](https://miriview.pages.dev/#/v/jamsil/110/5-5) |
+| [Jamsil 317, row 6: upper deck behind home](https://miriview.pages.dev/#/v/jamsil/317/6-9) | [Jamsil 110, row 5: right behind the plate, through the net](https://miriview.pages.dev/#/v/jamsil/110/5-5) |
+| [![First-base side, near the foul pole](docs/media/seat-pole.jpg)](https://miriview.pages.dev/#/v/jamsil/101/5-16) | [![Choosing a seat inside a section](docs/media/section.jpg)](https://miriview.pages.dev/#/v/jamsil/317) |
+| [Jamsil 101, row 5: far end of the first-base side](https://miriview.pages.dev/#/v/jamsil/101/5-16) | [Picking a seat: cyan ones are still open](https://miriview.pages.dev/#/v/jamsil/317) |
 | [![Gocheok Sky Dome](docs/media/gocheok.jpg)](https://miriview.pages.dev/#/v/gocheok) | [![Pentaport Rock Festival](docs/media/festival.jpg)](https://miriview.pages.dev/#/v/pentaport) |
 | [Gocheok Sky Dome, with the roof opened up](https://miriview.pages.dev/#/v/gocheok) | [Incheon Pentaport Rock Festival at night](https://miriview.pages.dev/#/v/pentaport) |
+| [![Two seats side by side](docs/media/compare.jpg)](https://miriview.pages.dev/#/v/jamsil/317/6-9) | [![The same seat by day and by night](docs/media/day-night.jpg)](https://miriview.pages.dev/#/v/jamsil/120/5-14) |
+| Two seats side by side: sections 120 and 317 | The same seat in section 120, by day and by night |
 
-The interface is in Korean. The path is always the same: whole venue → section → seat → book.
+The interface is in Korean. At a ballpark the path is always the same: whole venue → section → seat → book. At a festival you choose a ticket and a date instead of a seat.
 
 ## How it works
 
@@ -37,7 +39,7 @@ flowchart LR
     D["Venue data<br/>distances, tiers, prices"] --> M["Seat model<br/>758 sections, 186,595 seats"]
     M --> S["three.js scene<br/>stands, roof, lights, field"]
     M --> F["2D fallback<br/>no WebGL needed"]
-    M --> T["388 tests"]
+    M --> T["404 tests"]
     S --> V["Your seat's view"]
     V --> B["Simulated booking"]
     F --> B
@@ -48,6 +50,10 @@ Getting from "a 3D stadium" to "a place you could sit in" came down to a few dec
 **Light direction came before detail.** Night games are lit by a handful of towers, so every surface should agree on where the light comes from. The roof and upper deck hide those towers from parts of the stands. That shadow is computed once while the scene is built, one sample every two metres in about 50 ms, and the chairs, aisles, concrete and grass all read the same result.
 
 **We expected to need baked lighting, and measured that we didn't.** The Jamsil scene was exported to Blender and rendered with a path tracer as ground truth. Bounced light turned out to be 1.2% of the picture in the whole-park view, 4.2% in a section and 6.1% from a seat. What was wrong was the direct light on the opposite stand. Fixing a few constants did more than a lightmap would have.
+
+**One stage, two seats.** Comparing seats does not open a second 3D scene. The same stage draws each seat's view in turn into its own picture, so both are drawn under the same light.
+
+**Day loads on demand.** A 2 p.m. game opens in daylight, and games at 5 p.m. or later open under the lights. You can switch either way. The daylight scene is a separate file, fetched the first time it is needed. Gocheok, which is a dome, and the festivals have no switch.
 
 **The crowd came out.** Early versions filled the stands with thousands of spectators. At that size they read as pegs, and they hid the thing people came to see. Empty seats look calmer and make the available ones obvious.
 
@@ -82,23 +88,24 @@ It is not a photograph yet. The stands beyond the infield and the area around mo
 ```sh
 npm install
 npm run dev            # development server
-npm test               # 388 checks, no browser needed
+npm test               # 404 checks, no browser needed
 npm run build          # dist/
 npm run build:single   # dist-single/index.html, one file that opens without a server
 ```
 
-Any seat has a direct address: `#/v/<venue>/<section>/<row>-<seat>`, for example `#/v/jamsil/317/6-8`. Add `?2d=1` before the `#` to see the 2D fallback. `stage-dev.html` opens the 3D scene without the interface.
+Any seat has a direct address: `#/v/<venue>/<section>/<row>-<seat>`, for example `#/v/jamsil/317/6-9`. Add `?2d=1` before the `#` to see the 2D fallback. `stage-dev.html` opens the 3D scene without the interface.
 
 ```
 src/data/      venue data: ballparks.js, festivals.js
 src/model/     sections and seats, no 3D
 src/three/     the 3D stage and scenes, plus two packed model files
-src/ui/        panels, simulated checkout, bookings, 2D fallback
-src/app.js     address → state → screen and stage
+src/ui/        screens (React), loading screen, 2D fallback
+src/actions.js address and clicks → state
+src/link.js    state → stage
 test/          node --test
 ```
 
-Built with [three.js](https://threejs.org) and [Vite](https://vite.dev), and no UI framework. It has been tested in desktop Chromium and at phone sizes, but not yet on physical phones or in Safari. Code comments and commit messages are in Korean.
+Built with [three.js](https://threejs.org), [React](https://react.dev), [Astryx](https://www.npmjs.com/package/@astryxdesign/core) components, [Lucide](https://lucide.dev) icons and [Vite](https://vite.dev). It has been tested in desktop Chromium and at phone sizes, but not yet on physical phones or in Safari. Code comments and commit messages are in Korean.
 
 ## Data and credits
 
@@ -108,7 +115,8 @@ Built with [three.js](https://threejs.org) and [Vite](https://vite.dev), and no 
 - **Surroundings of Jamsil** come from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors. The derived data in `src/three/jamsil-around.js` is available under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
 - **Surface textures** are based on CC0 materials from [Poly Haven](https://polyhaven.com) (granular_concrete, concrete_floor_02, worn_mossy_plasterwall, dirty_concrete) and [ambientCG](https://ambientcg.com) (Plastic004, Plastic014B, Plastic018B).
 - **Player bodies** are based on CC0 data from [MakeHuman](https://static.makehumancommunity.org) and MPFB.
-- **Fonts**: Barlow Condensed, and Inter for the seat numbers, both under the SIL Open Font License.
+- **Fonts**: Miri Sans (a renamed subset of Pretendard with only the characters this app shows), Barlow Condensed, and Inter for the seat numbers, all under the SIL Open Font License.
+- **Interface**: Astryx components (MIT) and Lucide icons (ISC).
 
 ## License
 
@@ -118,6 +126,7 @@ The code and the models made for this project are released under the [MIT Licens
 
 | Version | Date | Summary |
 |---|---|---|
+| v0.3.0 | 2026-12-28 | A new interface built with React and Astryx components, two seats compared side by side, and a day and night switch: afternoon games now open in daylight |
 | v0.2.19 | 2026-12-28 | The code is now open source under the MIT License |
 | v0.2.18 | 2026-12-24 | On a phone held upright, home plate is now in view from every seat (it used to be off screen for about three quarters of the infield), and the view re-aims when the phone is turned or folded. The other eight ballparks sit in their own neighbourhood of avenues, car parks and woods |
 | v0.2.17 | 2026-12-24 | The other eight ballparks catch up with Jamsil from the seat: railings, dugouts, scoreboard frames and roof beams, plus players, umpires and coaches in the colours of the day's two teams. Seats beside the foul poles are fully in frame, and long seat names no longer run into the buttons on narrow windows |

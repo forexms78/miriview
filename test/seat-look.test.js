@@ -26,6 +26,56 @@ const kitFile = readFileSync(new URL('../src/three/kit.bin', import.meta.url));
 globalThis.fetch = async () => new Response(kitFile); // 장면이 읽는 것은 모형 묶음뿐이다
 const { buildScene } = await import('../src/three/ballpark-scene.js');
 
+test('짓다가 어느 단계에서 그만둬도 오류 없이 지금까지 만든 것을 다 버린다', async () => {
+  const m = buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil')), P = THREE.Object3D.prototype, add = P.add, gone = new Set(), put = new Set(), was = [];
+  P.add = function (...a) { put.add(this); return add.apply(this, a); };
+  for (const C of [THREE.BufferGeometry, THREE.Material]) { const f = C.prototype.dispose; was.push([C, f]); C.prototype.dispose = function () { gone.add(this); return f.call(this); }; }
+  try {
+    for (let stop = 1, done = false; !done; stop++) {
+      let n = 0;
+      put.clear(); gone.clear();
+      const sc = await buildScene(m, { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => ++n < stop });
+      if (sc) { sc.dispose(); done = true; }
+      const root = [...put].filter((o) => !o.parent).sort((a, b) => b.children.length - a.children.length)[0], left = [];
+      root?.traverse((o) => { if (o.geometry) for (const x of [o.geometry, o.material].flat()) if (!gone.has(x)) left.push(`${o.name || o.type} ${x.type}`); });
+      assert.deepEqual(left, [], `${stop}번째에서 그만둠`);
+      assert.ok(!done || stop > 5, `단계 ${stop}`);
+    }
+  } finally { P.add = add; for (const [C, f] of was) C.prototype.dispose = f; }
+});
+
+test('담장 거리 숫자는 글꼴이 늦게 실리면 다시 그린다', async () => {
+  let came;
+  document.fonts = { status: 'loading', ready: new Promise((res) => { came = res; }) };
+  try {
+    const sc = await buildScene(buildVenueModel(BALLPARKS.find((p) => p.id === 'jamsil')), { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true }), maps = [];
+    sc.group.traverse((o) => { if (o.name === 'fenceMark') maps.push(o.material.map); });
+    const was = maps.map((m) => m.version);
+    came();
+    await new Promise((res) => setTimeout(res, 20));
+    assert.ok(maps.length > 2 && maps.every((m, i) => m.version > was[i]), `${was} → ${maps.map((m) => m.version)}`);
+    sc.dispose();
+  } finally { delete document.fonts; }
+});
+
+test('구역 보기에서는 탑 램프가 번짐 문턱 밑으로 내려가고, 좌석과 전체 보기에서는 전과 같다', async () => {
+  for (const id of ['jamsil', 'gwangju']) {
+    const m = buildVenueModel(BALLPARKS.find((p) => p.id === id)), sc = await buildScene(m, { quality: 'high', signage: { title: 'LG 트윈스 vs 두산 베어스' }, step: async () => true }), top = {};
+    let lamp;
+    sc.group.traverse((o) => { if (/^floodlight_far\.lamp$|^lamp_panel$/.test(o.name)) lamp = o.material; });
+    for (const mode of ['overview', 'section', 'seat']) {
+      const s = m.sections.find((x) => x.kind === 'seats');
+      if (mode !== 'overview') sc.view(mode, { sectionId: s.id, row: 1, seat: 1 }, 1.6);
+      const { bloom } = sc.look(mode, true);
+      for (let k = 0; k < 200; k++) sc.update(0.016, k * 0.016, true);
+      top[mode] = [Math.max(...lamp.color.toArray()), bloom[2]];
+    }
+    assert.ok(top.section[0] < top.section[1] && top.section[0] > 1, `${id} ${top.section}`);
+    assert.deepEqual([top.overview[0], top.seat[0]].map((v) => +v.toFixed(2)), [6.48, 12.96], id);
+    sc.dispose();
+  }
+});
+
 for (const id of ['jamsil', 'gocheok']) {
   test(`가림이 끼워지고 세 보기의 빛 색이 같다 ${id}`, async () => {
     const m = buildVenueModel(BALLPARKS.find((p) => p.id === id));
@@ -1040,14 +1090,16 @@ test('아홉 구장 내야의 어느 줄에 앉아도 홈플레이트가 화면 
       if (home.applyMatrix4(cam.matrixWorldInverse).z < 0) { const y = 0.5 - home.applyMatrix4(cam.projectionMatrix).y / 2; if (y > 0.77 && Math.abs(home.x) < 1) low.push(`${s.id} ${row + 1}열 ${y.toFixed(2)}`); }
     }
     assert.deepEqual(low, [], id);
-    // 세로 휴대폰: 외야까지 모든 구역의 양 끝자리에서 홈이 화면 안(반폭의 85%)에 있다
-    const tall = new THREE.PerspectiveCamera(58, 390 / 844, 0.1, 5000), out = [];
-    for (const s of m.sections) if (s.kind === 'seats') for (const row of [0, s.rows.length - 1]) for (const seat of [0, s.rows[row] - 1]) {
-      const v = sc.view('seat', { sectionId: s.id, row, seat }, 390 / 844);
-      tall.fov = v.fov; tall.updateProjectionMatrix(); tall.position.set(...v.position); tall.lookAt(...v.target); tall.updateMatrixWorld();
-      const home = new THREE.Vector3().project(tall); if (home.z > 1 || Math.abs(home.x) > 0.85 || home.y < -0.6) out.push(`${s.id} ${row + 1}열 ${home.x.toFixed(2)} ${home.y.toFixed(2)}`);
+    // 세로 휴대폰: 외야까지 모든 구역의 양 끝자리에서 홈이 화면 안(반폭의 85%)에 있다. 아래 판(220px)이 열리면 그 위에 남은 네모 안에
+    for (const h of [844, 844 - 220]) {
+      const tall = new THREE.PerspectiveCamera(58, 390 / h, 0.1, 5000), out = [];
+      for (const s of m.sections) if (s.kind === 'seats') for (const row of [0, s.rows.length - 1]) for (const seat of [0, s.rows[row] - 1]) {
+        const v = sc.view('seat', { sectionId: s.id, row, seat }, 390 / h);
+        tall.fov = v.fov; tall.updateProjectionMatrix(); tall.position.set(...v.position); tall.lookAt(...v.target); tall.updateMatrixWorld();
+        const home = new THREE.Vector3().project(tall); if (home.z > 1 || Math.abs(home.x) > 0.85 || home.y < -0.6) out.push(`${s.id} ${row + 1}열 ${home.x.toFixed(2)} ${home.y.toFixed(2)}`);
+      }
+      assert.deepEqual(out, [], `${id} ${h}`);
     }
-    assert.deepEqual(out, [], id);
     sc.dispose();
   }
 });
