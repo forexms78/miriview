@@ -141,6 +141,6 @@ button { white-space: nowrap; font-family: inherit; }
 .lens .cell.s1 { background: var(--fill-2); }
 .lens .panel .astryx-button[data-variant="primary"] { background: var(--cta); color: var(--cta-ink); box-shadow: var(--cta-rim); }
 .lens .panel .astryx-button[data-variant="primary"]:not([aria-disabled]):hover { background: var(--cta-over); } .lens .panel .astryx-button[data-variant="primary"]:not([aria-disabled]):active { background: var(--cta-press); }
-.lens :is(.compare, .half, .half-info) { background: transparent; animation: none; } .lens .half canvas { opacity: 0; } .pair .under { visibility: hidden; }
-.lens:not(.pair) .compare { visibility: hidden; } .lens:not(.pair) .half-wait { visibility: visible; }
+.lens :is(.compare, .half, .half-info) { background: transparent; animation: none; } .lens .half canvas { opacity: 0; } .split .under { visibility: hidden; }
+.lens:not(.split) .compare { visibility: hidden; } .lens:not(.split) .half-wait { visibility: visible; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; } }

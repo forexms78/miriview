@@ -498,24 +498,35 @@ test('자리 비교(still): 담은 화소가 메모리에 쌓이지 않는다', 
   assert.ok(now - was < 8, `${was.toFixed(0)} → ${now.toFixed(0)}MB`); // 한 장이 2.6MB
 });
 
-test('자리 비교(setPair): 장면은 쉰 채 유리만 그리다 다 움직이면 멈추고, 닫으면 가려진 무대는 그리지 않는다', async () => {
-  const { stage, st, canvas } = open(), rest = (ms) => new Promise((res) => setTimeout(res, ms)), at = { x: 0, y: 0, w: 720, h: 900 };
-  let left = 0, frames = 0;
+test('자리 비교(setPair): 장면은 쉰 채 유리만 그리다 다 움직이면 멈추고, 닫으면 가려진 무대는 그리지 않는다', async (t) => {
+  const media = [], ask = globalThis.matchMedia;
+  globalThis.matchMedia = () => (media.push(ask()), media.at(-1));
+  t.after(() => { globalThis.matchMedia = ask; });
+  const { stage, st, canvas } = open(), rest = (ms) => new Promise((res) => setTimeout(res, ms));
+  let left = 0, frames = 0, asked = 0;
+  const pic = () => Object.assign(element(), { getBoundingClientRect: () => { asked++; return { x: 0, y: 0, width: 720, height: 900 }; } });
   const skin = { box: new Float32Array(32), how: new Float32Array(24), mark: new Float32Array(16), markHow: new Float32Array(8), get moving() { return left > 0; }, step() { left--; } };
   await stage.setVenue(jamsil, {});
   stage.setGlass(skin);
   while (!stage.state.settled) await rest(20);
   stage.setShown(false);
   stage.on('frame', () => frames++);
-  const put = async (n) => { left = 5; stage.setPair(n && Array.from({ length: n }, () => ({ el: element(), ...at }))); await rest(80); };
+  const put = async (n) => { left = 5; stage.setPair(n === null ? n : Array.from({ length: n }, pic)); await rest(80); };
+  canvas.getBoundingClientRect = pic().getBoundingClientRect;
+  await put(0);
+  assert.deepEqual([left, frames], [0, 0]); // 두 그림을 담는 동안에도 유리는 지금 장면 위에서 움직인다
   await put(2);
   const draws = st.draws;
   assert.equal(left, 0); // 다 움직일 때까지 그렸다
   await rest(60);
   assert.deepEqual([st.draws, frames], [draws, 0]); // 그 뒤로는 쉰다. 장면은 한 번도 그리지 않았다
-  canvas.clientWidth -= 100;
-  canvas.resized();
-  assert.ok(st.draws > draws && !frames, '창 크기를 바꾸면 캔버스가 지워진다 — 그 자리에서 있던 그림을 다시 깔아야 한다');
+  // 창 크기나 화소 비율을 바꾸면 캔버스가 지워진다 — 그 자리에서, 새로 잰 자리에 있던 그림을 다시 깐다
+  for (const change of [() => { canvas.clientWidth -= 100; canvas.resized(); }, () => media.at(-1).fire('change')]) {
+    const was = st.draws;
+    asked = 0;
+    change();
+    assert.ok(st.draws > was && asked === 2 && !frames);
+  }
   await put(null);
   assert.equal(left, 5);
 });

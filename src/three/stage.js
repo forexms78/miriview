@@ -230,13 +230,16 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     u.opacity.value = 1;
     m.blending = THREE.NoBlending;
   }
-  function crossfade() {
-    if (reducedMotion || !shown || lost || avg.width !== canvas.width || avg.height !== canvas.height) return;
+  const crossfade = () => { if (!reducedMotion && shown && keep()) fadeAt = 0; };
+  // 지금 화면의 그림을 old 에 뜬다. 뜰 것이 없으면 false
+  function keep() {
+    if (lost || avg.width !== canvas.width || avg.height !== canvas.height) return false;
     old.setSize(avg.width, avg.height);
     renderer.setRenderTarget(old);
     blit.render(renderer);
     renderer.setRenderTarget(null);
-    fadeAt = 0;
+    fadeAt = null;
+    return true;
   }
   grade.render = (r, write, read) => {
     avg.setSize((pic ?? canvas).width, (pic ?? canvas).height);
@@ -275,15 +278,23 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     renderer.clear();
     renderer.setClearColor(0);
     renderer.autoClear = false;
-    for (const { map, x, y, w, h } of pair) {
-      avg.viewport.set(x * k, canvas.height - (y + h) * k, w * k, h * k);
+    for (const map of pair) {
+      // 창을 끄는 동안에도 칸을 따라간다 — 새 크기의 그림이 올 때까지 비율은 그대로 두고 칸을 채운다(넘치는 데는 자른다)
+      const { x, y, width: w, height: h } = (map === old.texture ? canvas : map.image).getBoundingClientRect(), at = [x * k, canvas.height - (y + h) * k, w * k, h * k], fill = Math.max(at[2] / map.image.width, at[3] / map.image.height), W = map.image.width * fill, H = map.image.height * fill;
+      avg.scissor.set(...at);
+      avg.scissorTest = true;
+      avg.viewport.set(at[0] + (at[2] - W) / 2, at[1] + (at[3] - H) / 2, W, H);
       renderer.setRenderTarget(avg);
       blit.material.uniforms.tDiffuse.value = map;
       blit.render(renderer);
     }
     blit.material.uniforms.tDiffuse.value = avg.texture;
     avg.viewport.set(0, 0, canvas.width, canvas.height);
+    avg.scissorTest = false;
     renderer.autoClear = true;
+  }
+  function dropPair() {
+    for (const map of pair ?? []) if (map === old.texture) old.setSize(1, 1); else map.dispose();
   }
   function glaze() {
     if (!skin || raf || veilRaf || lost || !(shown || pair)) return;
@@ -826,20 +837,20 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   }
   // 크기를 바꾸면 캔버스가 지워진다. 이 알림은 그리기 차례가 지난 뒤에 와서 다음 장을 기다리면 빈 화면이 나간다 — 바로 한 장 그린다
   const moved = () => Math.max(1, canvas.clientWidth) !== width || Math.max(1, canvas.clientHeight) !== height;
-  const ro = new ResizeObserver(() => {
-    const cleared = moved();
-    if (cleared) resize();
+  function refit() {
+    resize();
     wake();
-    if (cleared && pair) return veil(); // 비교 중에는 장면이 쉰다 — 새 크기의 그림이 올 때까지 있던 그림을 깐다
-    if (!cleared || !raf) return;
+    if (pair) return veil(); // 비교 중에는 장면이 쉰다 — 새 크기의 그림이 올 때까지 있던 그림을 깐다
+    if (!raf) return;
     stop();
     frame(performance.now());
-  });
+  }
+  const ro = new ResizeObserver(() => (moved() ? refit() : wake()));
   ro.observe(canvas);
   resize();
   // 창을 다른 모니터로 옮기면 크기는 그대로고 화소 밀도만 바뀐다 — 크기 관찰자가 안 울리니 밀도 질의로 듣는다(한 번 울리면 새 밀도로 다시 건다)
   let dprQuery = null;
-  const onDpr = () => { watchDpr(); resize(); wake(); };
+  const onDpr = () => { watchDpr(); refit(); };
   const watchDpr = () => { dprQuery = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`); dprQuery.addEventListener('change', onDpr, { once: true }); };
   watchDpr();
 
@@ -1240,10 +1251,14 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     // 유리 메뉴: 켜면(ui/glass.js 의 createSkin) 장마다 자리를 재어 얹고, null 이면 걷는다. glaze 는 메뉴의 모양이 바뀌었다는 알림 — 멈춘 화면이면 유리만 다시 그린다
     setGlass(next) { skin = next; wake(); },
     glaze,
-    // 자리 비교: 장면 대신 2D 캔버스들(still 이 담은 것, { el, x, y, w, h } — CSS px)을 깔고 그 위에 유리를 얹는다. null 이면 장면으로 돌아간다
+    // 자리 비교: 장면 대신 2D 캔버스들(still 이 담은 것)을 화면에 놓인 자리대로 깔고 그 위에 유리를 얹는다. 빈 목록이면 아직 담는 중 — 지금 장면(이미 깐 것이 있으면 그것)을 붙들어 둔다. null 이면 장면으로 돌아간다
     setPair(list) {
-      for (const p of pair ?? []) p.map.dispose();
-      pair = list?.map(({ el, ...at }) => ({ ...at, map: Object.assign(new THREE.CanvasTexture(el), { minFilter: THREE.LinearFilter, generateMipmaps: false }) })) ?? null;
+      if (list && !list.length) {
+        if (!pair && keep()) pair = [old.texture];
+        return glaze();
+      }
+      dropPair();
+      pair = list?.map((el) => Object.assign(new THREE.CanvasTexture(el), { minFilter: THREE.LinearFilter, generateMipmaps: false })) ?? null;
       glaze();
     },
 
@@ -1276,7 +1291,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       quiet(() => gtao?.dispose());
       quiet(() => bloom.dispose());
       quiet(() => grade.dispose());
-      quiet(() => { glass.dispose(); for (const p of pair ?? []) p.map.dispose(); });
+      quiet(() => { glass.dispose(); dropPair(); });
       quiet(() => { avg.dispose(); old.dispose(); blit.material.dispose(); blit.dispose(); });
       quiet(() => composer.dispose());
       quiet(() => renderer.dispose());

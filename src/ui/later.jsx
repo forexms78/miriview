@@ -157,7 +157,7 @@ export const OrderRows = ({ sel }) => (
 // ---- 자리 비교 ----
 export function Compare() {
   const s = useApp(), list = others(), i = Math.min(s.cmp, Math.max(0, list.length - 1)), b = list[i], step = (d) => set({ cmp: (i + d + list.length) % list.length });
-  useLayoutEffect(() => () => { stage?.still?.(null); showPair(false); }, []); // 닫으면 밀린 그림도 거둔다
+  useLayoutEffect(() => { showPair(); return () => { stage?.still?.(null); showPair(false); }; }, []); // 닫으면 밀린 그림도 거둔다
   return (
     <section className="compare" aria-label="자리 비교">
       <Half r={hereSeat()} />

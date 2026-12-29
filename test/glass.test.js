@@ -1,6 +1,7 @@
 // 유리 메뉴의 움직임 셈
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { Drop, createSkin } from '../src/ui/glass.js';
 
 test('유리 조각의 스프링 — 1.3초 안에 끝자리에 딱 서고, 장이 듬성해도 튀지 않는다', () => {
@@ -44,7 +45,7 @@ test('자리 비교 — 둘째 상자는 판에서 갈라져 나와 판으로 �
   const panel = el(1000, 620, 384, 256), corner = el(24, 832, 44, 44), boxes = [el(24, 780, 420, 96), el(746, 780, 420, 96)];
   let open = false;
   globalThis.innerHeight = 900;
-  globalThis.document = { querySelector: (s) => (s === '.panel' ? panel : s === '.screen' ? el(0, 0, 1, 1) : null), querySelectorAll: (s) => (s === '.corner button' ? [corner] : s === '.pair .half-info' && open ? boxes : []) };
+  globalThis.document = { querySelector: (s) => (s === '.panel' ? panel : s === '.screen' ? el(0, 0, 1, 1) : null), querySelectorAll: (s) => (s === '.corner button' ? [corner] : s === '.split .half-info' && open ? boxes : []) };
   t.after(() => { delete globalThis.document; delete globalThis.innerHeight; });
   const skin = createSkin(false), at = (i) => [...skin.box.slice(i * 4, i * 4 + 4)], run = () => { for (let i = 0; i < 90; i++) { skin.step(0.016); const f = at(4); if (f[2]) assert.ok(Math.hypot(f[0] - 46, f[1] - 854) < 0.5, '전체 화면 단추가 옮겨 갔다'); } assert.equal(skin.moving, false); };
   run();
@@ -57,4 +58,11 @@ test('자리 비교 — 둘째 상자는 판에서 갈라져 나와 판으로 �
   open = false;
   run();
   assert.deepEqual([at(0), at(4)[2], at(6)[2]], [[1192, 748, 192, 128], 22, 0]);
+});
+
+test('body 에 붙이는 상태 이름은 부품의 배치에 쓰는 이름과 겹치지 않는다 — 겹치면 알림까지 그 배치를 따른다', () => {
+  const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'), css = read('styles/app.css').replace(/\/\*.*?\*\//gs, '');
+  const names = ['link.js', 'ui/View.jsx'].flatMap((f) => [...read(f).matchAll(/body\.classList\.toggle\('([^']+)'/g)].map((m) => m[1]));
+  assert.ok(names.includes('split'));
+  for (const n of names) assert.doesNotMatch(css, new RegExp(`(^|[\\s},])\\.${n}\\s*[{>,]`), n);
 });

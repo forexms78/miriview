@@ -72,7 +72,7 @@
  * @property {()=>void} resetLook
  * @property {(on:boolean)=>void} [setShown]   캔버스가 화면에 조금이라도 보이는가. false 면 그리기를 쉰다(3D 만)
  * @property {(skin:Object|null)=>void} [setGlass]   메뉴를 유리로 그린다(ui/glass.js 의 createSkin). null 이면 걷는다(3D 만)
- * @property {(list:{el:HTMLCanvasElement,x:number,y:number,w:number,h:number}[]|null)=>void} [setPair]   자리 비교 — 장면 대신 still 이 담은 그림들을 깔고 유리를 얹는다(CSS px). null 이면 장면으로(3D 만)
+ * @property {(list:HTMLCanvasElement[]|null)=>void} [setPair]   자리 비교 — 장면 대신 still 이 담은 그림들을 놓인 자리대로 깔고 유리를 얹는다. 빈 목록이면 지금 장면을 붙들어 두고, null 이면 장면으로(3D 만)
  * @property {()=>void} [glaze]   메뉴의 모양이 바뀌었다 — 화면이 멈춰 있으면 유리만 다시 그린다(3D 만)
  * @property {(at:{sectionId:string,row:number,seat:number}|null, canvas?:HTMLCanvasElement)=>Promise<boolean>} [still]   그 자리의 시야를 화면 크기가 잡힌 2D 캔버스에 한 장 담는다(화면은 그대로, 부른 차례로). 다 담으면 true, 못 담았거나 거두었으면 false. null 이면 남은 것을 거둔다(3D 만)
  * @property {(type:StageEventType, cb:Function)=>(()=>void)} on            해제 함수를 돌려준다

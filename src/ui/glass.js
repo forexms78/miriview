@@ -30,7 +30,7 @@ export function createSkin(calm) {
     box: new Float32Array(SHAPES * 4), how: new Float32Array(SHAPES * 3), mark: new Float32Array(MARKS * 8), markHow: new Float32Array(MARKS * 4), moving: false,
     // 지금 자리를 재고 dt(초)만큼 다가간다
     step(dt) {
-      const panel = $('.panel'), two = all('.pair .half-info'), other = two.length > 1 ? two[0] : null; // 자리 비교 — 판이 두 정보 상자로 갈라진다
+      const panel = $('.panel'), two = all('.split .half-info'), other = two.length > 1 ? two[0] : null; // 자리 비교 — 판이 두 정보 상자로 갈라진다
       const main = rect(two.at(-1) ?? panel, !two.length && panel?.getBoundingClientRect().bottom >= innerHeight - 1 ? 40 : 0); // 아래 판은 바닥 밖까지 이어 아래쪽 테가 보이지 않게
       if (!main) return;
       for (const el of touched) if (!el.isConnected) touched.delete(el);
