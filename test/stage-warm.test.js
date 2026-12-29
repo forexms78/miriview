@@ -511,10 +511,14 @@ test('자리 비교(setPair): 장면은 쉰 채 유리만 그리다 다 움직�
   while (!stage.state.settled) await rest(20);
   stage.setShown(false);
   stage.on('frame', () => frames++);
-  const put = async (n) => { left = 5; stage.setPair(n === null ? n : Array.from({ length: n }, pic)); await rest(80); };
+  const put = async (n) => { left = 5; stage.setPair(Number.isInteger(n) ? Array.from({ length: n }, pic) : n); await rest(80); };
   canvas.getBoundingClientRect = pic().getBoundingClientRect;
-  await put(0);
+  await put(false);
   assert.deepEqual([left, frames], [0, 0]); // 두 그림을 담는 동안에도 유리는 지금 장면 위에서 움직인다
+  assert.ok(asked); // 붙든 장면을 캔버스 자리에 깐다
+  asked = 0;
+  await put(0);
+  assert.deepEqual([left, asked], [0, 0]); // 둘 다 못 담았으면 붙든 장면도 걷는다(어두운 바탕)
   await put(2);
   const draws = st.draws;
   assert.equal(left, 0); // 다 움직일 때까지 그렸다

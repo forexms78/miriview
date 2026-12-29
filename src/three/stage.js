@@ -1251,9 +1251,9 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     // 유리 메뉴: 켜면(ui/glass.js 의 createSkin) 장마다 자리를 재어 얹고, null 이면 걷는다. glaze 는 메뉴의 모양이 바뀌었다는 알림 — 멈춘 화면이면 유리만 다시 그린다
     setGlass(next) { skin = next; wake(); },
     glaze,
-    // 자리 비교: 장면 대신 2D 캔버스들(still 이 담은 것)을 화면에 놓인 자리대로 깔고 그 위에 유리를 얹는다. 빈 목록이면 아직 담는 중 — 지금 장면(이미 깐 것이 있으면 그것)을 붙들어 둔다. null 이면 장면으로 돌아간다
+    // 자리 비교: 장면 대신 2D 캔버스들(still 이 담은 것)을 화면에 놓인 자리대로 깔고 그 위에 유리를 얹는다. false 면 아직 담는 중 — 지금 장면(이미 깐 것이 있으면 그것)을 붙들어 둔다. 빈 목록은 다 못 담은 것이라 어두운 바탕만 남는다. null 이면 장면으로 돌아간다
     setPair(list) {
-      if (list && !list.length) {
+      if (list === false) {
         if (!pair && keep()) pair = [old.texture];
         return glaze();
       }
