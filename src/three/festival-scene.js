@@ -1440,7 +1440,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
         for (let u = 22; u < 520; u += 22) for (const v of [-5, 5]) lamp(gx + dx * u - dz * v, gz + dz * u + dx * v, WARM.clone().lerp(WHITE, 0.5), 0.9, 8);
       }
       for (let i = 0; i < 900; i++) {
-        // 뭍의 마을 불빛(무리 지어). 물에 비친 것은 진짜 반사(mirror.js)가 낸다
+        // 뭍의 마을 불빛(무리 지어). 물에 비친 것은 반사(mirror.js)가 내고, 반사가 없는 low 에는 없다(그려 넣던 줄은 휴대폰에서 눕히고 돌려 봐도 보이지 않아 지웠다)
         const bk = banks[rnd() < 0.6 ? 0 : 1], t = (rnd() * 2 - 1) * 800, deep = 8 + rnd() * rnd() * 300;
         if (Math.sin(t * 0.011 + bk[0] * 2) < -0.3 && rnd() < 0.8) continue;
         const [bx, bz] = bankAt([bk[0], bk[1] + deep], t);
@@ -1766,7 +1766,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
   //               둘레 바닥은 바탕 그림이 그대로 면의 색이 되고 그 절반은 스스로 빛난다(그려 넣은 가로등·도시 빛이 그늘에서도 남게)
   // 물대포를 쏘는 물 축제(S2O)의 젖는 바닥: 메인 무대 앞 [가운데 x, z, 반지름]. 반사는 젖은 바닥이나 물이 있는 곳만 그린다
   const wetAt = model.id === 's2o' ? new THREE.Vector3(main.pos[0] + main.f[0] * main.width * 0.7, main.pos[1] + main.f[1] * main.width * 0.7, main.width * 0.75) : null;
-  const mir = wetAt || (!low && surround === 'river') ? createMirror(0.34, low ? 2 : 4) : null; // 리조트 호수와 휴대폰의 강(거의 바로 위에서 내려다본다)은 켜도 그림이 같아 뺐다
+  const mir = wetAt || (!low && surround === 'river') ? createMirror(0.34, low ? 2 : 4) : null; // 리조트 호수와 low 의 강은 처음 보이는 전체 보기에서 켜도 그림이 같아 뺐다
   const groundMat = (map, light, gain, amb, wet = 0, mask = null, over = null, water = null) => {
     const m = new THREE.MeshStandardMaterial({ map, roughness: 0.95, metalness: 0, transparent: !!mask });
     m.uniforms = { light: { value: light }, detail: { value: detail }, gain: { value: gain }, amb: { value: amb }, wet: { value: wet }, mask: { value: mask }, over: { value: over }, water: { value: water }, lum0: { value: 1 }, wetAt: { value: wetAt }, ...mir?.uniforms }; // dispose 가 여기 든 그림까지 버린다
@@ -2926,7 +2926,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
     return null;
   };
 
-  // 반사에 담는 것: 등 · 불빛 점 · 빛줄기와 무대 효과 · 화면 · 무대 몸체. 관객과 관객이 든 불빛은 비싸거나 떠 보여 뺀다
+  // 반사에 담는 것: 등 · 불빛 점 · 빛줄기와 무대 효과 · 화면 · 무대 몸체. 관객과 관객이 든 불빛은 비싸거나 떠 보여 빼고, 트러스는 가늘어 넣어도 바닥 그림이 같아 뺀다
   if (mir) group.traverse((o) => { if (o.isLight || (o.isPoints && o !== bandM && o !== phoneM) || o.name.startsWith('fx-') || [mats3.solid, mats3.lit, mats3.screen].includes(o.material)) mir.seen(o); });
   return {
     group,

@@ -9,7 +9,7 @@ test('비친 눈이 찍은 자리는 비친 점의 화면 자리를 가로로 �
   camera.position.set(3, 1.6, 40);
   camera.lookAt(-6, 5, 0);
   let eye;
-  const renderer = { shadowMap: { needsUpdate: true }, getDrawingBufferSize: (v) => v.set(1440, 900), getRenderTarget: () => null, setRenderTarget() {}, render(_, e) { eye = e; assert.equal(this.shadowMap.needsUpdate, false); } };
+  const renderer = { shadowMap: { needsUpdate: true }, getDrawingBufferSize: (v) => v.set(1440, 900), getRenderTarget: () => null, setRenderTarget() {}, render(_, e) { eye = e; assert.equal(this.shadowMap.needsUpdate, false); assert.equal(vh.value, Math.ceil(900 * 0.34)); } };
   const mirror = createMirror(0.34, 4), vh = { value: 900 };
   for (const shift of [0, 190]) {
     camera.setViewOffset(1440, 900, shift, -30, 1440, 900);

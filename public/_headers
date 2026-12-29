@@ -1,2 +1,7 @@
 /*
   X-Robots-Tag: noindex
+
+# 서버는 내용 종류를 모르는 파일(.bin)을 압축하지 않는다 — 압축하는 종류로 보낸다(의자 모형 196KB → 66KB)
+/assets/*.bin
+  ! Content-Type
+  Content-Type: application/wasm
