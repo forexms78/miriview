@@ -95,6 +95,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { CopyShader } from 'three/addons/shaders/CopyShader.js';
+import { createGlass } from './glass.js';
 import { buildScene as buildBallpark } from './ballpark-scene.js';
 import { buildScene as buildFestival } from './festival-scene.js';
 
@@ -206,31 +207,52 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   composer.addPass(grade);
   // 멈춘 화면 다듬기: 순환을 끄기 전 마지막 한 장을, 카메라만 화소 하나 안에서 옮긴 SHOTS 장의 평균으로 바꾼다(가는 줄의 끊김 · 튀는 점). shot 0 은 평소, 1~SHOTS 는 겹치는 중. 휴대폰은 한 장 그대로
   const SHOTS = low ? 1 : 10;
-  let shot = 0, avg = null, blit = null, pic = null; // pic: still 이 화면 대신 담는 대상
+  // 늘 avg 에 담았다가 화면에 내고, 유리(skin)는 그때 얹는다 — 평균에는 유리가 섞이지 않는다
+  let shot = 0, pic = null, skin = null; // pic: still 이 화면 대신 담는 대상
+  const avg = new THREE.WebGLRenderTarget(1, 1, { type: low ? THREE.UnsignedByteType : THREE.HalfFloatType, depthBuffer: false }), glass = createGlass(renderer);
+  const blit = new FullScreenQuad(new THREE.ShaderMaterial({ ...CopyShader, uniforms: { tDiffuse: { value: avg.texture }, opacity: { value: 1 } }, toneMapped: false }));
   const paint = grade.render.bind(grade), mat = grade.material;
-  if (!low) {
-    avg = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
-    blit = new FullScreenQuad(new THREE.ShaderMaterial({ ...CopyShader, uniforms: { tDiffuse: { value: avg.texture }, opacity: { value: 1 } }, toneMapped: false }));
-  }
   grade.render = (r, write, read) => {
-    if (!shot || low) { if (pic) grade.renderToScreen = false; return paint(r, pic ?? write, read); }
     avg.setSize((pic ?? canvas).width, (pic ?? canvas).height);
-    grade.uniforms.part.value = 1 / shot; // 앞 장들 위에 이만큼 얹으면 늘 지금까지의 평균이다
-    mat.blending = THREE.NormalBlending;
-    grade.renderToScreen = r.autoClear = false;
+    grade.uniforms.part.value = 1 / (shot || 1); // 앞 장들 위에 이만큼 얹으면 늘 지금까지의 평균이다
+    if (shot > 1) mat.blending = THREE.NormalBlending;
+    r.autoClear = shot < 2; // 겹칠 때만 앞의 것을 남긴다 — 지우고 시작하면 큰 그림을 도로 읽어 들이지 않는다
+    grade.renderToScreen = false;
     paint(r, avg, read);
     r.autoClear = true;
     mat.blending = THREE.NoBlending;
     grade.uniforms.part.value = 1;
+    if (skin && !pic) return veil();
     r.setRenderTarget(pic);
     blit.render(r);
   };
+  // 유리 한 장. 화면이 멈춰 있을 때 메뉴가 움직이면 장면은 그대로 두고 이것만 다시 그리고, 다 움직이면 다시 쉰다
+  let veilRaf = 0, veilAt = 0;
+  function veil() {
+    const now = performance.now();
+    skin.step(Math.min(0.05, (now - veilAt) / 1000));
+    veilAt = now;
+    glass.draw(avg.texture, width, height, skin, blit);
+  }
+  function glaze() {
+    if (!skin || raf || veilRaf || lost || !shown) return;
+    if (avg.width !== canvas.width || avg.height !== canvas.height) return wake(); // 담아 둔 그림이 없다
+    veilAt = performance.now();
+    veilRaf = requestAnimationFrame(function again() {
+      veilRaf = 0;
+      if (!skin || raf || lost || !shown) return;
+      veil();
+      if (skin.moving) veilRaf = requestAnimationFrame(again);
+    });
+  }
   // 후처리 셰이더는 여기서 한꺼번에 짓기 시작한다 — 처음 그릴 때 지으면 하나 짓고 기다리기를 되풀이해, 처음 여는 사람의 화면이 0.5초 굳는다
   const flat = new THREE.PlaneGeometry().deleteAttribute('normal'), passes = new THREE.Scene(); // 패스가 쓰는 판에는 법선이 없다(있으면 다른 셰이더가 된다)
   for (const p of [gtao, bloom]) for (const m of Object.values(p ?? {}).flat()) if (m?.isMaterial && m !== gtao?.normalMaterial) passes.add(new THREE.Mesh(flat, m));
   compileIn(composer.renderTarget1, passes);
-  compileIn(null, new THREE.Mesh(flat, grade.material)); // 화면에 바로 그리는 마지막 패스는 나가는 색 공간이 달라 셰이더도 다르다
-  if (blit) { compileIn(avg, new THREE.Mesh(flat, grade.material)); compileIn(null, new THREE.Mesh(flat, blit.material)); }
+  compileIn(avg, new THREE.Mesh(flat, grade.material));
+  compileIn(null, new THREE.Mesh(flat, blit.material)); // 화면에 바로 그리는 것은 나가는 색 공간이 달라 셰이더도 다르다
+  for (const m of glass.inner) compileIn(avg, new THREE.Mesh(flat, m));
+  compileIn(null, new THREE.Mesh(flat, glass.outer));
   function compileIn(target, what, into) {
     const rt = renderer.getRenderTarget();
     renderer.setRenderTarget(target);
@@ -859,6 +881,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     camera.updateProjectionMatrix();
     if (sc) compose(dt); // 첫 구장이 서기 전에는 그릴 것이 없다(기다리는 화면이 덮고 있다)
     if (shot < 2) emit('frame');
+    if (!raf && skin?.moving) glaze();
   }
   function nudge(w, h, pr, { x, y }) {
     const j = (shot * 7 + 8) % SHOTS, at = (i) => ((i + 0.5) / SHOTS - 0.5) / pr; // 가운데 가까이에서 시작해 가로·세로를 고르게 한 번씩 — 다 더하면 치우침이 0
@@ -1148,6 +1171,10 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       if (on) wake(); else stop();
     },
 
+    // 유리 메뉴: 켜면(ui/glass.js 의 createSkin) 장마다 자리를 재어 얹고, null 이면 걷는다. glaze 는 메뉴의 모양이 바뀌었다는 알림 — 멈춘 화면이면 유리만 다시 그린다
+    setGlass(next) { skin = next; wake(); },
+    glaze,
+
     wake, // 앱이 프레임에 맞춰 옮기는 것(떠 있는 라벨)을 바꿨을 때
 
     dispose() {
@@ -1177,7 +1204,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       quiet(() => gtao?.dispose());
       quiet(() => bloom.dispose());
       quiet(() => grade.dispose());
-      quiet(() => { avg?.dispose(); blit?.material.dispose(); blit?.dispose(); });
+      quiet(() => glass.dispose());
+      quiet(() => { avg.dispose(); blit.material.dispose(); blit.dispose(); });
       quiet(() => composer.dispose());
       quiet(() => renderer.dispose());
       quiet(() => renderer.forceContextLoss()); // 컨텍스트를 버려야 그래픽 메모리가 바로 풀린다(위 정리만으로는 캔버스가 쥐고 있다)

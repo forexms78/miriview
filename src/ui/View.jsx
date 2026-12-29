@@ -11,7 +11,7 @@ import { state, set, subscribe, total } from '../store.js';
 import { go } from '../router.js';
 import { VENUES, venueById, won, num, dayRange, seatText, whereText, listed, hasLight, eventText } from './common.js';
 import { back, summary, seatStates, cartHere, qtyOf, isFest, orderNow, hereSeat, inCart, homeDist, goVenue, neighbor, toggleSeat, pickSeat, pay, cancelOrder, say } from '../actions.js';
-import { stage, makeStage, insets, placeLabel } from '../link.js';
+import { stage, makeStage, insets, placeLabel, setLens } from '../link.js';
 
 // 나눠 받는 조각 — 첫 장이 뜨면 미리 받아 둔다. 그 조각만 쓰는 스타일(later.css)은 빌드가 index.html 에 걸어 둔 줄에 있다
 let got = null, mod = null, lost = false;
@@ -55,6 +55,7 @@ export const useApp = () => { useSyncExternalStore(subscribe, () => ver); return
 // 판이 아래에 붙는 화면(app.css 와 같은 조건) — 눕힌 휴대폰은 옆에 둔다
 const media = (q) => { const m = matchMedia(q), sub = (f) => { m.addEventListener('change', f); return () => m.removeEventListener('change', f); }; return () => useSyncExternalStore(sub, () => m.matches); };
 const useNarrow = media('(max-width: 640px), (max-width: 900px) and (min-height: 521px)');
+const useSolid = media('(forced-colors: active), (prefers-reduced-transparency: reduce)'); // 유리 대신 짙은 카드를 바라는 사람
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 export const Lucide = (I, size = 20) => <I size={size} strokeWidth={2} aria-hidden="true" />;
@@ -62,7 +63,7 @@ export const Est = ({ on }) => (on ? <small className="est">예상</small> : nul
 const Title = ({ children }) => <h2 className="title" tabIndex={-1}>{children}</h2>;
 
 export function View() {
-  const s = useApp(), narrow = useNarrow(), v = panelView(s);
+  const s = useApp(), narrow = useNarrow(), solid = useSolid(), v = panelView(s);
   const panel = useRef(null), body = useRef(null), held = useRef(null), turned = useRef({ at: -1e9 }); // held: 판에서 마지막으로 초점을 가졌던 것 · turned: 바뀐 때와, 아래 단추만 바뀌었는지(foot)
   const [looked, setLooked] = useState(false); // 끌어서 둘러본 뒤 — '원위치'가 보인다
   const home = s.route.name === 'home', venue = s.route.name === 'venue' ? s.venue : null, n = venue ? qtyOf(cartHere()) : 0;
@@ -75,7 +76,7 @@ export function View() {
     ro.observe(p);
     p.addEventListener('focusin', hold);
     // 스크롤 막대는 움직이는 동안만 보인다(scroll 은 위로 퍼지지 않아 잡는 단계에서 듣는다)
-    const f = (e) => { const el = e.target; el.classList.add('scrolling'); clearTimeout(timers.get(el)); timers.set(el, setTimeout(() => el.classList.remove('scrolling'), 700)); };
+    const f = (e) => { const el = e.target; stage?.glaze?.(); el.classList.add('scrolling'); clearTimeout(timers.get(el)); timers.set(el, setTimeout(() => el.classList.remove('scrolling'), 700)); };
     const size = () => { cut(); insets(); };
     p.addEventListener('scroll', f, true);
     addEventListener('resize', size);
@@ -117,6 +118,7 @@ export function View() {
 
   useEffect(() => { document.getElementById('boot').hidden = !s.load; if (!s.load) { say(''); more(); } }, [s.load]);
   useLayoutEffect(() => { document.body.classList.toggle('flat', s.flat); }, [s.flat]);
+  useLayoutEffect(() => setLens(!s.load && !s.flat && !solid && !comparing), [s.load, s.flat, solid, comparing]);
   useEffect(() => {
     const key = (e) => {
       if (e.defaultPrevented || [...document.querySelectorAll('dialog[open], [role="menu"]')].some((x) => x.getClientRects().length)) return;
