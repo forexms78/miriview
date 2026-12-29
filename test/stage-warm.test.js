@@ -399,6 +399,55 @@ test('날다가 되돌아온 뒤 낮 · 밤이 바뀌어도 안개가 앞 목적
   assert.ok(seen.length > 5 && seen.every((c) => c === home), `${home.toString(16)} / ${[...new Set(seen)].map((c) => c.toString(16))}`);
 });
 
+test('낮 · 밤은 앞 그림을 유리보다 아래에서 걷는다 — 화면에는 섞인 그림 한 장만 나간다', async () => {
+  for (const reducedMotion of [false, true]) {
+    const { stage } = open({ reducedMotion }), rest = (ms) => new Promise((res) => setTimeout(res, ms)), r = stage.renderer, draw = r.render, laid = [], shown = [];
+    let blit = null; // 화면에 내는 재질
+    await stage.setVenue(jamsil, {});
+    stage.setMode('overview');
+    await stage.setTime('day');
+    while (!stage.state.settled) await rest(20);
+    await rest(1000);
+    r.render = (what, cam) => {
+      if (!r.getRenderTarget() && what.material?.uniforms?.opacity) blit = what.material;
+      if (blit && what.material === blit) (r.getRenderTarget() ? laid : shown).push(blit.uniforms.opacity.value);
+      return draw.call(r, what, cam);
+    };
+    stage.wake();
+    await rest(100);
+    await stage.setTime('night');
+    await rest(1500);
+    const mixed = laid.slice(1); // 첫 장은 앞 그림을 뜨는 것
+    assert.ok(shown.length && shown.every((v) => v === 1), `화면 ${shown.slice(0, 5)}`);
+    if (reducedMotion) assert.deepEqual(laid, []);
+    else assert.ok(mixed.length > 5 && mixed[0] === 1 && mixed.at(-1) < 0.2 && mixed.every((v, i) => !i || v <= mixed[i - 1]), `${mixed.map((v) => v.toFixed(2))}`);
+    stage.dispose();
+  }
+});
+
+test('창 크기가 바뀌면 빈 캔버스가 나가지 않게 그 자리에서 한 장 그린다. 그리는 중이면 두 번 그리지 않는다', async () => {
+  const { stage, st, canvas } = open(), rest = (ms) => new Promise((res) => setTimeout(res, ms)), draws = (f) => { const was = st.draws; f(); return st.draws - was; };
+  let frames = 0;
+  await stage.setVenue(jamsil, {});
+  stage.setMode('overview');
+  while (!stage.state.settled) await rest(20);
+  await rest(1500);
+  stage.on('frame', () => frames++);
+  await rest(100);
+  assert.equal(frames, 0); // 멈춰 있다
+  canvas.clientWidth = 1200;
+  assert.ok(draws(canvas.resized) > 0);
+  assert.equal(frames, 1);
+  canvas.clientWidth = 1100;
+  await rest(60);
+  assert.equal(canvas.width, 1100); // 다음 장이 먼저 맞췄다
+  assert.equal(draws(canvas.resized), 0);
+  await rest(1500);
+  frames = 0;
+  await rest(100);
+  assert.equal(frames, 0); // 다 다듬고 다시 쉰다
+});
+
 test('낮에 경기를 바꿔도 밤의 선수 모양이 쌓이지 않는다', async () => {
   const { stage } = open(), rest = (ms) => new Promise((res) => setTimeout(res, ms)), counts = [];
   await stage.setVenue(jamsil, { signage: { title: 'LG 트윈스 vs 두산 베어스' } });

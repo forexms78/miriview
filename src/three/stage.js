@@ -82,6 +82,7 @@
 //                 준비 중에 'day' 를 또 불러도 한 번만 만든다. 둘 다 같은 때 풀린다
 //   준비 중 'night' 바로 풀리고 밤에 머문다. 먼저 부른 'day' 도 준비가 끝나면 풀리지만 화면은 밤 그대로다 — 늘 마지막에 고른 값이 이긴다.
 //                 그러니 단추는 풀린 뒤에 stage.time 을 보고 칠한다. 만든 재료는 남아 다음 'day' 는 바로다
+//   넘어가는 모습 앞 그림을 0.6초에 걷는다(움직임 줄이기면 바로). 유리 메뉴는 그 위에 얹혀 섞이지 않는다
 //   구장 바꾸기   고른 값은 구장을 넘어 이어진다. 'day' 인 채 setVenue 하면 새 구장을 낮까지 다 만들고 'ready' 를 낸다(그만큼 늦다) — 늘 밤으로 열려면 setVenue 앞에서 'night' 를 부른다.
 //                 준비 중에 구장을 바꾸면 앞 구장 것은 버리고 풀린다. setVenue 가 도는 동안 부른 setTime 은 기억만 하고 바로 풀린다 — 화면에 나오는 때는 'ready' 다
 //   낮이 없는 곳  고척(돔)과 페스티벌은 기억만 하고 바로 풀린다. 화면은 그대로다
@@ -213,6 +214,30 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   const avg = new THREE.WebGLRenderTarget(1, 1, { type: low ? THREE.UnsignedByteType : THREE.HalfFloatType, depthBuffer: false }), glass = createGlass(renderer);
   const blit = new FullScreenQuad(new THREE.ShaderMaterial({ ...CopyShader, uniforms: { tDiffuse: { value: avg.texture }, opacity: { value: 1 } }, toneMapped: false }));
   const paint = grade.render.bind(grade), mat = grade.material;
+  // 낮 · 밤은 앞 그림을 old 에 떠 두고 0.6초에 걷는다. 유리보다 아래에서 섞어 메뉴는 늘 지금 모양만 보인다. fadeAt: 걷기 시작한 때(0 이면 다음 장부터)
+  const old = avg.clone();
+  let fadeAt = null;
+  function lay(from, to, opacity) {
+    const m = blit.material, u = m.uniforms;
+    Object.assign(m, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+    u.tDiffuse.value = from.texture;
+    u.opacity.value = opacity; // CopyShader 는 색에도 곱해 낸다
+    renderer.autoClear = false;
+    renderer.setRenderTarget(to);
+    blit.render(renderer);
+    renderer.autoClear = true;
+    u.tDiffuse.value = avg.texture;
+    u.opacity.value = 1;
+    m.blending = THREE.NoBlending;
+  }
+  function crossfade() {
+    if (reducedMotion || !shown || lost || avg.width !== canvas.width || avg.height !== canvas.height) return;
+    old.setSize(avg.width, avg.height);
+    renderer.setRenderTarget(old);
+    blit.render(renderer);
+    renderer.setRenderTarget(null);
+    fadeAt = 0;
+  }
   grade.render = (r, write, read) => {
     avg.setSize((pic ?? canvas).width, (pic ?? canvas).height);
     grade.uniforms.part.value = 1 / (shot || 1); // 앞 장들 위에 이만큼 얹으면 늘 지금까지의 평균이다
@@ -223,6 +248,11 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     r.autoClear = true;
     mat.blending = THREE.NoBlending;
     grade.uniforms.part.value = 1;
+    if (fadeAt != null && !pic) {
+      const now = performance.now(), k = Math.min(1, (now - (fadeAt ||= now)) / 600);
+      if (k < 1) lay(old, avg, 1 - k * k * (3 - 2 * k));
+      else { fadeAt = null; old.setSize(1, 1); }
+    }
     if (skin && !pic) return veil();
     r.setRenderTarget(pic);
     blit.render(r);
@@ -251,7 +281,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   for (const p of [gtao, bloom]) for (const m of Object.values(p ?? {}).flat()) if (m?.isMaterial && m !== gtao?.normalMaterial) passes.add(new THREE.Mesh(flat, m));
   compileIn(composer.renderTarget1, passes);
   compileIn(avg, new THREE.Mesh(flat, grade.material));
-  compileIn(null, new THREE.Mesh(flat, blit.material)); // 화면에 바로 그리는 것은 나가는 색 공간이 달라 셰이더도 다르다
+  for (const to of [avg, null]) compileIn(to, new THREE.Mesh(flat, blit.material)); // 화면에 바로 그리는 것은 나가는 색 공간이 달라 셰이더도 다르다
   for (const m of glass.inner) compileIn(avg, new THREE.Mesh(flat, m));
   compileIn(null, new THREE.Mesh(flat, glass.outer));
   function compileIn(target, what, into) {
@@ -277,7 +307,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   }
   // 낮(장면의 day · setTime): 처음 부를 때 낮 재료를 만들고 그 셰이더를 다 지은 뒤에 갈아 끼운다 — 바꾸는 장에서 멈추지 않는다. host: 장면이 걸린 곳
   const ready = new WeakSet(), making = new WeakMap(); // 낮 셰이더를 지어 둔 장면 · 짓는 중인 장면(두 번 눌러도 한 번만 짓는다)
-  const putTime = (h, host, t) => { h.setTime(t); host.environment = h.environment ?? null; renderer.shadowMap.enabled = !low || t === 'day'; }; // 휴대폰도 낮에는 해 그림자를 굽는다 — 내 자리가 해인지 그늘인지가 낮의 값어치다
+  const putTime = (h, host, t) => { h.setTime(h.time = t); host.environment = h.environment ?? null; renderer.shadowMap.enabled = !low || t === 'day'; }; // 휴대폰도 낮에는 해 그림자를 굽는다 — 내 자리가 해인지 그늘인지가 낮의 값어치다
   const readyDay = (h, host, gone) => making.get(h) ?? making.set(h, makeDay(h, host, gone).catch((e) => { making.delete(h); throw e; })).get(h); // 못 받았으면 잊는다 — 다시 부르면 다시 받는다
   async function makeDay(h, host, gone) { // gone(): 짓는 사이에 구장을 바꿨다 — 버려진 장면은 건드리지 않는다
     await h.day();
@@ -774,7 +804,16 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     }
     if (sc && reaim() && !anim) applyPose(restPose());
   }
-  const ro = new ResizeObserver(() => { resize(); wake(); });
+  // 크기를 바꾸면 캔버스가 지워진다. 이 알림은 그리기 차례가 지난 뒤에 와서 다음 장을 기다리면 빈 화면이 나간다 — 바로 한 장 그린다
+  const moved = () => Math.max(1, canvas.clientWidth) !== width || Math.max(1, canvas.clientHeight) !== height;
+  const ro = new ResizeObserver(() => {
+    const cleared = moved();
+    if (cleared) resize();
+    wake();
+    if (!cleared || !raf) return;
+    stop();
+    frame(performance.now());
+  });
   ro.observe(canvas);
   resize();
   // 창을 다른 모니터로 옮기면 크기는 그대로고 화소 밀도만 바뀐다 — 크기 관찰자가 안 울리니 밀도 질의로 듣는다(한 번 울리면 새 밀도로 다시 건다)
@@ -816,7 +855,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
 
   // ---- 프레임 ----
   function frame(now) {
-    if (anim || !sc || sc.busy || shift.late || model.kind === 'festival' || (mode === 'preview' && !reducedMotion)) stillAt = now + SETTLE;
+    if (moved()) resize(); // 끄는 동안에는 여기서 먼저 맞춰 한 장만 그린다
+    if (anim || !sc || sc.busy || fadeAt != null || shift.late || model.kind === 'festival' || (mode === 'preview' && !reducedMotion)) stillAt = now + SETTLE;
     const still = now >= stillAt;
     shot = still ? shot + 1 : 0;
     raf = shot >= SHOTS ? 0 : requestAnimationFrame(frame);
@@ -1088,7 +1128,9 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       if (!h?.day || building) return; // 짓는 중이면 setVenue 가 time 을 읽는다
       if (time === 'day') await readyDay(h, scene, () => h !== sc).catch((e) => { if (h === sc) { time = 'night'; putTime(h, scene, time); } throw e; });
       if (h !== sc || (time === 'day' && !ready.has(h))) return;
+      const was = h.time;
       putTime(h, scene, time);
+      if (was !== time) crossfade();
       if (anim && !anim.quiet && tonedFrom) retone(); else setLook(true);
       wake();
     },
@@ -1207,7 +1249,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       quiet(() => bloom.dispose());
       quiet(() => grade.dispose());
       quiet(() => glass.dispose());
-      quiet(() => { avg.dispose(); blit.material.dispose(); blit.dispose(); });
+      quiet(() => { avg.dispose(); old.dispose(); blit.material.dispose(); blit.dispose(); });
       quiet(() => composer.dispose());
       quiet(() => renderer.dispose());
       quiet(() => renderer.forceContextLoss()); // 컨텍스트를 버려야 그래픽 메모리가 바로 풀린다(위 정리만으로는 캔버스가 쥐고 있다)
