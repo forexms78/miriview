@@ -212,7 +212,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   // 늘 avg 에 담았다가 화면에 내고, 유리(skin)는 그때 얹는다 — 평균에는 유리가 섞이지 않는다
   let shot = 0, pic = null, skin = null; // pic: still 이 화면 대신 담는 대상
   const avg = new THREE.WebGLRenderTarget(1, 1, { type: low ? THREE.UnsignedByteType : THREE.HalfFloatType, depthBuffer: false }), glass = createGlass(renderer);
-  const blit = new FullScreenQuad(new THREE.ShaderMaterial({ ...CopyShader, uniforms: { tDiffuse: { value: avg.texture }, opacity: { value: 1 } }, toneMapped: false }));
+  const blit = new FullScreenQuad(new THREE.ShaderMaterial({ ...CopyShader, uniforms: { tDiffuse: { value: avg.texture }, opacity: { value: 1 } }, toneMapped: false, blending: THREE.NoBlending })); // 섞기 종류까지 셰이더를 가른다 — lay 와 같은 갈래(불투명 아님)로 짓는다
   const paint = grade.render.bind(grade), mat = grade.material;
   // 낮 · 밤은 앞 그림을 old 에 떠 두고 0.6초에 걷는다. 유리보다 아래에서 섞어 메뉴는 늘 지금 모양만 보인다. fadeAt: 걷기 시작한 때(0 이면 다음 장부터)
   const old = avg.clone();
@@ -1088,6 +1088,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
         sc.dispose();
       }
       sc = built;
+      fadeAt = null; // 앞 구장에서 넘기다 만 것은 버린다
       model = next;
       scene.add(sc.group);
       if (camera.zoom !== 1) sizeDots(camera.zoom);
