@@ -403,11 +403,14 @@ test('낮 · 밤은 앞 그림을 유리보다 아래에서 걷는다 — 화면
   for (const reducedMotion of [false, true]) {
     const { stage } = open({ reducedMotion }), rest = (ms) => new Promise((res) => setTimeout(res, ms)), r = stage.renderer, draw = r.render, laid = [], shown = [];
     let blit = null; // 화면에 내는 재질
+    const built = () => r.info.programs.filter((p) => p.name === 'CopyShader').length;
     await stage.setVenue(jamsil, {});
     stage.setMode('overview');
-    await stage.setTime('day');
     while (!stage.state.settled) await rest(20);
+    const ready = built();
+    await stage.setTime('day');
     await rest(1000);
+    assert.equal(built(), ready); // 처음 섞을 때 셰이더를 새로 짓지 않는다
     r.render = (what, cam) => {
       if (!r.getRenderTarget() && what.material?.uniforms?.opacity) blit = what.material;
       if (blit && what.material === blit) (r.getRenderTarget() ? laid : shown).push(blit.uniforms.opacity.value);
@@ -423,6 +426,21 @@ test('낮 · 밤은 앞 그림을 유리보다 아래에서 걷는다 — 화면
     else assert.ok(mixed.length > 5 && mixed[0] === 1 && mixed.at(-1) < 0.2 && mixed.every((v, i) => !i || v <= mixed[i - 1]), `${mixed.map((v) => v.toFixed(2))}`);
     stage.dispose();
   }
+});
+
+test('낮 · 밤을 넘기다 만 채 구장이 바뀌면 앞 구장 그림이 새 구장 위에 남지 않는다', async () => {
+  const { stage } = open(), rest = (ms) => new Promise((res) => setTimeout(res, ms)), r = stage.renderer, draw = r.render, laid = [], tab = (hidden) => { document.hidden = hidden; document.fire('visibilitychange'); };
+  await stage.setVenue(jamsil, {});
+  await stage.setTime('day');
+  await rest(1000);
+  try {
+    tab(true); // 가려진 탭에서는 넘기기가 시작만 되고 멈춰 있다
+    await stage.setTime('night');
+    await stage.setVenue(model('munhak'), {});
+  } finally { tab(false); }
+  r.render = (what, cam) => { if (what.material?.name === 'CopyShader' && what.material.blending === THREE.CustomBlending) laid.push(what.material.uniforms.opacity.value); return draw.call(r, what, cam); };
+  await rest(300);
+  assert.deepEqual(laid, []);
 });
 
 test('창 크기가 바뀌면 빈 캔버스가 나가지 않게 그 자리에서 한 장 그린다. 그리는 중이면 두 번 그리지 않는다', async () => {
