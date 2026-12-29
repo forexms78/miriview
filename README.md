@@ -39,7 +39,7 @@ flowchart LR
     D["Venue data<br/>distances, tiers, prices"] --> M["Seat model<br/>758 sections, 186,595 seats"]
     M --> S["three.js scene<br/>stands, roof, lights, field"]
     M --> F["2D fallback<br/>no WebGL needed"]
-    M --> T["404 tests"]
+    M --> T["414 tests"]
     S --> V["Your seat's view"]
     V --> B["Simulated booking"]
     F --> B
@@ -52,6 +52,12 @@ Getting from "a 3D stadium" to "a place you could sit in" came down to a few dec
 **We expected to need baked lighting, and measured that we didn't.** The Jamsil scene was exported to Blender and rendered with a path tracer as ground truth. Bounced light turned out to be 1.2% of the picture in the whole-park view, 4.2% in a section and 6.1% from a seat. What was wrong was the direct light on the opposite stand. Fixing a few constants did more than a lightmap would have.
 
 **One stage, two seats.** Comparing seats does not open a second 3D scene. The same stage draws each seat's view in turn into its own picture, so both are drawn under the same light.
+
+**The menus are glass, and the glass is part of the scene.** The page does not blur what is behind a menu; the 3D stage does. The last shader pass softens and bends the picture only where a panel sits, so it looks the same in Chromium and in WebKit, the engine behind Safari. Panels are distance fields that can melt into each other: open a comparison and one panel stretches and splits in two. The text stays ordinary HTML, and the glass limits its own brightness so the text keeps a contrast of at least 4.5 to 1.
+
+**Wet ground shows the stage twice.** At S2O, a water festival, the ground in front of the stage is wet, and Jarasum sits on a river island. Those scenes are drawn once more, mirrored, at about a third of the resolution, and the water reads that picture back through its ripples. It costs about a quarter of a millisecond a frame, so it runs only where there is water to see.
+
+![Standing behind the sound desk at S2O, with the stage lights reflected on the wet ground](docs/media/s2o.jpg)
 
 **Day loads on demand.** A 2 p.m. game opens in daylight, and games at 5 p.m. or later open under the lights. You can switch either way. The daylight scene is a separate file, fetched the first time it is needed. Gocheok, which is a dome, and the festivals have no switch.
 
@@ -79,6 +85,7 @@ flowchart TD
 - **Players** start from CC0 body data and were posed and dressed by Blender scripts.
 - **Everything else**, from the roof trusses to the festival lasers, is generated in the browser by JavaScript.
 - **Nobody grades their own work.** Screenshots go to agents that have never seen the project, shuffled with the names hidden and with real night-game photographs as the 100-point mark. Their scores are often lower than the builders hoped, which is why the step exists.
+- **Not everything built gets in.** Twenty-three pieces of stage gear were modeled, wired in and measured, then left out: compared from ten places a visitor can stand, the difference was not visible.
 - **Speed is measured in pairs.** Old and new builds run alternately and the median difference decides. A change that slows a frame by more than 1 ms goes back.
 
 It is not a photograph yet. The stands beyond the infield and the area around most ballparks are still being worked on, and progress is logged in the [version history](#version-history).
@@ -88,7 +95,7 @@ It is not a photograph yet. The stands beyond the infield and the area around mo
 ```sh
 npm install
 npm run dev            # development server
-npm test               # 404 checks, no browser needed
+npm test               # 414 checks, no browser needed
 npm run build          # dist/
 npm run build:single   # dist-single/index.html, one file that opens without a server
 ```
@@ -105,7 +112,7 @@ src/link.js    state → stage
 test/          node --test
 ```
 
-Built with [three.js](https://threejs.org), [React](https://react.dev), [Astryx](https://www.npmjs.com/package/@astryxdesign/core) components, [Lucide](https://lucide.dev) icons and [Vite](https://vite.dev). It has been tested in desktop Chromium and at phone sizes, but not yet on physical phones or in Safari. Code comments and commit messages are in Korean.
+Built with [three.js](https://threejs.org), [React](https://react.dev), [Astryx](https://www.npmjs.com/package/@astryxdesign/core) components, [Lucide](https://lucide.dev) icons and [Vite](https://vite.dev). It has been tested in desktop Chromium, in WebKit (the engine behind Safari) and at phone sizes, but not yet on physical phones. Code comments and commit messages are in Korean.
 
 ## Data and credits
 
@@ -126,6 +133,7 @@ The code and the models made for this project are released under the [MIT Licens
 
 | Version | Date | Summary |
 |---|---|---|
+| v0.3.1 | 2026-12-29 | The menus are now glass drawn by the 3D stage itself, and one panel splits in two when you compare seats. The stage lights reflect on the wet ground at S2O and on the river at Jarasum, stage trusses look like bare metal, switching between day and night is a true cross-fade, and the packed 3D models download at about a third of their size |
 | v0.3.0 | 2026-12-28 | A new interface built with React and Astryx components, two seats compared side by side, and a day and night switch: afternoon games now open in daylight |
 | v0.2.19 | 2026-12-28 | The code is now open source under the MIT License |
 | v0.2.18 | 2026-12-24 | On a phone held upright, home plate is now in view from every seat (it used to be off screen for about three quarters of the infield), and the view re-aims when the phone is turned or folded. The other eight ballparks sit in their own neighbourhood of avenues, car parks and woods |
