@@ -9,6 +9,7 @@
 //   돗자리·나무·빛줄기는 인스턴스 한 벌씩 · 불빛 점 몇 벌(멀어도 한 점 크기는 남긴다)
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createMirror, MIRROR_GLSL } from './mirror.js';
 import { FONT, canvas2d, texture, random, disposeTree } from './util.js';
 import { buildFx } from './festival-fx.js';
 
@@ -396,13 +397,13 @@ function shaderMat({ uniforms = {}, vertex, fragment, ...rest }) {
 // 눈높이 모습 ↔ 전체 보기 모습은 카메라 높이로 가른다. 눈높이(단 포함 2.65m) 바로 위에서 바뀌어야 한다 —
 // 눈높이 모습(구운 빛)은 위에서 내려다보면 관객과 바닥이 하얗게 타서, 화면 사이를 날아갈 때 그 높이를 오래 지나면 화면이 튄다
 const OV_LO = 3, OV_HI = 12;
-const OVER = `smoothstep(${OV_LO}.0, ${OV_HI}.0, cameraPosition.y)`;
+const OVER = `smoothstep(${OV_LO}.0, ${OV_HI}.0, abs(cameraPosition.y))`; // 땅에 비친 눈(mirror.js)은 같은 높이만큼 땅 밑에 있다
 const overAt = (y) => { const t = clamp((y - OV_LO) / (OV_HI - OV_LO), 0, 1); return t * t * (3 - 2 * t); };
 // 전체 보기 모습은 수백 m 밖에서 빛나는 덩어리로 읽히게 맞춘 밝기라, 가까이(화면 사이를 날며 관객 바로 위를 지날 때) 화면을 채우면 하얗게 튄다 —
 // 낮게 뜬 동안은 눈이 밝기에 맞추듯 한 단 낮춘다. 쉬는 전체 보기는 가장 당겨도 nearHi 위라 그대로다(가장 작은 행사장을 끝까지 당기고 끝까지 눕힌 53m 에서만 14% 낮다).
 // nearHi 는 화면 모양에 따라 overview() 가 정한다 — 세로 화면은 전체 보기가 훨씬 멀고(가장 당겨도 130m 위) 좁은 화면을 구역이 가득 채워 더 높이까지 낮춰야 한다
 const NEAR_K = 0.3, nearHi = { value: 64 };
-const NEAR = `mix(${NEAR_K}, 1.0, pow(smoothstep(${OV_HI}.0, nearHi, cameraPosition.y), 2.0))`;
+const NEAR = `mix(${NEAR_K}, 1.0, pow(smoothstep(${OV_HI}.0, nearHi, abs(cameraPosition.y)), 2.0))`;
 const nearAt = (y) => { const t = clamp((y - OV_HI) / (nearHi.value - OV_HI), 0, 1); return NEAR_K + (1 - NEAR_K) * (t * t * (3 - 2 * t)) ** 2; };
 // 두 얼굴 재질: 눈높이에서는 칠한 색 그대로(빛을 받지 않는다 — 구운 그림), 전체 보기에서는 albedo(GLSL 식)를 면의 색으로 실제 조명·그림자를 받는다.
 // glow 는 전체 보기에서도 스스로 빛나는 몫(창 불빛 등)
@@ -1374,7 +1375,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
     const nearVenue = (px, pz, m) => inPoly(px, pz, outline) || edgeDist(px, pz, outline) < m;
 
     if (surround === 'river') {
-      // 강: 물, 섬 둘레 숲 띠, 건너편 강가의 마을 불빛과 그 반사
+      // 강: 물, 섬 둘레 숲 띠, 건너편 강가의 마을 불빛
       disk(RS, '#070b14');
       const blue = radius * 1.95; // 물빛이 푸른 반지름의 기준
       // 물은 섬 둘레에서만 푸르고 멀어질수록 어둠에 스민다 — 물이 끝나는 선을 그리지 않는다(둥근 원판 끝이 행성 가장자리처럼 보였다)
@@ -1438,26 +1439,8 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
         x.stroke();
         for (let u = 22; u < 520; u += 22) for (const v of [-5, 5]) lamp(gx + dx * u - dz * v, gz + dz * u + dx * v, WARM.clone().lerp(WHITE, 0.5), 0.9, 8);
       }
-      x.globalCompositeOperation = 'lighter';
-      for (const st of stages) {
-        // 무대 불빛이 물에 비친 긴 자국(무대 뒤 물 쪽으로, 가닥가닥)
-        const dx = -st.f[0], dz = -st.f[1];
-        for (let w = -7; w <= 7; w++) {
-          const o = st.at(w * st.width * 0.07, -st.depth - 6), len = radius * (0.25 + rnd() * 0.45);
-          const gr = x.createLinearGradient(o[0], o[1], o[0] + dx * len, o[1] + dz * len);
-          gr.addColorStop(0, css(w % 3 ? st.hue : st.hue2, 0));
-          gr.addColorStop(0.2, css(w % 3 ? st.hue : st.hue2, 0.2 * st.power));
-          gr.addColorStop(1, css(st.hue, 0));
-          x.strokeStyle = gr;
-          x.lineWidth = 3 + rnd() * 5;
-          x.beginPath();
-          x.moveTo(o[0], o[1]);
-          x.lineTo(o[0] + dx * len + (rnd() - 0.5) * 12, o[1] + dz * len + (rnd() - 0.5) * 12);
-          x.stroke();
-        }
-      }
       for (let i = 0; i < 900; i++) {
-        // 뭍의 마을 불빛(무리 지어)과 물가 불빛이 물에 비친 짧은 줄
+        // 뭍의 마을 불빛(무리 지어). 물에 비친 것은 진짜 반사(mirror.js)가 낸다
         const bk = banks[rnd() < 0.6 ? 0 : 1], t = (rnd() * 2 - 1) * 800, deep = 8 + rnd() * rnd() * 300;
         if (Math.sin(t * 0.011 + bk[0] * 2) < -0.3 && rnd() < 0.8) continue;
         const [bx, bz] = bankAt([bk[0], bk[1] + deep], t);
@@ -1465,19 +1448,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
         // 물가에서 떨어진 자리 셋 중 하나는 낮은 집(창 불빛이 든 덩어리), 나머지는 길가 등
         if (deep > 25 && hash(bx, bz) < 0.35) tower(bx, bz, 8 + rnd() * 8, 7 + rnd() * 5, 4 + rnd() * rnd() * 9, rnd() * 3.14, 0.9);
         else glow('city', bx, 3 + rnd() * 14, bz, c, 0.6 + rnd() * 0.8);
-        if (deep > 40 || rnd() < 0.5) continue;
-        const [sx, sz] = bankAt(bk, t), len = 10 + rnd() * 20, ex = sx - gv[0] * bk[0] * len, ez = sz - gv[1] * bk[0] * len;
-        const gr = x.createLinearGradient(sx, sz, ex, ez);
-        gr.addColorStop(0, css(c, 0.3));
-        gr.addColorStop(1, css(c, 0));
-        x.strokeStyle = gr;
-        x.lineWidth = 1.8;
-        x.beginPath();
-        x.moveTo(sx, sz);
-        x.lineTo(ex, ez);
-        x.stroke();
       }
-      x.globalCompositeOperation = 'source-over';
       ring(1.1);
       x.lineJoin = 'round';
       x.strokeStyle = 'rgba(70,100,150,0.18)'; // 얕은 물가
@@ -1793,16 +1764,20 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
   //   눈높이 — 구운 빛 그대로(바탕 그림 × 빛 그림 × 잔결). 전과 같다
   //   전체 보기 — 실제 조명과 그림자를 받는 면. 행사장 바닥(over 가 있다)은 매끈한 한 색 + 그려 넣은 작은 빛(over: 가로등 점·구역 테두리·길),
   //               둘레 바닥은 바탕 그림이 그대로 면의 색이 되고 그 절반은 스스로 빛난다(그려 넣은 가로등·도시 빛이 그늘에서도 남게)
+  // 물대포를 쏘는 물 축제(S2O)의 젖는 바닥: 메인 무대 앞 [가운데 x, z, 반지름]. 반사는 젖은 바닥이나 물이 있는 곳만 그린다
+  const wetAt = model.id === 's2o' ? new THREE.Vector3(main.pos[0] + main.f[0] * main.width * 0.7, main.pos[1] + main.f[1] * main.width * 0.7, main.width * 0.75) : null;
+  const mir = wetAt || (!low && surround === 'river') ? createMirror(0.34, low ? 2 : 4) : null; // 리조트 호수와 휴대폰의 강(거의 바로 위에서 내려다본다)은 켜도 그림이 같아 뺐다
   const groundMat = (map, light, gain, amb, wet = 0, mask = null, over = null, water = null) => {
     const m = new THREE.MeshStandardMaterial({ map, roughness: 0.95, metalness: 0, transparent: !!mask });
-    m.uniforms = { light: { value: light }, detail: { value: detail }, gain: { value: gain }, amb: { value: amb }, wet: { value: wet }, mask: { value: mask }, over: { value: over }, water: { value: water }, lum0: { value: 1 } }; // dispose 가 여기 든 그림까지 버린다
-    m.customProgramCacheKey = () => `ground${!!mask}${!!over}${!!water}`;
+    m.uniforms = { light: { value: light }, detail: { value: detail }, gain: { value: gain }, amb: { value: amb }, wet: { value: wet }, mask: { value: mask }, over: { value: over }, water: { value: water }, lum0: { value: 1 }, wetAt: { value: wetAt }, ...mir?.uniforms }; // dispose 가 여기 든 그림까지 버린다
+    const puddle = mir && wetAt && over, shine = mir && (water || puddle); // shine 이 열쇠에 들어야 한다 — 물은 있고 반사는 없는 리조트에서 강으로 바꿀 때 옛 셰이더를 물려받지 않게
+    m.customProgramCacheKey = () => `ground${!!mask}${!!over}${!!water}${!!shine}`;
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, m.uniforms, { nearHi, fxP: { value: fxP }, fxC: { value: fxC } });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D light, detail, mask, over, water; uniform float gain, wet, nearHi, lum0; uniform vec3 amb, fxC; uniform vec4 fxP; varying vec3 vW;')
+        .replace('#include <common>', '#include <common>\nuniform sampler2D light, detail, mask, over, water; uniform float gain, wet, nearHi, lum0; uniform vec3 amb, fxC; uniform vec4 fxP; uniform vec3 wetAt; varying vec3 vW;' + (shine ? MIRROR_GLSL : ''))
         .replace('#include <map_fragment>', `
         vec3 alb = texture2D(map, vMapUv).rgb, li = texture2D(light, vMapUv).rgb;
         vec3 fd = fxP.xyz - vW; // 순간 효과의 빛(눈높이 얼굴 — 전체 보기는 같은 자리의 점광이 낸다)
@@ -1814,6 +1789,14 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
         vec3 eyeC = (0.45 + 1.1 * fine) * (0.85 + 0.3 * blot) * (alb * amb + mix(alb, vec3(dot(alb, vec3(0.3, 0.5, 0.2))), 0.65) * li * gain);
         eyeC += li * li * wet * (0.25 + 1.6 * blot * fine);
         eyeC *= mix(0.12, 1.0, smoothstep(4.0, 30.0, distance(vW, cameraPosition))); // 눈 가까운 발치는 앞사람 몸에 가려 어둡다
+        ${puddle ? `// 물대포에 젖은 포장: 낮은 자리마다 물이 얇게 고여 무대가 또렷이 비치고, 나머지 젖은 바닥은 거칠어 불빛이 길게 번질 뿐이다
+        if (cameraPosition.y < ${OV_HI}.0) {
+        float damp = 1.0 - smoothstep(0.6, 1.0, distance(vW.xz, wetAt.xy) / wetAt.z);
+        float pool = smoothstep(0.0, 0.09, texture2D(detail, vW.xz * 0.06).g * 0.6 + texture2D(detail, vW.zx * 0.021 + 0.4).g * 0.4 + (texture2D(detail, vW.zx * 0.17).g + texture2D(detail, vW.xz * 0.47).g - 0.2) * 0.45 - 0.1) * damp; // 잔 얼룩을 섞어 가장자리를 흩는다
+        vec2 rip = vec2(texture2D(detail, vW.xz * 0.9).g, texture2D(detail, vW.zx * 0.9 + 0.3).g) - 0.2;
+        float fres = min(1.0, 2.0 * (0.04 + 0.96 * pow(1.0 - normalize(cameraPosition - vW).y, 5.0)));
+        eyeC = eyeC * (1.0 - 0.25 * damp - 0.4 * pool) + fres * mix(mirror(rip * 0.1, 0.16, 3.0) * 0.3 * damp * (0.5 + fine), mirror(rip * vec2(0.03, 0.06), 0.03, 0.5) * 0.55, pool);
+        }` : ''}
         ${over
     ? `// 잔디는 깎은 자국(7m 띠)이 큰 얼룩에 묻혀 겨우 보이게, 포장 바닥은 큰 얼룩만
         float grain = wet > 0.5 ? 0.86 + 0.14 * blot : (0.93 + 0.14 * smoothstep(-0.3, 0.3, sin(dot(vW.xz, vec2(0.83, 0.56)) * 0.45))) * (0.82 + 0.18 * blot);
@@ -1825,10 +1808,13 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
     : `// 울타리 밖은 거의 검다 — 그려 넣은 불빛만 남는다
         diffuseColor.rgb = min(alb * 2.0, vec3(0.3)) * (0.4 + 0.12 * blot);
         vec3 glowC = alb * (0.1 + 1.0 * smoothstep(0.04, 0.25, max(alb.r, max(alb.g, alb.b)))) + vec3(0.0, 0.001, 0.0045);`}
-        ${water ? `// 물: 어둡고 매끄러운 면 — 달빛과 무대 빛이 잔물결에 부서져 띠로 비친다. 그려 넣은 건너편 불빛의 반영은 그대로 남는다
+        ${water ? `// 물: 어둡고 매끄러운 면 — 달빛과 무대 빛이 잔물결에 부서져 띠로 비친다
         float wat = texture2D(water, vMapUv).r * ${OVER};
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.004, 0.012, 0.03), wat);
-        glowC *= 1.0 - 0.35 * wat;` : ''}
+        glowC *= 1.0 - 0.35 * wat;
+        ${shine ? `// 건너편 불빛이 물결에 부서져 길게 비친다. 점으로 그린 등은 실제 등보다 훨씬 어두워 그만큼(26배) 키운다
+        vec2 rip = vec2(texture2D(detail, vW.xz * vec2(0.07, 0.19)).g, texture2D(detail, vW.zx * vec2(0.16, 0.06) + 0.3).g) - 0.2;
+        glowC += wat * 26.0 * mirror(rip * vec2(0.04, 0.1), 0.14, 1.0) * (0.04 + 0.96 * pow(1.0 - normalize(cameraPosition - vW).y, 5.0));` : ''}` : ''}
         ${mask ? `vec4 mk = texture2D(mask, vMapUv);
         diffuseColor.a = mk.r;
         diffuseColor.rgb *= min(1.0, mk.g / max(mk.r, 0.05)); // 그림자가 없는 low 에서 그려 넣은 나무·천막 밑 어둠(high 는 g = r 이라 1)
@@ -2330,6 +2316,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
     sky.position.set(center[0], 0, center[2]);
     sky.renderOrder = -10;
     sky.userData.noAO = true;
+    if (wetAt) mir?.seen(sky); // 물에는 불빛만 — 하늘빛은 바닥 셰이더의 윤기가 낸다
     group.add(sky);
     const srnd = random(7);
     for (let i = 0; i < 220; i++) {
@@ -2346,9 +2333,17 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
     truss: new THREE.MeshStandardMaterial({ vertexColors: true, map: trussTexture(), alphaTest: 0.3, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.5 }),
   };
   // 검은 무대 구조물과 금속 트러스는 빛을 받아도 검다 — 전체 보기에서만 바탕색을 조금 올리고 금속성을 빼 윗면·빛 쪽 면이 읽히게 한다(눈높이는 그대로)
-  mats3.solid.onBeforeCompile = mats3.truss.onBeforeCompile = (sh) => {
+  mats3.solid.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb += vec3(0.07, 0.08, 0.1) * ${OVER};`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - ${OVER};`);
+  };
+  // 은색 트러스: 쇠는 둘레를 비춰야 쇠로 보이는데 눈높이에는 비칠 둘레가 없어 밤하늘에 묻혔다 — 줄지어 매달린 찬 등 · 더운 등이 스치는 자리를 바로 셈해 얹는다. 등은 위에 있으니 낮은 쇠(무대 밑 버팀 · 조정실 다리)는 검은 채로 둔다(환경 그림을 쓰면 셰이더를 더 짓는다)
+  const metal = mats3.solid.onBeforeCompile;
+  mats3.truss.onBeforeCompile = (sh) => {
+    metal(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `vec3 rf = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix);
+      outgoingLight += 3.0 * (1.0 - ${OVER}) * smoothstep(6.0, 11.0, cameraPosition.y - (vec4(vViewPosition, 0.0) * viewMatrix).y) * diffuseColor.rgb * mix(vec3(0.55, 0.65, 1.0), vec3(1.0, 0.85, 0.7), 0.5 + 0.5 * sin(6.0 * atan(rf.z, rf.x))) * (0.35 + exp(-3.0 * rf.y * rf.y));
+      #include <opaque_fragment>`);
   };
   const [tcv, tx] = canvas2d(2048, Math.min(2048, ROW * rows));
   tx.scale(1, tcv.height / (ROW * rows)); // 무대가 다섯 이상이면 줄을 눌러 2048 안에 넣는다(글자 줄 높이만 줄어든다)
@@ -2800,7 +2795,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
   const flareM = points('flare', 18, 8, 0);
   points('wash', 44, 8, 0.4, 0, 130, -0.6); // 전체 보기에서는 관객 위에 색 얼룩으로 뜨지 않게 줄인다(빛은 스포트가 낸다)
   const bandM = points('band', 0.2, 1.5, 0.9, 0, 3, -0.6);
-  points('phone', 0.16, 1.4, 0.8, 0.6, 4, -0.7); // 전체 보기에서는 흰 잡음이 되지 않게 줄인다
+  const phoneM = points('phone', 0.16, 1.4, 0.8, 0.6, 4, -0.7); // 전체 보기에서는 흰 잡음이 되지 않게 줄인다
   points('festoon', 0.5, 1.6, 0.001, 0.1, 0, 320); // ponytail: 전체 보기에서만 보이게 — 바탕 밝기를 0 에 가깝게 두고 lift 로만 켠다
   points('city', 1.8, 2.0, 0.75, 0.25, 0, 0.9); // 전체 보기에서는 도시 불빛이 또렷하게(한두 픽셀짜리 점은 가장자리가 깎여 어둡다)
 
@@ -2931,8 +2926,14 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
     return null;
   };
 
+  // 반사에 담는 것: 등 · 불빛 점 · 빛줄기와 무대 효과 · 화면 · 무대 몸체. 관객과 관객이 든 불빛은 비싸거나 떠 보여 뺀다
+  if (mir) group.traverse((o) => { if (o.isLight || (o.isPoints && o !== bandM && o !== phoneM) || o.name.startsWith('fx-') || [mats3.solid, mats3.lit, mats3.screen].includes(o.material)) mir.seen(o); });
   return {
     group,
+    // 젖은 바닥은 눈높이에서, 물은 전체 보기에서만 보인다 — 안 보이는 쪽에서는 그리지 않는다
+    reflect: mir && ((renderer, scene, cam) => {
+      if (waterTex ? cam.position.y > OV_LO : cam.position.y < OV_HI) mir.draw(renderer, scene, cam, vh);
+    }),
     shadowDirty: true, // 그림자는 한 번만 굽는다(드리우는 것이 모두 서 있다)
     pickSection: (raycaster) => hit(raycaster)?.s.id ?? null,
     pickSeat: () => null,
@@ -3043,6 +3044,7 @@ export async function buildScene(model, { quality, signage, step, reducedMotion 
     dispose() {
       // 셰이더 유니폼에 든 그림(바닥 그림 등)은 disposeTree 가 보지 못한다 — 여기서 먼저 버린다
       group.traverse((o) => { for (const m of [o.material].flat()) for (const u of Object.values(m?.uniforms ?? {})) if (u.value?.isTexture) u.value.dispose(); });
+      mir?.dispose();
       disposeTree(group);
       group.traverse((o) => { if (o.isLight) o.dispose(); }); // 그림자 지도
     },

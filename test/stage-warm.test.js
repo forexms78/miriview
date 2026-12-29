@@ -200,6 +200,22 @@ for (const rest of [true, false]) test(`전체 보기에서 ${rest ? '멈췄다�
   }
 });
 
+test('물 축제의 젖은 바닥 반사: 눈높이로 처음 내려갈 때 켜지고, 데우기가 준비한 것과 다른 꼴의 대상에 그리지 않고, 구장을 바꾸면 대상도 버린다', async () => {
+  const { stage, st } = open(), wait = (ms) => new Promise((res) => setTimeout(res, ms)), m = buildVenueModel(FESTIVALS.find((f) => f.id === 's2o'));
+  await stage.setVenue(m, {});
+  stage.setMode('overview');
+  await wait(1500);
+  const kinds = () => [...new Set([...st.used.keys()].map((k) => k.replace(/^\d+,/, '')))].sort(), was = kinds(), linked = st.linked, targets = st.live.Framebuffer.size, held = st.live.Renderbuffer.size;
+  stage.setMode('section', { sectionId: 'GB' });
+  await wait(2500);
+  assert.ok(st.live.Framebuffer.size > targets, '반사 대상이 생기지 않았다');
+  assert.deepEqual(kinds(), was);
+  assert.equal(st.linked, linked);
+  await stage.setVenue(buildVenueModel(FESTIVALS.find((f) => f.id === 'pentaport')), {});
+  assert.equal(st.live.Renderbuffer.size, held); // 반사 대상의 다중표본 색과 깊이
+  stage.dispose();
+});
+
 test('첫 구장은 첫 장이 다 그려진 뒤에 알린다', async () => {
   const { stage, st } = open(), log = [];
   let at = 0;
