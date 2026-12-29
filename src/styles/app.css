@@ -57,7 +57,7 @@ button { white-space: nowrap; font-family: inherit; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .pair > * { width: 100%; }
 .astryx-segmented-control-item[data-selected="selected"] { background: #435167; color: #fff; }
 .kinds { height: 44px; } .kinds button { height: 100%; font-size: 15px; font-weight: 600; }
-.venues { margin: -4px -12px; } .venues li { min-height: 44px; padding-inline: 12px; border-radius: 10px; font-size: 16px; } .venues li:has([aria-current], [aria-selected="true"], [aria-pressed="true"]) { background: var(--fill-2); }
+.venues { margin: -4px -12px; } .venues li { min-height: 44px; padding-inline: 12px; border-radius: 10px; font-size: 16px; } .venues li:has([aria-current], [aria-selected="true"], [aria-pressed="true"]) { background: var(--fill-2); --sub: #b4c0d0; }
 
 .game-btn { height: auto !important; padding: 12px 16px !important; } .game-btn, .game-btn > * { justify-content: space-between !important; }
 .game-wait { height: 72px; border-radius: 12px; background: var(--fill); }
