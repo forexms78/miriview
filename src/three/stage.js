@@ -46,6 +46,7 @@
 //                                     만들고 버리는 것은 장면 몫이다. 표준 재질(MeshStandardMaterial)만 영향을 받는다
 //     air                           (없어도 된다) 공기에 번지는 등 [[x, y, z, 세기]…] 여덟까지. look 의 air(0 이면 끔)가 켜는 보기에서만 쓴다
 //     busy                          (없어도 된다) 늦게 받은 그림을 올리거나 빛 · 색을 섞는 중이면 true — 그동안은 가만히 있어도 stage 가 그리기를 끄지 않는다
+//     reflect(renderer, scene, camera)  (없어도 된다) 본 장면을 그리기 바로 전에 부른다 — 젖은 바닥 · 물에 비칠 것을 제 대상에 그려 둔다(mirror.js)
 //     shadowDirty                   (없어도 된다) 그림자를 다시 구워야 하면 true 로 둔다 — stage 가 다음 프레임에 한 번 굽고 false 로 돌린다
 //   데우기: setVenue 는 새 장면의 첫 프레임 전에 group 안 모든 재질(visible=false 인 것도)의 셰이더를 미리 짓는다.
 //     그러니 나중에 쓸 메시·재질(구역 강조, 좌석 표시)도 buildScene 안에서 만들어 group 에 넣어 둔다 — 조작 중에 새로 만들면 그 프레임이 멈춘다
@@ -910,6 +911,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   function compose(dt) {
     composer.readBuffer = composer.renderTarget2; // 켜진 패스 수가 홀수면 두 대상이 프레임마다 뒤바뀐다 — 장면은 늘 다중표본 대상에
     composer.writeBuffer = composer.renderTarget1;
+    sc.reflect?.(renderer, scene, camera);
     composer.render(dt);
   }
   start();

@@ -57,9 +57,10 @@ void main() {
     vec2 q = p + push, s = vec2(4.5, 0.0);
     vec3 near = 0.25 * (texture2D(tSoft, at(q + s.xy)).rgb + texture2D(tSoft, at(q - s.xy)).rgb + texture2D(tSoft, at(q + s.yx)).rgb + texture2D(tSoft, at(q - s.yx)).rgb);
     vec3 g = mix(texture2D(tBlur, at(q)).rgb, near, smoothstep(0.0, 0.35, arc));
-    // 밝은 것이 뒤에 와도 글자가 읽히게 밝기에 천장을 둔다 — 어두운 것은 거의 그대로 비친다. 글자가 없는 테두리는 천장이 높다
+    // 밝은 것이 뒤에 와도 글자가 읽히게 밝기에 천장을 둔다 — 어두운 것은 두 배 남짓 밝히고 옅은 서리를 깔아, 밤에도 까만 카드가 아니라 뒤가 비치는 유리로 보인다. 글자가 없는 테두리는 천장이 높다
     float l = dot(g, vec3(0.2126, 0.7152, 0.0722)), brim = smoothstep(wide, 0.0, deep), cap = mix(top, 0.62, brim);
-    g = max(mix(vec3(l), g, 1.4), 0.0) * cap * (1.0 - exp(-l * 1.15 / cap)) / max(l, 1e-3);
+    float lit = exp(-l * mix(2.4, 1.15, brim) / cap);
+    g = max(mix(vec3(l), g, 1.4), 0.0) * cap * (1.0 - lit) / max(l, 1e-3) + vec3(0.075, 0.09, 0.115) * lit * (1.0 - brim);
     g = min(mix(g, vec3(0.039, 0.063, 0.098), 0.16 * (1.0 - brim)), vec3(mix(top * 1.12, 1.0, brim)));
     g = mix(g, mix(g, vec3(0.31, 0.375, 0.475), 0.66) + vec3(0.03) * up2, in2);
     // 테 빛: 등과 하늘은 위에 있다. 바로 위 배경이 밝을수록 밝다

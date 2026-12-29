@@ -2,6 +2,8 @@
 /* 글자는 세 단계 — 제목 22 · 본문 16 · 보조 14. 구역 번호만 경기장 표지판처럼 따로 */
 :root {
   --sign: 'Barlow Condensed', 'Miri Sans', sans-serif; --teal: #2cc3f0; --sold: #1d2b3d; --pill: #2a3546; --fill: rgba(222,234,250,.09); --fill-2: rgba(222,234,250,.15); --sub: var(--color-text-secondary); --pad: 24px; color-scheme: dark;
+  /* 유리 위의 주 단추 — 주황빛 투명 유리. 색은 여기서만 바꾼다(바탕 · 올림 · 누름 · 글자 · 테) */
+  --cta: rgba(255,160,40,.2); --cta-over: rgba(255,160,40,.32); --cta-press: rgba(255,160,40,.12); --cta-ink: #ffdca6; --cta-rim: inset 0 0 0 1px rgba(255,186,90,.75), inset 0 1px 0 rgba(255,236,200,.95), inset 0 0 24px rgba(255,160,40,.3);
   /* 부품 테마(theme-neutral)의 색을 덮는다 — 밤 남색 바탕 · 푸른 흰 글자 · 호박색 하나 · 청록 = 빈 좌석 */
   --font-family-body: 'Miri Sans', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; --font-family-heading: var(--font-family-body);
   --color-accent: #f4b444; --color-on-accent: #231204; --color-accent-muted: rgba(244,180,68,.16); --color-text-accent: #f8c768; --color-icon-accent: #f4b444;
@@ -137,6 +139,9 @@ button { white-space: nowrap; font-family: inherit; }
 .lens :is(.panel, .light.glass, .top button.glass, .corner button.glass) { background: transparent; box-shadow: none; }
 .lens :is(.top, .corner) button.glass:hover { background: rgba(222,234,250,.07); }
 .lens .panel .astryx-segmented-control { background: rgba(222,234,250,.07); } .lens :is(.panel .astryx-segmented-control-item[data-selected="selected"], .light [aria-checked="true"]) { background: transparent; box-shadow: none; }
+.lens .cell.s1 { background: var(--fill-2); }
+.lens .panel .astryx-button[data-variant="primary"] { background: var(--cta); color: var(--cta-ink); box-shadow: var(--cta-rim); }
+.lens .panel .astryx-button[data-variant="primary"]:not([aria-disabled]):hover { background: var(--cta-over); } .lens .panel .astryx-button[data-variant="primary"]:not([aria-disabled]):active { background: var(--cta-press); }
 .lens :is(.compare, .half, .half-info) { background: transparent; animation: none; } .lens .half canvas { opacity: 0; } .pair .under { visibility: hidden; }
 .lens:not(.pair) .compare { visibility: hidden; } .lens:not(.pair) .half-wait { visibility: visible; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; } }
