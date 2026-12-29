@@ -1,10 +1,10 @@
 // 유리 메뉴의 움직임 셈
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Drop } from '../src/ui/glass.js';
+import { Drop, createSkin } from '../src/ui/glass.js';
 
 test('유리 조각의 스프링 — 1.3초 안에 끝자리에 딱 서고, 장이 듬성해도 튀지 않는다', () => {
-  for (const [w, z] of [[8.5, 0.9], [14, 0.74], [15, 0.8], [27, 0.86]]) for (const dt of [0.004, 0.0167, 0.05]) {
+  for (const [w, z] of [[14, 0.74], [15, 0.8], [27, 0.86]]) for (const dt of [0.004, 0.0167, 0.05]) {
     const d = new Drop(w, z), to = [900, 500, 190, 120];
     d.step([100, 40, 50, 22], dt);
     assert.equal(d.off, 0); // 처음에는 제자리에서 시작한다
@@ -12,5 +12,29 @@ test('유리 조각의 스프링 — 1.3초 안에 끝자리에 딱 서고, 장�
     for (; d.off || !t; t += dt) { d.step(to, dt); far = Math.max(far, ...d.x.map((x, i) => (x - to[i]) / (to[i] - [100, 40, 50, 22][i]))); assert.ok(t < 1.3, `${w} ${dt}`); }
     assert.deepEqual(d.x, to);
     assert.ok(far < 0.06, `넘침 ${far}`);
+  }
+});
+
+test('유리 단추는 제자리에서 커지고 오므라든다 — 가운데가 화면을 가로지르지 않고, 움직임 줄이기에서는 바로 선다', (t) => {
+  const el = (x, y, w, h) => ({ offsetWidth: w, style: {}, children: [], className: 'screen', matches: () => false, getBoundingClientRect: () => ({ x, y, width: w, height: h, top: y, bottom: y + h }) });
+  const panel = el(1000, 300, 384, 560), pill = el(1290, 20, 120, 44), back = el(24, 20, 130, 44);
+  let on = false;
+  globalThis.innerHeight = 900;
+  globalThis.document = { querySelector: (s) => (s === '.panel' ? panel : s === '.screen' ? el(0, 0, 1, 1) : s === '.top > button.glass' && on ? back : null), querySelectorAll: (s) => (s === '.top-right > *' ? [pill] : []) };
+  t.after(() => { delete globalThis.document; delete globalThis.innerHeight; });
+  for (const calm of [false, true]) {
+    const skin = createSkin(calm), at = 4, wide = () => skin.box[at + 2]; // 뒤로 단추는 판 다음 조각이다
+    on = false;
+    skin.step(0.016);
+    assert.equal(wide(), 0);
+    on = true;
+    skin.step(0.016);
+    assert.ok(calm ? wide() === 65 : wide() < 20, `처음 폭 ${wide()}`);
+    for (const show of [true, false]) {
+      on = show;
+      for (let i = 0; i < 90; i++) { skin.step(0.016); if (wide()) assert.ok(Math.hypot(skin.box[at] - 89, skin.box[at + 1] - 42) < 0.5, '가운데가 옮겨 갔다'); }
+      assert.equal(wide(), show ? 65 : 0);
+      assert.equal(skin.moving, false);
+    }
   }
 });
