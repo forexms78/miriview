@@ -100,7 +100,7 @@ export function sync() {
 
 async function build(a, v) {
   const st = stage, me = (building = ++builds), day = dayWanted(a, v);
-  at = { venue: v.id, event: a.eventId, day };
+  at = { venue: v.id, event: a.eventId };
   document.getElementById('stage').setAttribute('aria-label', `${v.name} 그림`);
   rideTo(v)(2);
   try {
@@ -175,14 +175,13 @@ function sendSeats(a) {
 // 구장 화면은 고른 것, 표 화면은 그 경기 시각, 첫 화면은 늘 밤
 const dayWanted = (a, v) => hasLight(v) && (a.live ? state.light : a.mode === 'preview' ? 'night' : a.eventId === state.eventId && state.route.name === 'venue' ? state.light : lightOf(v, a.eventId)) === 'day';
 
-// 낮은 처음 한 번 준비가 걸린다. 그동안 밤 그대로 두고, 다 되면 0.6초에 넘어간다. 기다리는 중에 밤을 고르면 취소된다
+// 낮은 처음 한 번 준비가 걸린다. 그동안 밤 그대로 두고, 다 되면 0.6초에 넘어간다(무대가 한다). 기다리는 중에 밤을 고르면 취소된다
 async function light(day) {
   if (at.light?.day === day || !stage.setTime) return;
   const me = (at.light = { day }), st = stage, ok = () => stage === st && at.light === me;
   if (day && state.lit !== 'day') say('낮 화면 준비 중');
   if (!day) {
-    if (state.lit === 'day') await fade(() => ok() && st.setTime('night'));
-    else st.setTime('night');
+    await st.setTime('night');
     return ok() && state.lit !== 'night' && set({ lit: 'night' });
   }
   try {
@@ -194,37 +193,8 @@ async function light(day) {
     return set({ light: 'night' });
   }
   if (!ok() || state.lit === 'day') return;
-  // 준비가 끝난 순간 이미 낮으로 바뀌어 있다 — 다음 장이 그려지기 전에 밤으로 돌려놓고 겹쳐 넘긴다
-  if (!at.day) {
-    st.setTime('night');
-    await fade(() => ok() && st.setTime('day'));
-  }
-  at.day = false;
-  if (!ok()) return;
   set({ lit: 'day' });
   say('낮');
-}
-// 앞 그림을 한 장 떠서 위에 얹고 0.6초에 걷는다. 화면 전환 기능(startViewTransition)은 그동안 단추까지 안 눌려서 쓰지 않는다
-async function fade(change) {
-  const st = stage, next = () => new Promise((res) => { const off = st.on('frame', () => { off(); res(true); }); st.wake(); setTimeout(res, 1000); });
-  if (still || state.cmp != null || !(await next())) return change();
-  const from = document.getElementById('stage'), top = document.createElement('canvas');
-  Object.assign(top, { id: 'before', width: from.width, height: from.height }).getContext('2d').drawImage(from, 0, 0);
-  unpill(top);
-  from.after(top);
-  await change();
-  await next();
-  top.animate({ opacity: [1, 0] }, { duration: 600, easing: 'ease-in-out' }).finished.then(() => top.remove());
-}
-
-// 앞 그림에는 유리도 찍혀 있다 — 낮·밤 단추 자리는 비워, 옮겨 가는 고른 표시가 옛것과 겹쳐 보이지 않게 한다
-function unpill(top) {
-  const r = lens && document.querySelector('.light')?.getBoundingClientRect(), k = top.width / innerWidth, c = top.getContext('2d');
-  if (!r) return;
-  c.globalCompositeOperation = 'destination-out';
-  c.beginPath();
-  c.roundRect(r.x * k, r.y * k, r.width * k, r.height * k, (r.height / 2) * k);
-  c.fill();
 }
 
 // 메뉴를 유리로(on) 또는 짙은 카드로. 무대가 못 그리면(평면) 늘 카드다
