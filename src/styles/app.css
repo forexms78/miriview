@@ -132,4 +132,9 @@ button { white-space: nowrap; font-family: inherit; }
 @media (max-width: 380px), (min-width: 641px) and (max-width: 960px) and (max-height: 520px) { .half-info { padding: 12px 12px 12px 16px; gap: 6px; } .half-row { gap: 20px; } .half-facts { grid-template-columns: 107px; gap: 0; } .half-facts b { font-size: 20px; } .half-row > button { height: 48px; padding-inline: 14px; font-size: 15px; } }
 /* 눕힌 휴대폰 — 판은 옆에 */
 @media (min-width: 641px) and (max-height: 520px) { :root { --pad: 12px; } .top { top: 12px; } .panel, .screen[class*='p-sec'] .panel { width: 360px; max-height: calc(100% - 64px - var(--pad)); } .panel-body { padding: 16px 20px 12px; gap: 12px; } .panel-foot { padding: 8px 20px 12px; } .hero h1 { font-size: 28px; } }
+/* ---- 유리 메뉴(body.lens) — 칠을 걷고 무대의 셰이더에 맡긴다. 유리를 못 쓰거나 바라지 않으면 위의 짙은 카드 그대로다 ---- */
+.panel { transition: background-color 250ms; }
+.lens :is(.panel, .light.glass, .top button.glass, .corner button.glass) { background: transparent; box-shadow: none; }
+.lens :is(.top, .corner) button.glass:hover { background: rgba(222,234,250,.07); }
+.lens .panel .astryx-segmented-control { background: rgba(222,234,250,.07); } .lens :is(.panel .astryx-segmented-control-item[data-selected="selected"], .light [aria-checked="true"]) { background: transparent; box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; } }

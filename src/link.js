@@ -6,9 +6,11 @@ import { modelOf, pickSeat, orderNow, cartHere, say, toast } from './actions.js'
 import { venueById, gameOf, dayRange, listed, hasLight, lightOf } from './ui/common.js';
 import { loader } from './ui/loading.js';
 import { createStage2d } from './ui/stage2d.js';
+import { createSkin } from './ui/glass.js';
 
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 export let stage = null;
+const skin = createSkin(still);
 let run = 0, offs = []; // makeStage 를 겹쳐 부르면(다시 시도 두 번) 마지막 것만 무대를 만든다
 let at = {}; // 무대에 마지막으로 알린 것
 let building = 0, builds = 0; // 기다리는 setVenue 번호(0 = 없음). 밀려난 setVenue 는 ready 없이 끝난다
@@ -208,16 +210,37 @@ async function fade(change) {
   if (still || state.cmp != null || !(await next())) return change();
   const from = document.getElementById('stage'), top = document.createElement('canvas');
   Object.assign(top, { id: 'before', width: from.width, height: from.height }).getContext('2d').drawImage(from, 0, 0);
+  unpill(top);
   from.after(top);
   await change();
   await next();
   top.animate({ opacity: [1, 0] }, { duration: 600, easing: 'ease-in-out' }).finished.then(() => top.remove());
 }
 
+// 앞 그림에는 유리도 찍혀 있다 — 낮·밤 단추 자리는 비워, 옮겨 가는 고른 표시가 옛것과 겹쳐 보이지 않게 한다
+function unpill(top) {
+  const r = lens && document.querySelector('.light')?.getBoundingClientRect(), k = top.width / innerWidth, c = top.getContext('2d');
+  if (!r) return;
+  c.globalCompositeOperation = 'destination-out';
+  c.beginPath();
+  c.roundRect(r.x * k, r.y * k, r.width * k, r.height * k, (r.height / 2) * k);
+  c.fill();
+}
+
+// 메뉴를 유리로(on) 또는 짙은 카드로. 무대가 못 그리면(평면) 늘 카드다
+let lens = false;
+export function setLens(on) {
+  lens = on && !!stage?.setGlass;
+  document.body.classList.toggle('lens', lens);
+  if (!lens) skin.clear();
+  stage?.setGlass?.(lens ? skin : null);
+}
+
 // ---- 덮인 자리 ----
 // 판과 위 단추가 덮는 폭을 알려 3D 가 남은 자리 가운데로 구도를 잡게 한다. 노선도도 그 자리에 놓인다
 let last = '';
 export function insets() {
+  stage?.glaze?.();
   const p = document.querySelector('.panel')?.getBoundingClientRect();
   if (!p?.height) return;
   const side = p.top > 0 && p.left > 0 && p.right < innerWidth;
