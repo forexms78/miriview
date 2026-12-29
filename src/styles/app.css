@@ -137,4 +137,6 @@ button { white-space: nowrap; font-family: inherit; }
 .lens :is(.panel, .light.glass, .top button.glass, .corner button.glass) { background: transparent; box-shadow: none; }
 .lens :is(.top, .corner) button.glass:hover { background: rgba(222,234,250,.07); }
 .lens .panel .astryx-segmented-control { background: rgba(222,234,250,.07); } .lens :is(.panel .astryx-segmented-control-item[data-selected="selected"], .light [aria-checked="true"]) { background: transparent; box-shadow: none; }
+.lens :is(.compare, .half, .half-info) { background: transparent; animation: none; } .lens .half canvas { opacity: 0; } .pair .under { visibility: hidden; }
+.lens:not(.pair) .compare { visibility: hidden; } .lens:not(.pair) .half-wait { visibility: visible; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; } }

@@ -118,7 +118,7 @@ export function View() {
 
   useEffect(() => { document.getElementById('boot').hidden = !s.load; if (!s.load) { say(''); more(); } }, [s.load]);
   useLayoutEffect(() => { document.body.classList.toggle('flat', s.flat); }, [s.flat]);
-  useLayoutEffect(() => setLens(!s.load && !s.flat && !solid && !comparing), [s.load, s.flat, solid, comparing]);
+  useLayoutEffect(() => setLens(!s.load && !s.flat && !solid), [s.load, s.flat, solid]);
   useEffect(() => {
     const key = (e) => {
       if (e.defaultPrevented || [...document.querySelectorAll('dialog[open], [role="menu"]')].some((x) => x.getClientRects().length)) return;

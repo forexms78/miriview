@@ -1,5 +1,5 @@
 // 첫 화면 뒤에 받는 조각 — 경기 메뉴, 담은 것, 표 고르기, 결제, 표, 자리 비교, 되묻는 창
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Item } from '@astryxdesign/core/Item';
@@ -16,7 +16,7 @@ import { useApp, Lucide, Est } from './View.jsx';
 import { venueById, gameOf, byDate, longDate, dayRange, dayGroups, seatText, won, eventText } from './common.js';
 import { cartHere, seatStates, isFest, goVenue, removeItem, addPass, changeEvent, summary, inCart, homeDist, hereSeat, others, toggleSeat, qtyOf, hrefTo } from '../actions.js';
 import { seatIndex } from '../inventory.js';
-import { stage } from '../link.js';
+import { stage, showPair } from '../link.js';
 
 export function GameMenu() {
   const s = useApp(), g = gameOf(s.venue, s.eventId), match = (x) => `${x.home} v ${x.away}`, when = (x) => `${longDate(x.dateLabel)} ${x.time}`;
@@ -157,7 +157,7 @@ export const OrderRows = ({ sel }) => (
 // ---- 자리 비교 ----
 export function Compare() {
   const s = useApp(), list = others(), i = Math.min(s.cmp, Math.max(0, list.length - 1)), b = list[i], step = (d) => set({ cmp: (i + d + list.length) % list.length });
-  useEffect(() => () => { stage?.still?.(null); }, []); // 닫으면 밀린 그림도 거둔다
+  useLayoutEffect(() => () => { stage?.still?.(null); showPair(false); }, []); // 닫으면 밀린 그림도 거둔다
   return (
     <section className="compare" aria-label="자리 비교">
       <Half r={hereSeat()} />
@@ -188,6 +188,7 @@ function Half({ r, nav }) {
         if (mine !== t) return;
         el.toggleAttribute('data-on', !!ok);
         delete el.dataset.wait;
+        showPair();
       }, 60);
     };
     const ro = new ResizeObserver(draw);
@@ -196,7 +197,7 @@ function Half({ r, nav }) {
   }, [r.sectionId, r.row, r.seat, s.lit, s.load]);
   return (
     <div className="half">
-      <canvas ref={pic} role="img" aria-label={`${sec.label}구역 ${seatText(r.row, r.seat)}에서 본 시야`} />
+      <canvas ref={pic} data-wait="" role="img" aria-label={`${sec.label}구역 ${seatText(r.row, r.seat)}에서 본 시야`} />
       <Spinner className="half-wait" aria-hidden="true" />
       <div className="half-info">
         <div className="half-head"><h2 className="strong">{`${sec.label}구역 ${seatText(r.row, r.seat)}`}</h2>{nav}</div>

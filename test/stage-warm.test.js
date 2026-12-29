@@ -415,6 +415,25 @@ test('자리 비교(still): 담은 화소가 메모리에 쌓이지 않는다', 
   assert.ok(now - was < 8, `${was.toFixed(0)} → ${now.toFixed(0)}MB`); // 한 장이 2.6MB
 });
 
+test('자리 비교(setPair): 장면은 쉰 채 유리만 그리다 다 움직이면 멈추고, 닫으면 가려진 무대는 그리지 않는다', async () => {
+  const { stage, st } = open(), rest = (ms) => new Promise((res) => setTimeout(res, ms)), at = { x: 0, y: 0, w: 720, h: 900 };
+  let left = 0, frames = 0;
+  const skin = { box: new Float32Array(32), how: new Float32Array(24), mark: new Float32Array(16), markHow: new Float32Array(8), get moving() { return left > 0; }, step() { left--; } };
+  await stage.setVenue(jamsil, {});
+  stage.setGlass(skin);
+  while (!stage.state.settled) await rest(20);
+  stage.setShown(false);
+  stage.on('frame', () => frames++);
+  const put = async (n) => { left = 5; stage.setPair(n && Array.from({ length: n }, () => ({ el: element(), ...at }))); await rest(80); };
+  await put(2);
+  const draws = st.draws;
+  assert.equal(left, 0); // 다 움직일 때까지 그렸다
+  await rest(60);
+  assert.deepEqual([st.draws, frames], [draws, 0]); // 그 뒤로는 쉰다. 장면은 한 번도 그리지 않았다
+  await put(null);
+  assert.equal(left, 5);
+});
+
 test('자리 비교(still): 읽기 직전이나 읽는 도중에 그래픽 연결이 끊겨도 줄 선 것까지 false 로 풀린다', async () => {
   globalThis.ImageData ??= class { constructor(w, h) { this.data = new Uint8ClampedArray(w * h * 4); } };
   const el = () => ({ clientWidth: 72, clientHeight: 90, getContext: () => ({ putImageData() {} }) });

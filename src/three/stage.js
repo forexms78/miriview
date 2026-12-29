@@ -208,7 +208,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   // 멈춘 화면 다듬기: 순환을 끄기 전 마지막 한 장을, 카메라만 화소 하나 안에서 옮긴 SHOTS 장의 평균으로 바꾼다(가는 줄의 끊김 · 튀는 점). shot 0 은 평소, 1~SHOTS 는 겹치는 중. 휴대폰은 한 장 그대로
   const SHOTS = low ? 1 : 10;
   // 늘 avg 에 담았다가 화면에 내고, 유리(skin)는 그때 얹는다 — 평균에는 유리가 섞이지 않는다
-  let shot = 0, pic = null, skin = null; // pic: still 이 화면 대신 담는 대상
+  let shot = 0, pic = null, skin = null, pair = null; // pic: still 이 화면 대신 담는 대상 · pair: 장면 대신 깔 그림들(자리 비교)
   const avg = new THREE.WebGLRenderTarget(1, 1, { type: low ? THREE.UnsignedByteType : THREE.HalfFloatType, depthBuffer: false }), glass = createGlass(renderer);
   const blit = new FullScreenQuad(new THREE.ShaderMaterial({ ...CopyShader, uniforms: { tDiffuse: { value: avg.texture }, opacity: { value: 1 } }, toneMapped: false }));
   const paint = grade.render.bind(grade), mat = grade.material;
@@ -232,15 +232,35 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     const now = performance.now();
     skin.step(Math.min(0.05, (now - veilAt) / 1000));
     veilAt = now;
+    if (pair) spread();
     glass.draw(avg.texture, width, height, skin, blit);
   }
+  // 비교 그림들을 avg 에 제자리대로 깐다. 다음 그림을 담는 데도 avg 를 쓰니 유리를 그릴 때마다 다시 깐다
+  function spread() {
+    const k = canvas.width / width;
+    avg.setSize(canvas.width, canvas.height);
+    renderer.setRenderTarget(avg);
+    renderer.setClearColor(new THREE.Color().setRGB(0.039, 0.063, 0.098)); // 아직 없는 그림의 자리(app.css 의 .half)
+    renderer.clear();
+    renderer.setClearColor(0);
+    renderer.autoClear = false;
+    for (const { map, x, y, w, h } of pair) {
+      avg.viewport.set(x * k, canvas.height - (y + h) * k, w * k, h * k);
+      renderer.setRenderTarget(avg);
+      blit.material.uniforms.tDiffuse.value = map;
+      blit.render(renderer);
+    }
+    blit.material.uniforms.tDiffuse.value = avg.texture;
+    avg.viewport.set(0, 0, canvas.width, canvas.height);
+    renderer.autoClear = true;
+  }
   function glaze() {
-    if (!skin || raf || veilRaf || lost || !shown) return;
-    if (avg.width !== canvas.width || avg.height !== canvas.height) return wake(); // 담아 둔 그림이 없다
+    if (!skin || raf || veilRaf || lost || !(shown || pair)) return;
+    if (!pair && (avg.width !== canvas.width || avg.height !== canvas.height)) return wake(); // 담아 둔 그림이 없다
     veilAt = performance.now();
     veilRaf = requestAnimationFrame(function again() {
       veilRaf = 0;
-      if (!skin || raf || lost || !shown) return;
+      if (!skin || raf || lost || !(shown || pair)) return;
       veil();
       if (skin.moving) veilRaf = requestAnimationFrame(again);
     });
@@ -250,7 +270,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   for (const p of [gtao, bloom]) for (const m of Object.values(p ?? {}).flat()) if (m?.isMaterial && m !== gtao?.normalMaterial) passes.add(new THREE.Mesh(flat, m));
   compileIn(composer.renderTarget1, passes);
   compileIn(avg, new THREE.Mesh(flat, grade.material));
-  compileIn(null, new THREE.Mesh(flat, blit.material)); // 화면에 바로 그리는 것은 나가는 색 공간이 달라 셰이더도 다르다
+  for (const to of [avg, null]) compileIn(to, new THREE.Mesh(flat, blit.material)); // 화면에 바로 그리는 것은 나가는 색 공간이 달라 셰이더도 다르다
   for (const m of glass.inner) compileIn(avg, new THREE.Mesh(flat, m));
   compileIn(null, new THREE.Mesh(flat, glass.outer));
   function compileIn(target, what, into) {
@@ -1174,6 +1194,12 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     // 유리 메뉴: 켜면(ui/glass.js 의 createSkin) 장마다 자리를 재어 얹고, null 이면 걷는다. glaze 는 메뉴의 모양이 바뀌었다는 알림 — 멈춘 화면이면 유리만 다시 그린다
     setGlass(next) { skin = next; wake(); },
     glaze,
+    // 자리 비교: 장면 대신 2D 캔버스들(still 이 담은 것, { el, x, y, w, h } — CSS px)을 깔고 그 위에 유리를 얹는다. null 이면 장면으로 돌아간다
+    setPair(list) {
+      for (const p of pair ?? []) p.map.dispose();
+      pair = list?.map(({ el, ...at }) => ({ ...at, map: Object.assign(new THREE.CanvasTexture(el), { minFilter: THREE.LinearFilter, generateMipmaps: false }) })) ?? null;
+      glaze();
+    },
 
     wake, // 앱이 프레임에 맞춰 옮기는 것(떠 있는 라벨)을 바꿨을 때
 
@@ -1204,7 +1230,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       quiet(() => gtao?.dispose());
       quiet(() => bloom.dispose());
       quiet(() => grade.dispose());
-      quiet(() => glass.dispose());
+      quiet(() => { glass.dispose(); for (const p of pair ?? []) p.map.dispose(); });
       quiet(() => { avg.dispose(); blit.material.dispose(); blit.dispose(); });
       quiet(() => composer.dispose());
       quiet(() => renderer.dispose());

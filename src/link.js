@@ -234,6 +234,14 @@ export function setLens(on) {
   document.body.classList.toggle('lens', lens);
   if (!lens) skin.clear();
   stage?.setGlass?.(lens ? skin : null);
+  showPair();
+}
+
+// 자리 비교의 두 그림을 무대에 깐다(body.pair) — 처음에는 다 담길 때까지 앞 화면을 그대로 두고, 판이 두 상자로 갈라지며 함께 바뀐다
+export function showPair(open = true) {
+  const els = lens && open ? [...document.querySelectorAll('.half canvas')] : [], on = els.length > 0 && !els.some((e) => e.matches('[data-wait]:not([data-on])'));
+  document.body.classList.toggle('pair', on);
+  stage?.setPair?.(on ? els.filter((e) => e.matches('[data-on]')).map((el) => { const r = el.getBoundingClientRect(); return { el, x: r.x, y: r.y, w: r.width, h: r.height }; }) : null);
 }
 
 // ---- 덮인 자리 ----
