@@ -176,6 +176,52 @@ test('같은 구역이라도 12m 넘게 옮기는 비행은 짧게 하지 않는
   stage.dispose();
 });
 
+// 시계를 손으로 돌려 비행을 장마다 잰다. 회전은 이웃한 두 장의 시선 사이 각(도/초)
+test('비행은 도는 만큼 시간을 들이고, 장면의 의자와 그림자가 카메라와 같이 간다', async (t) => {
+  for (const [m, id, row, seat] of [[jamsil, '110', 4, 4], [jamsil, '317', 5, 7], [gocheok, '217', 5, 7]]) {
+    const { stage } = open(), cam = stage.camera, dir = () => cam.getWorldDirection(new THREE.Vector3()), P = { sectionId: id, row, seat };
+    await stage.setVenue(m, { signage: { title: 'LG 트윈스 vs 두산 베어스' } });
+    let now = performance.now(), next = null, told = 0;
+    const clock = t.mock.method(performance, 'now', () => now), raf = t.mock.method(globalThis, 'requestAnimationFrame', (f) => { next = f; return 1; });
+    const pump = () => { now += 1000 / 60; const f = next; next = null; f?.(now); };
+    stage.setShown(false); stage.setShown(true); // 걸려 있던 진짜 프레임을 걷고 손으로 돌리는 순환으로 바꾼다
+    stage.on('modechange', (e) => { told += e.settled; });
+    const chairs = [], lamps = [];
+    stage.scene.traverse((o) => { if (/^seat_/.test(o.name)) chairs.push(o); if (o.isSpotLight && o.userData.p) lamps.push(o); });
+    const placed = () => chairs.map((o) => [o.count, o.instanceMatrix.array[12]]).join();
+    const fly = (mode, p, during) => {
+      const t0 = now, out = { top: 0, swap: [] };
+      told = 0;
+      stage.setMode(mode, p);
+      for (let was = dir(), at = placed(), n = 0; !stage.state.settled; n++) {
+        assert.ok(n < 300, '끝나지 않는다');
+        if (n === 20) during?.();
+        pump();
+        out.top = Math.max(out.top, was.angleTo(dir()) * 60 * 180 / Math.PI);
+        if (placed() !== at) out.swap.push(now - t0);
+        was = dir(); at = placed();
+      }
+      assert.equal(told, 1, '도착 알림은 한 번');
+      out.ms = now - t0;
+      out.shade = lamps[0].shadow.intensity;
+      for (let n = 0; n < 60; n++) pump();
+      return out;
+    };
+    const ok = (o, name, [lo, hi], top) => assert.ok(o.ms >= lo && o.ms <= hi && o.top < top, `${id} ${name}: ${o.ms.toFixed(0)}ms · 초당 ${o.top.toFixed(0)}도`);
+    const swapped = (o, name) => { assert.ok(o.swap.length === 1 && o.swap[0] > 0.3 * o.ms && o.swap[0] < 0.5 * o.ms, `${id} ${name}: 의자가 바뀐 때 ${o.swap} / ${o.ms}`); assert.equal(o.shade, 1, `${id} ${name}: 내릴 때 그림자가 덜 걸렸다`); };
+    fly('overview');
+    ok(fly('section', { sectionId: id }), '전체→구역', [1200, 1400], 600);
+    let o = fly('seat', P); ok(o, '구역→좌석', [1800, 2200], 180); swapped(o, '구역→좌석');
+    ok(fly('seat', { ...P, seat: seat + 1 }), '옆 좌석', [800, 950], 180);
+    o = fly('section', { sectionId: id }); ok(o, '좌석→구역', [1300, 1600], 240); swapped(o, '좌석→구역');
+    o = fly('seat', P, () => stage.resetLook()); ok(o, '나는 도중에 시야 원위치', [1800, 2200], 240); swapped(o, '나는 도중에 시야 원위치');
+    ok(fly('overview'), '좌석→전체', [1300, 1600], 450);
+    ok(fly('seat', P), '전체→좌석', [1800, 2200], 330);
+    clock.mock.restore(); raf.mock.restore();
+    stage.dispose();
+  }
+});
+
 // rest: 전체 보기에서 멈춰 다듬기까지 돈 뒤 / false 는 첫 장을 보자마자 날아간다. 뒤엣것은 장마다 깨워 다듬기를 막는다 — 도착해 멈춘 뒤의 다듬기는 비행을 멈칫하게 하지 않는다
 for (const rest of [true, false]) test(`전체 보기에서 ${rest ? '멈췄다가' : '멈추지 않고 바로'} 구역 · 좌석으로 처음 날아가는 동안 처음 그려지는 셰이더가 없다`, async () => {
   for (const [m, id] of [[jamsil, '120'], [gocheok, '119']]) { // 외야 — 전체 보기의 그림자 범위 밖에 있던 것이 드러나는 자리
@@ -192,7 +238,7 @@ for (const rest of [true, false]) test(`전체 보기에서 ${rest ? '멈췄다�
       const was = new Set(st.used.keys()), linked = st.linked;
       for (const [mode, p] of [['section', { sectionId: id }], ['seat', { sectionId: id, row: 4, seat: 5 }]]) {
         stage.setMode(mode, p);
-        await wait(1300);
+        await wait(2300);
         assert.deepEqual([...st.used].filter(([k]) => !was.has(k)).map(([, name]) => name), [], `${m.data.name} ${mode}`);
       }
       assert.equal(st.linked, linked);
@@ -367,7 +413,7 @@ test('나는 도중에 낮 · 밤이 바뀌면 안개가 도착값으로 튀지 
     await stage.setTime(time === 'day' ? 'night' : 'day');
     await fly('overview');
     stage.setMode('seat', seat);
-    await rest(380);
+    await rest(850);
     const seen = [];
     const off = stage.on('frame', () => seen.push(at()));
     await stage.setTime(time);
@@ -389,7 +435,7 @@ test('날다가 되돌아온 뒤 낮 · 밤이 바뀌어도 안개가 앞 목적
   const home = color();
   await stage.setTime('day');
   stage.setMode('seat', seat);
-  await rest(200);
+  await rest(420);
   stage.setMode('overview');
   await rest(50);
   const seen = [], off = stage.on('frame', () => seen.push(color()));
@@ -472,7 +518,7 @@ test('낮에 경기를 바꿔도 밤의 선수 모양이 쌓이지 않는다', a
   stage.setMode('seat', { sectionId: '317', row: 5, seat: 7 });
   for (let k = 0; k < 4; k++) {
     await stage.setTime('night');
-    await rest(k ? 100 : 2500);
+    await rest(k ? 100 : 3500);
     await stage.setTime('day');
     await rest(300);
     stage.setSignage({ title: k % 2 ? 'LG 트윈스 vs 두산 베어스' : 'LG 트윈스 vs KT 위즈' });
@@ -599,7 +645,7 @@ test('자리 비교(still): 좌석으로 나는 도중에 화면이 가려져도
   assert.equal(stage.state.settled, false);
   const shots = Promise.all([stage.still(seat, el()), stage.still({ sectionId: '120', row: 4, seat: 13 }, el())]);
   assert.deepEqual(await Promise.race([shots, rest(8000).then(() => '끝나지 않음')]), [true, true]);
-  await rest(1200); // 비행 시간이 다 지난 뒤 돌아온다
+  await rest(2200); // 비행 시간이 다 지난 뒤 돌아온다
   assert.deepEqual([told, stage.state.payload.sectionId], [[false], '317']);
   const first = new Promise((res) => { const off = stage.on('frame', () => { off(); res(stage.state.settled); }); });
   stage.setShown(true);

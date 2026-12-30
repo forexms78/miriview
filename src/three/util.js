@@ -4,6 +4,9 @@ import * as THREE from 'three';
 // 3D 글자는 받은 화면 글꼴(Miri Sans)을 부르지 않고 기기 글꼴로 둔다 — 잘라 낸 글꼴에 광고판 글자가 없고, 먼저 뜬 구장과 나중 구장의 글꼴이 갈린다
 export const FONT = '"Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
 
+// 비행의 가감속 — 카메라(stage)와 빛 · 색(ballpark-scene)이 같은 식을 쓴다. 가운데 속도가 평균의 1.875배라 도는 화면이 가운데에서 휙 지나가지 않는다
+export const ease = (s) => s * s * s * (10 - 15 * s + 6 * s * s);
+
 export function canvas2d(w, h) {
   const c = document.createElement('canvas');
   c.width = w;

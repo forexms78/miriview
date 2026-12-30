@@ -22,7 +22,7 @@ import { CAP, MID, loadKit, loadPlayers, kitPlayers, lineup, kitSeats, seatShade
 import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
 import { carPark, grove, jamsilAround, jamsilBeyond, jamsilBlocks, jamsilOpen, jamsilRoad } from './jamsil-around.js';
 import { townAround, townPlan } from './town-around.js';
-import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree } from './util.js';
+import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree, ease } from './util.js';
 import { drawGround, drawScoreboard, CLOCK, drawRibbon, drawWord, paint, padTexture, adAtlas, towerAds, rimAds, AD_COUNT, roomTexture, lampTexture, blockPlates, NUM, NAVY, TRACK_SEAT, PEN } from './ballpark-paint.js';
 
 const D2R = Math.PI / 180;
@@ -3241,12 +3241,11 @@ if (vThick < 2.0) {
   if (!(await step(0.85))) return bail();
 
   const hl = { hover: -1, open: -1, zone: null, rest: false };
-  const cur = { mode: null, viewP: null, viewF: null, focus: 0, seat: 0, seatT: 0, tone: 0, toneT: 0, dim: 1, swapIn: 0, rank: '', narrow: false, dip: false, shade: 1, snap: false, spot: 0, wide: 0, wideTo: 0, lit: false, slide: 1, away: Infinity, goal: '', left: 0 };
+  const cur = { mode: null, viewP: null, viewF: null, focus: 0, seat: 0, seatT: 0, tone: 0, toneT: 0, dim: 1, swapIn: 0, rank: '', narrow: false, dip: false, shade: 1, snap: false, spot: 0, wide: 0, wideTo: 0, lit: false, slide: 1, away: Infinity, goal: '', left: 0, rate: 1 };
   // 구역 빛이 갈 자리 [빛, 자리, 겨눈 점] — 가까이 보는 자리끼리 옮길 때(cur.lit)는 껐다 켜지 않고 update 가 카메라와 같은 걸음(cur.slide, FLY)으로 거기까지 옮긴다
   const spots = [areaSpot, wallSpot].map((l) => [l, l.position.clone(), l.target.position.clone()]); // 처음에는 제자리 — 지붕 기구가 없는 구장의 wallSpot 은 끝까지 여기 머문다
   const snap = ([l, at, to]) => { l.position.copy(at); l.target.position.copy(to); };
-  const ease = (s) => (s < 0.5 ? 4 * s * s * s : 1 - (-2 * s + 2) ** 3 / 2); // stage 의 비행과 같은 가감속
-  const FLY = 0.9; // stage 의 비행 시간(0.8~1초). 빛과 색을 카메라와 같은 걸음으로 옮긴다
+  const FLY = 0.9; // 장면의 시계에서 비행 한 번의 길이. 여기 적힌 초(swapIn · 그림자를 푸는 0.2초 …)는 모두 이 시계의 것이고, 나는 동안 update 가 진짜 비행 시간(look 의 sec)에 맞춰 늦춘다
   const seatIndexOf = (h) => {
     const s = h && model.sectionById[h.sectionId];
     if (!s || !(h.row < s.rows.length) || !(h.seat < s.rows[h.row])) return -1;
@@ -3534,8 +3533,9 @@ if (vThick < 2.0) {
     },
 
     // 모드에 들어갈 때마다 stage 가 부른다 — 화면 톤을 돌려주고, 그 모드의 그림자 범위·지붕 스포트를 맞춘다.
-    // 그림자 범위는 날아가는 도중에 바꾼다 — 가까이 보는 자리로는 0.4초 뒤, 전체 보기로는 0.55초 뒤(카메라가 그라운드 위를 낮게 지나는 동안 바꾸면 화면 가득한 잔디에 스탠드 그림자가 한 프레임에 생긴다). 처음이거나 바로 옮기는(instant) 때는 곧바로
-    look(mode, instant) {
+    // 그림자 범위는 날아가는 도중에 바꾼다 — 가까이 보는 자리로는 비행의 44%, 전체 보기로는 61% 에서(카메라가 그라운드 위를 낮게 지나는 동안 바꾸면 화면 가득한 잔디에 스탠드 그림자가 한 프레임에 생긴다). 처음이거나 바로 옮기는(instant) 때는 곧바로
+    look(mode, instant, sec = FLY) { // sec: 이번 비행이 걸리는 시간(초)
+      cur.rate = FLY / sec;
       const first = cur.mode === null;
       cur.mode = mode;
       if (first || instant) { cur.swapIn = 0; cur.lit = false; cur.away = Infinity; U.uGate.value = +(mode === 'section' || mode === 'seat'); if (U.uGate.value) U.uDim.value = +(mode === 'seat'); domeOpen.value = +(mode === 'overview' || mode === 'preview'); aim(); cur.snap = true; cur.seatT = +(mode === 'seat'); cur.toneT = +(mode === 'seat' || mode === 'section'); cur.shade = 1; for (const l of towers) l.userData.p.key = +l.castShadow; } else { // 날지 않고 바로 옮겨질 때는 거리 문턱(uGate · uDim)도 바로 그 모드 값으로
@@ -3554,6 +3554,7 @@ if (vThick < 2.0) {
     overview: (aspect) => (aspect < 1 ? { elevation: 70 * D2R, fill: 0.99, xfill: 0.98, azimuth: 0, frame: hull } : { elevation: 48 * D2R, fill: 0.99, xfill: 0.8, lift: 0.05, frame: ring(PLAZA + (g.dome ? 14 : 0)) }), // 돔은 남은 지붕 꼭대기까지 화면에 들게 조금 더 물러난다
 
     update(dt, _t, landed = true) { // landed: 카메라가 내려 있다(stage 가 준다)
+      if (!landed) dt *= cur.rate; // 빛 · 색 · 의자 · 탑이 카메라와 같이 가고 같이 닿는다
       const k = cur.snap ? 1 : 1 - Math.exp((-dt * 5) / FLY), mode = cur.mode ?? 'overview'; // 날지 않고 바로 옮겨진 뒤 첫 프레임은 서서히 따라가지 않고 곧장 그 모드의 값이다
       cur.snap = false;
       if (cur.swapIn > 0 && (cur.swapIn -= dt) <= 0) aim();

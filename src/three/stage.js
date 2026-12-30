@@ -26,7 +26,7 @@
 //                                     못 만들면 null — stage 는 seat→section→overview 순서로 물러난다.
 //                                     전체 보기('overview'·'preview')는 stage 가 model.bounds 로 정한다
 //     update(dt, time)              그리는 프레임마다(섞는 값, 시계). 야구장은 멈추면 그리기를 끄므로(wake) 저절로 움직이는 것을 두지 않는다
-//     look(mode, instant)           (없어도 된다) → 그 모드의 화면 톤. 모드에 들어갈 때마다 한 번 부르고 stage 가 카메라 이동과 함께 부드럽게 옮긴다.
+//     look(mode, instant, sec)      (없어도 된다. sec: 이번 비행이 걸리는 시간(초) — 장면이 섞는 값도 여기에 맞춘다) → 그 모드의 화면 톤. 모드에 들어갈 때마다 한 번 부르고 stage 가 카메라 이동과 함께 부드럽게 옮긴다.
 //                                     instant 는 카메라가 날지 않고 바로 옮겨질 때 true(처음 그릴 때·reducedMotion) — 안 써도 된다
 //                                     { exposure, bloom:[strength, radius, threshold], fog:[hex, density], contrast, saturation, tint:[r,g,b], vignette, grain, air, ao:[세기, 반지름 m] }
 //                                     빠진 키는 stage 기본값(LOOK0 — look 이 없던 때의 값 그대로: 노출 1.05, 블룸 0.75/0.55/1.0, 안개 #070b16 0.0009,
@@ -100,6 +100,7 @@ import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { createGlass } from './glass.js';
 import { buildScene as buildBallpark } from './ballpark-scene.js';
 import { buildScene as buildFestival } from './festival-scene.js';
+import { ease } from './util.js';
 
 const D2R = Math.PI / 180;
 const NIGHT = 0x070b16;
@@ -113,7 +114,6 @@ const YAW_MAX = 110 * D2R;
 const PITCH = [-35 * D2R, 25 * D2R];
 const MODES = ['preview', 'overview', 'section', 'seat'];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const ease = (s) => (s < 0.5 ? 4 * s * s * s : 1 - (-2 * s + 2) ** 3 / 2);
 
 export function createStage(canvas, { quality = 'high', reducedMotion = false } = {}) {
   const low = quality === 'low';
@@ -377,9 +377,9 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   // 화면 톤: 지금 값(lk)이 목표(lkTo)를 따라간다
   const fogTo = new THREE.Color(NIGHT);
   let lk = null, lkTo = { ...LOOK0 }, toned = 'preview', tonedFrom = toned; // toned: 톤을 맞춘 모드와 그 앞 모드(날다가 되돌아 그 모드의 값에서 떠나지 않았으면 null)
-  function setLook(instant) {
+  function setLook(instant, sec) {
     [tonedFrom, toned] = [anim && !anim.quiet ? null : toned, mode];
-    lkTo = { ...LOOK0, ...(sc?.look?.(mode, !!instant) ?? {}) };
+    lkTo = { ...LOOK0, ...(sc?.look?.(mode, !!instant, sec) ?? {}) };
     fogTo.set(lkTo.fog[0]);
     if (instant) lk = null;
   }
@@ -617,7 +617,12 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     clearPointerHover();
     hoverAt ??= lastAt; // 포인터는 그대로여도 밑에 놓인 것이 바뀐다 — 카메라가 멈춘 프레임에 그 자리를 다시 집는다
     refreshHighlight();
-    setLook(instant || reducedMotion);
+    const from = { pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov }, to = restPose(), dist = from.pos.distanceTo(to.pos);
+    // 걸리는 시간은 먼 만큼(150m 에서 다 찬다), 도는 만큼(90° 에서 다 찬다) 길다: 옆자리 0.9초 · 좌석으로 2초 · 좌석에서 나올 때 1.5초 · 나머지 1.3초.
+    // 구역 보기와 좌석 시야는 서로 마주 봐서 거리는 30m 라도 170° 를 돈다 — 거리로만 정하면 눈앞이 1초에 두 바퀴 가까운 빠르기로 돈다
+    const far = clamp(Math.max(dist / 150, from.target.clone().sub(from.pos).angleTo(to.target.clone().sub(to.pos)) / (Math.PI / 2)), 0, 1);
+    const dur = 850 + (look ? 1150 : wasLook ? 650 : 450) * far;
+    setLook(instant || reducedMotion, dur / 1000);
     if (instant || reducedMotion) {
       anim = null;
       shift.snap = true;
@@ -625,12 +630,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       emit('modechange', { mode, settled: true });
       return;
     }
-    const from = { pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov };
-    const dist = from.pos.distanceTo(restPose().pos);
     // 구역·좌석 사이는 서로 보이는 자리라 곧게 간다(솟아올랐다 내려오면 지붕을 뚫고 지나가 한 프레임이 하얗게 튄다)
-    // 옆 좌석으로 옮기는 것만 짧게(0.6초), 나머지는 거리에 따라 0.8~1초 — 장면이 빛을 옮기는 시간(ballpark-scene 의 FLY)도 여기에 맞춰져 있다.
-    // 12m 는 자리 둘레에 실물 의자를 놓는 거리(ballpark-scene 의 kitAt)다. 더 멀리 짧게 날면 의자를 새 자리로 옮기기(0.35초) 전에 옛 둘레를 벗어난다
-    anim = { from, t0: performance.now(), dur: (wasLook && look && dist < 12 ? 600 : 800) + 200 * clamp(dist / 300, 0, 1), flat: wasNear && !!view, hook: wasLook !== !!look && !(wasNear && !!view) && (sc.hook ?? 90) };
+    anim = { from, t0: performance.now(), dur, flat: wasNear && !!view, hook: wasLook !== !!look && !(wasNear && !!view) && Math.min(sc.hook ?? 90, dist) }; // 나가다 바로 되돌아오는 짧은 비행은 돌아 나가는 것도 그만큼만
     emit('modechange', { mode, settled: false });
   }
 
@@ -939,7 +940,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     camera.near = look && (!anim || anim.near) ? 0.1 : clamp(camera.position.distanceTo(curTarget) * 0.012, 0.1, 6);
     // 덮인 자리만큼 화면 옮기기 — 전체 보기·미리보기는 방위마다 구한 양, 구역 보기는 가로만 남은 폭의 가운데로
     // 세로 화면의 구역 보기 · 좌석 시야는 아래 판(tray) 위에 남은 네모가 그 구도의 화면 전체다 — 네모 가운데로 올리고 그 크기만큼 줄인다(zoom)
-    const orbiting = mode === 'overview' || mode === 'preview', sk = shift.snap ? 1 : 1 - Math.exp(-dt * 6);
+    const orbiting = mode === 'overview' || mode === 'preview', sk = shift.snap ? 1 : anim?.k ?? 1 - Math.exp(-dt * 6); // 나는 동안은 비행과 같은 걸음으로
     const dx = (orbiting ? ringAt(orbit.sx, orbit.az) : mode === 'section' ? (insets.left - insets.right) / 2 : 0) - shift.x, dy = (orbiting ? ringAt(orbit.sy, orbit.az) : -tray() / 2) - shift.y, dh = (orbiting ? 0 : tray()) - shift.tray;
     shift.x += dx * sk;
     shift.y += dy * sk;
@@ -1234,7 +1235,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       if (look) look.yaw = look.pitch = 0;
       else if (mode === 'overview' || mode === 'preview') Object.assign(orbit, { az: orbit.az0, el: orbit.el0, zoom: 1 });
       if (anim) tonedFrom = null;
-      if (!reducedMotion) anim = { from, t0: performance.now(), dur: 700, quiet: anim ? !!anim.quiet : true }; // 모드를 바꾸며 나는 중이었으면 이 움직임이 끝날 때 settled 를 낸다
+      const now = performance.now(), on = anim?.quiet ? null : anim; // 모드를 바꾸며 나는 중이었으면 가던 길로 그 비행이 끝날 때 내리고(장면의 빛과 색이 그 시간에 맞춰 가고 있다) 그때 settled 를 낸다
+      if (!reducedMotion) anim = { from, t0: now, dur: Math.max(700, on ? on.t0 + on.dur - now : 0), flat: on?.flat, hook: on?.hook, quiet: !on };
     },
 
     on(type, cb) {

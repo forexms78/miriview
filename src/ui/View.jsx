@@ -215,11 +215,11 @@ function Label() {
   );
 }
 
-// 눈높이 시야에 처음 들어가면 한 번만 잠깐
+// 눈높이 시야에 처음 들어가면 한 번만 잠깐 — 날아가는 2초 동안은 끌리지 않으니 내린 뒤에도 1.4초 남는다
 let hinted = false;
 function DragHint({ done }) {
   const [on, setOn] = useState(!hinted);
-  useEffect(() => { hinted = true; const t = setTimeout(() => setOn(false), 2300); return () => clearTimeout(t); }, []);
+  useEffect(() => { hinted = true; const t = setTimeout(() => setOn(false), 3400); return () => clearTimeout(t); }, []);
   return on && !done ? <p className="drag-hint" aria-hidden="true">{Lucide(MoveHorizontal, 18)}끌어서 둘러보기</p> : null;
 }
 
