@@ -131,9 +131,9 @@ export function View() {
   }, []);
   useEffect(() => {
     if (!eye) return;
-    const f = (e) => e.target.id === 'stage' && setLooked(true);
-    addEventListener('pointerdown', f);
-    return () => removeEventListener('pointerdown', f);
+    const f = (e) => e.target.id === 'stage' && e.target.hasPointerCapture(e.pointerId) && stage?.state.settled && setLooked(true); // 무대에서 누르기 시작한 것만(무대가 붙잡는다). 날아가는 동안에는 끌리지 않는다 — 그때 누른 채 내리면 거기서부터 끌린다
+    for (const t of ['pointerdown', 'pointermove']) addEventListener(t, f);
+    return () => { for (const t of ['pointerdown', 'pointermove']) removeEventListener(t, f); };
   }, [eye]);
 
   // 두 번 누름의 둘째가 같은 자리에 새로 온 단추를 누르지 않게 — 바뀐 뒤 0.35초 안의 누름은 버린다. 아래 단추만 바뀌었으면 거기만(좌우 화살표는 이어서 눌린다)

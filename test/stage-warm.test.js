@@ -190,15 +190,16 @@ test('비행은 도는 만큼 시간을 들이고, 장면의 의자와 그림자
     stage.scene.traverse((o) => { if (/^seat_/.test(o.name)) chairs.push(o); if (o.isSpotLight && o.userData.p) lamps.push(o); });
     const placed = () => chairs.map((o) => [o.count, o.instanceMatrix.array[12]]).join();
     const fly = (mode, p, during) => {
-      const t0 = now, out = { top: 0, swap: [] };
+      const t0 = now, out = { top: 0, swap: [], path: [] };
       told = 0;
       stage.setMode(mode, p);
       for (let was = dir(), at = placed(), n = 0; !stage.state.settled; n++) {
         assert.ok(n < 300, '끝나지 않는다');
-        if (n === 20) during?.();
+        if (n === 90) during?.();
         pump();
         out.top = Math.max(out.top, was.angleTo(dir()) * 60 * 180 / Math.PI);
         if (placed() !== at) out.swap.push(now - t0);
+        out.path.push(cam.position.clone());
         was = dir(); at = placed();
       }
       assert.equal(told, 1, '도착 알림은 한 번');
@@ -214,9 +215,13 @@ test('비행은 도는 만큼 시간을 들이고, 장면의 의자와 그림자
     let o = fly('seat', P); ok(o, '구역→좌석', [1800, 2200], 180); swapped(o, '구역→좌석');
     ok(fly('seat', { ...P, seat: seat + 1 }), '옆 좌석', [800, 950], 180);
     o = fly('section', { sectionId: id }); ok(o, '좌석→구역', [1300, 1600], 240); swapped(o, '좌석→구역');
-    o = fly('seat', P, () => stage.resetLook()); ok(o, '나는 도중에 시야 원위치', [1800, 2200], 240); swapped(o, '나는 도중에 시야 원위치');
+    fly('seat', P);
     ok(fly('overview'), '좌석→전체', [1300, 1600], 450);
-    ok(fly('seat', P), '전체→좌석', [1800, 2200], 330);
+    o = fly('seat', P); ok(o, '전체→좌석', [1800, 2200], 330);
+    // 거의 다 온 때(1.5초)에 '원위치'를 눌러도 가던 길 그대로 내린다
+    fly('overview');
+    const pressed = fly('seat', P, () => stage.resetLook());
+    assert.ok(pressed.path.length === o.path.length && pressed.path.every((p, i) => p.distanceTo(o.path[i]) < 0.01), `${id} 나는 도중의 시야 원위치가 길을 바꾼다`);
     clock.mock.restore(); raf.mock.restore();
     stage.dispose();
   }

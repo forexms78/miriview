@@ -39,7 +39,7 @@ flowchart LR
     D["Venue data<br/>distances, tiers, prices"] --> M["Seat model<br/>758 sections, 186,595 seats"]
     M --> S["three.js scene<br/>stands, roof, lights, field"]
     M --> F["2D fallback<br/>no WebGL needed"]
-    M --> T["414 tests"]
+    M --> T["415 tests"]
     S --> V["Your seat's view"]
     V --> B["Simulated booking"]
     F --> B
@@ -95,7 +95,7 @@ It is not a photograph yet. The stands beyond the infield and the area around mo
 ```sh
 npm install
 npm run dev            # development server
-npm test               # 414 checks, no browser needed
+npm test               # 415 checks, no browser needed
 npm run build          # dist/
 npm run build:single   # dist-single/index.html, one file that opens without a server
 ```
@@ -133,6 +133,7 @@ The code and the models made for this project are released under the [MIT Licens
 
 | Version | Date | Summary |
 |---|---|---|
+| v0.3.2 | 2026-12-30 | The camera takes its time: flying from a section into a seat now lasts two seconds instead of 0.8, because the view swings almost all the way around on the way in. The peak turning speed is about a quarter of what it was, and the light, chairs and shadows keep pace with the camera |
 | v0.3.1 | 2026-12-29 | The menus are now glass drawn by the 3D stage itself, and one panel splits in two when you compare seats. The stage lights reflect on the wet ground at S2O and on the river at Jarasum, stage trusses look like bare metal, switching between day and night is a true cross-fade, and the packed 3D models download at about a third of their size |
 | v0.3.0 | 2026-12-28 | A new interface built with React and Astryx components, two seats compared side by side, and a day and night switch: afternoon games now open in daylight |
 | v0.2.19 | 2026-12-28 | The code is now open source under the MIT License |

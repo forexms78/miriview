@@ -1229,14 +1229,13 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     },
 
     resetLook() {
-      if (!sc) return;
+      if (!sc || (anim && !anim.quiet)) return; // 모드를 바꾸며 나는 중에는 끌리지 않으니 시선이 이미 제자리다 — 가던 비행을 그대로 둔다
       wake();
       const from = { pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov };
       if (look) look.yaw = look.pitch = 0;
       else if (mode === 'overview' || mode === 'preview') Object.assign(orbit, { az: orbit.az0, el: orbit.el0, zoom: 1 });
       if (anim) tonedFrom = null;
-      const now = performance.now(), on = anim?.quiet ? null : anim; // 모드를 바꾸며 나는 중이었으면 가던 길로 그 비행이 끝날 때 내리고(장면의 빛과 색이 그 시간에 맞춰 가고 있다) 그때 settled 를 낸다
-      if (!reducedMotion) anim = { from, t0: now, dur: Math.max(700, on ? on.t0 + on.dur - now : 0), flat: on?.flat, hook: on?.hook, quiet: !on };
+      if (!reducedMotion) anim = { from, t0: performance.now(), dur: 700, quiet: true };
     },
 
     on(type, cb) {
