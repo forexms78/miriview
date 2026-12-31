@@ -542,6 +542,16 @@ test('창 크기가 바뀌면 빈 캔버스가 나가지 않게 그 자리에서
   assert.equal(frames, 0); // 다 다듬고 다시 쉰다
 });
 
+test('화소가 촘촘한 화면: 캔버스는 화면 화소 그대로(2 까지, 6백만 화소까지), 장면은 1.5 까지. 휴대폰은 캔버스도 장면과 같다', (t) => {
+  t.after(() => { window.devicePixelRatio = 1; });
+  window.devicePixelRatio = 2;
+  const size = (opt) => { const { stage, canvas } = open(opt); return [canvas.width, canvas.height, +stage.renderer.getPixelRatio().toFixed(2)]; };
+  assert.deepEqual(size(), [2880, 1800, 1.5]);
+  assert.deepEqual(size({ size: [390, 844], quality: 'low' }), [585, 1266, 1.5]);
+  const [w, h, pr] = size({ size: [2560, 1440] });
+  assert.ok(w * h <= 6e6 && w / 2560 > pr);
+});
+
 test('낮에 경기를 바꿔도 밤의 선수 모양이 쌓이지 않는다', async () => {
   const { stage } = open(), rest = (ms) => new Promise((res) => setTimeout(res, ms)), counts = [];
   await stage.setVenue(jamsil, { signage: { title: 'LG 트윈스 vs 두산 베어스' } });

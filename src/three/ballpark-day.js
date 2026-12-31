@@ -354,7 +354,7 @@ diffuseColor.rgb = wall;`)(sh);
     if (!mats.has(m)) mats.set(m, role ? make[role](m) : m.isMeshLambertMaterial || m.isMeshStandardMaterial ? plain(m) : m.isMeshBasicMaterial && m.map ? sunlit(standard({ ...frame(m), map: m.map }), 'plain') : m);
     return mats.get(m);
   };
-  const plain = (m) => { const c = m.clone(); if (m.transparent && m.vertexColors) c.color.setScalar(0.85); return sunlit(c, 'plain'); }; // 투명하고 꼭짓점 색인 것은 선수 — 밤에 낮춘 옷의 밝기를 되돌린다
+  const plain = (m) => { const c = m.clone(); if (m.transparent && m.vertexColors) c.color.setScalar(0.85); if (m.userData.day) c.color.fromArray(m.userData.day); return sunlit(c, 'plain'); }; // 투명하고 꼭짓점 색인 것은 선수 — 밤에 낮춘 옷의 밝기를 되돌린다
   const chairs = group.getObjectByName('chairs');
   group.traverse((o) => {
     if (o.isPoints || (o.isMesh && (o.material.isShaderMaterial || o.material.blending === THREE.AdditiveBlending))) hide.push(o); // 등 · 빛무리 · 빛줄기 · 창 불빛 · 밤하늘

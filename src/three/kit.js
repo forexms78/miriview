@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { PEN } from './ballpark-paint.js';
 
-// 형식: 'MKIT' · 머리글 길이 · 머리글(JSON) · 부품마다 위치 int16×4(넷째는 색 번호) · 법선 int8×4(넷째는 uv 를 펴는 축) · 삼각형 uint16
+// 형식: 'MKIT' · 머리글 길이 · 머리글(JSON) · 부품마다 위치 int16×4(넷째는 색 번호) · 법선 int8×4(넷째는 uv 를 펴는 축) · 삼각형 uint16 · (있으면) 제 몸에 가린 빛 int8×4
 export function readKit(buf) {
   const n = new DataView(buf).getUint32(4, true), text = (o, l) => new TextDecoder().decode(new Uint8Array(buf, o, l)), kit = {};
   if (text(0, 4) !== 'MKIT') throw new Error('kit.bin 형식이 아니다');
@@ -16,6 +16,7 @@ export function readKit(buf) {
     }
     for (const [key, a, w] of [['position', P, 3], ['normal', N, 3], ['uv', U, 2], ['color', C, 3]]) g.setAttribute(key, new THREE.BufferAttribute(a, w));
     g.setIndex(new THREE.BufferAttribute(new Uint16Array(buf, 8 + n + o[2], i), 1));
+    if (o.length > 3) g.setAttribute('open', new THREE.BufferAttribute(Float32Array.from(new Int8Array(buf, 8 + n + o[3], v * 4), (q) => q / 100), 4)); // 쪽 d 의 빛이 닿는 몫 = w + xyz·d
     g.name = `${name}.${m}`;
     (kit[name] ??= {})[m] = g;
   }
@@ -52,27 +53,27 @@ export function lineup({ outfield: { x, z } }, rail = [], side = 1) { // rail: �
     // 누심 셋(1루 · 3루는 파울라인 바로 밖, 2루는 유격수 쪽으로 비켜) · 주루 코치 둘(코치 박스) · 대기 타석(그라운드 그림의 원)
     ['stand', 23.6, -22.2, facing(23.6, -22.2, 6), 0, 1.01, 'ump'], ['umpire', -5.5, -47, facing(-5.5, -47), 0, 1, 'ump'], ['stand', -23.6, -22.2, facing(-23.6, -22.2, -10), 0, 0.99, 'ump', 1],
     ['stand', 22.9, -15.9, facing(22.9, -15.9, -14), 0, 0.98, 'home', 1], ['stand', -22.9, -15.9, facing(-22.9, -15.9, 8), 0, 1, 'home'],
-    ['batter', side * 11.5, 4.5, Math.PI / 2 - side * 0.5, 0, 1.01, 'home', +(side < 0)],
+    ['deck', side * 11.5, 4.5, facing(side * 11.5, 4.5, -side * 30), 0, 1.01, 'home', +(side < 0)],
     ...rail.map(([px, pz, yaw, who], k) => ['lean', px, pz, yaw, 0, 1 - 0.015 * (k % 3), who, k % 2]),
   ];
 }
-// 부위 색(선형): 옷 바탕은 홈이 흰색, 원정이 회색이고 모자 · 소매 끝 · 보호대는 club(구단 색 [r, g, b]) 이다. 0 셔츠 1 바지 2 살 3 머리카락 4 모자 5 신발 6 받쳐 입은 소매 7 방망이 · 글러브 8 보호대 · 장갑 9 허리띠 10 소매 끝
-const SKIN = [0.42, 0.24, 0.16], CLOTH = { home: [0.72, 0.72, 0.70], away: [0.36, 0.36, 0.37] }, UMP = { 0: [0.05, 0.052, 0.06], 1: [0.1, 0.1, 0.11], 4: [0.04, 0.04, 0.045], 7: [0.05, 0.05, 0.055], 8: [0.02, 0.02, 0.02], 10: [0.05, 0.052, 0.06] };
-const zoneColor = (z, name, who, club) => (z === 2 ? SKIN : z === 3 ? [0.03, 0.025, 0.022] : z === 5 ? [0.045, 0.045, 0.05] : z === 9 ? [0.03, 0.03, 0.034] : who === 'ump' ? UMP[z] : z < 2 ? CLOTH[who] : z === 7 ? (name === 'batter' ? [0.42, 0.24, 0.1] : [0.1, 0.055, 0.03]) : club[who]);
+// 부위 색(선형): 홈은 위아래 흰색, 원정은 구단 색을 어둡게 한 셔츠에 회색 바지. 모자 · 소매 끝 · 보호대도 club(구단 색 [r, g, b]) 에서 온다. 타자의 장갑은 검정. 0 셔츠 1 바지 2 살 3 머리카락 4 모자 5 신발 6 받쳐 입은 소매 7 방망이 · 글러브 8 보호대 · 장갑 9 허리띠 10 소매 끝
+const SKIN = [0.42, 0.24, 0.16], CLOTH = { home: [0.52, 0.52, 0.51], away: [0.36, 0.36, 0.37] }, UMP = { 0: [0.17, 0.175, 0.19], 1: [0.09, 0.09, 0.1], 4: [0.04, 0.04, 0.045], 7: [0.05, 0.05, 0.055], 8: [0.02, 0.02, 0.02], 10: [0.05, 0.052, 0.06] };
+const zoneColor = (z, name, who, club) => (z === 2 ? SKIN : z === 3 ? [0.03, 0.025, 0.022] : z === 5 ? [0.045, 0.045, 0.05] : z === 9 ? [0.03, 0.03, 0.034] : who === 'ump' ? (UMP[z] ?? SKIN) : z === 6 ? [0.03, 0.03, 0.036] : z === 0 && who === 'away' ? club[who].map((v) => v * 0.55 + 0.022) : z === 8 && (name === 'batter' || name === 'deck') ? [0.045, 0.045, 0.05] : z === 8 ? club[who].map((v) => v * 0.9 + 0.05) : z < 2 ? CLOTH[who] : z === 7 ? (name === 'batter' || name === 'deck' ? [0.42, 0.24, 0.1] : [0.1, 0.055, 0.03]) : club[who]);
 // 메시 하나로 합친 모양(위치 · 법선 · 색 rgba). lights 는 조명탑 자리 [{x, y, z}], ground(x, z) 는 바닥 높이, club 은 { home, away } 구단 색. kit 이 없으면 셰이더만 데울 빈 모양
 export function kitPlayers(kit, men, lights = [], ground = () => 0, club = {}) {
-  const P = [], N = [], C = [], I = [], v = new THREE.Vector3();
-  const put = (m4, n, p, nor, col, idx) => {
+  const P = [], N = [], C = [], O = [], I = [], v = new THREE.Vector3();
+  const put = (m4, n, p, nor, col, idx, open) => {
     const k0 = P.length / 3;
-    for (let k = 0; k < n; k++) { v.fromArray(p, k * 3).applyMatrix4(m4); P.push(v.x, v.y, v.z); v.fromArray(nor, k * 3).transformDirection(m4); N.push(v.x, v.y, v.z); const c = col(k); C.push(c[0], c[1], c[2], c[3]); }
+    for (let k = 0; k < n; k++) { v.fromArray(p, k * 3).applyMatrix4(m4); P.push(v.x, v.y, v.z); v.fromArray(nor, k * 3).transformDirection(m4); N.push(v.x, v.y, v.z); const c = col(k); C.push(c[0], c[1], c[2], c[3]); if (open) { const l = v.fromArray(open, k * 4).length(); v.transformDirection(m4).multiplyScalar(l); O.push(v.x, v.y, v.z, open[k * 4 + 3]); } else O.push(0, 0, 0, 1); }
     for (const i of idx) I.push(k0 + i);
   };
   if (!kit) put(new THREE.Matrix4(), 1, [0, -1, 0], [0, 1, 0], () => [0, 0, 0, 0], [0, 0, 0]);
   else for (const pass of [0, 1]) for (const [nth, [name, x, z, yaw, y, tall, who, flip]] of men.entries()) { // 얼룩을 모두 먼저 — 투명 재질은 삼각형 차례로 겹친다
     const { position, normal, color } = kit[name].cloth.attributes, idx = kit[name].cloth.index.array, p = position.array, m4 = at(x, y, z, yaw).scale(v.set(flip ? -tall : tall, tall, tall));
     if (pass) { // 묶음의 정점 색은 [부위, 어둠] 이다
-      const paint = Array.from({ length: 11 }, (_, z) => zoneColor(z, name, who, club)), dim = name === 'lean' ? 0.45 : 1; // 더그아웃 지붕 밑은 탑 빛이 닿지 않는다(그림자 지도가 없어 셰이더는 모른다)
-      put(m4, position.count, p, normal.array, (k) => { const a = color.array[k * 3 + 1] * dim, c = paint[color.array[k * 3]]; return [c[0] * a, c[1] * a, c[2] * a, 1]; }, flip ? idx.map((_, k) => idx[k - (k % 3) + 2 - (k % 3)]) : idx);
+      const paint = Array.from({ length: 11 }, (_, z) => zoneColor(z, name, who, club)), shed = name === 'lean' && Array.from({ length: position.count * 4 }, (_, k) => [0, -0.12, 0.2, 0][k % 4]); // 더그아웃 지붕 밑은 앞에서 낮게 드는 탑 빛만 받는다(그림자 지도가 없어 셰이더는 모른다)
+      put(m4, position.count, p, normal.array, (k) => { const a = color.array[k * 3 + 1] * (shed ? 0.6 : 1), c = paint[color.array[k * 3]]; return [c[0] * a, c[1] * a, c[2] * a, 1]; }, flip ? idx.map((_, k) => idx[k - (k % 3) + 2 - (k % 3)]) : idx, shed || kit[name].cloth.attributes.open?.array);
       continue;
     }
     // 그늘 두 가지: 탑마다 몸 윤곽을 바닥에 눕힌 옅은 그림자(짙기는 그 탑이 바닥에 주는 빛의 몫, 멀어질수록 풀린다), 그 위에 발마다 맞닿는 어둠. 등이 하나뿐이면(낮의 해) 끝까지 고르게 짙다. 더그아웃 지붕 밑에는 탑 그림자가 없다. 겹쳐도 깜빡이지 않게 분필 선(2cm) 위에서 한 겹에 5mm 씩 올리고, 이웃한 사람끼리는 그 사이로 엇갈린다
@@ -81,29 +82,29 @@ export function kitPlayers(kit, men, lights = [], ground = () => 0, club = {}) {
     const lay = (rows, close) => { // rows: [[옆으로, 앞으로, 짙기]…] 를 줄마다 이은 천
       const n = rows[0].length, bp = [], ba = [], bi = [];
       for (const row of rows) for (const [dx, dz, a] of row) { bp.push(x + dx, ground(x + dx, z + dz) + lift, z + dz); ba.push(a); }
-      for (let r = 0; r + 1 < rows.length; r++) for (let k = 0; k + 1 < n + close; k++) { const a = r * n + k, b = r * n + ((k + 1) % n); for (const t of [[a, b, a + n], [b, b + n, a + n]]) { const [e, f, h] = t.map((q) => q * 3); if ((bp[f + 2] - bp[e + 2]) * (bp[h] - bp[e]) < (bp[f] - bp[e]) * (bp[h + 2] - bp[e + 2])) t.reverse(); bi.push(...t); } }
+      for (let r = 0; r + 1 < rows.length; r++) for (let k = 0; k + 1 < n + close; k++) { const a = r * n + k, b = r * n + ((k + 1) % n); for (const t of [[a, b, a + n], [b, b + n, a + n]]) { if (t.every((q) => !ba[q])) continue; const [e, f, h] = t.map((q) => q * 3); if ((bp[f + 2] - bp[e + 2]) * (bp[h] - bp[e]) < (bp[f] - bp[e]) * (bp[h + 2] - bp[e + 2])) t.reverse(); bi.push(...t); } }
       put(new THREE.Matrix4(), bp.length / 3, bp, bp.map((_, k) => +(k % 3 === 1)), (k) => [0, 0, 0, ba[k]], bi);
       lift += 0.005;
     };
     const rays = (name === 'lean' ? [] : lights).map((l) => { const dx = x - l.x, dz = z - l.z, d = Math.hypot(dx, dz); return { ux: dx / d, uz: dz / d, run: d / l.y, e: l.y / Math.hypot(d, l.y) ** 3 }; }), sum = rays.reduce((n, r) => n + r.e, 0);
-    for (const { ux, uz, run, e } of rays) {
-      const flat = body.map(([a, h, b]) => [a * ux + b * uz + h * run, b * ux - a * uz]), s0 = Math.min(...flat.map((q) => q[0])), len = Math.max(...flat.map((q) => q[0])) - s0, n = Math.ceil(len / 0.22), span = Array.from({ length: n + 1 }, () => [9, -9]);
-      for (const [s, w] of flat) { const c = Math.round(((s - s0) / len) * n), q = span[c]; q[0] = Math.min(q[0], w); q[1] = Math.max(q[1], w); }
-      span.forEach((q, c) => { if (q[0] > q[1]) span[c] = [...(span[c - 1] ?? span[c + 1])]; });
-      lay(span.map(([lo, hi], c) => {
-        const s = s0 + (len * c) / n, soft = 0.03 + 0.05 * Math.max(0, s), a = c % n ? (rays.length > 1 ? Math.min(0.6, 2.8 * (e / sum)) * (1 - c / n) : 0.82) : 0, mid = (lo + hi) / 2, half = Math.max(0.08, (hi - lo) / 2 - soft);
-        return [[mid - half - 2 * soft, 0], [mid - half, a], [mid + half, a], [mid + half + 2 * soft, 0]].map(([w, k]) => [s * ux - w * uz, s * uz + w * ux, k]);
-      }), 0);
+    const cell = p.length > 9000 ? 0.11 : 0.24; // 가까이 서는 사람은 다리 사이가 갈라져 보이게 잘게
+    for (const { ux, uz, run, e } of rays) { // 몸을 바닥에 눕혀 칸에 담고 이웃과 섞는다. 탑이 넓어 발에서 멀수록 더 풀린다
+      const flat = body.map(([a, h, b]) => [a * ux + b * uz + h * run, b * ux - a * uz]), [s0, w0] = [0, 1].map((k) => Math.min(...flat.map((q) => q[k])) - 2 * cell), [ns, nw] = [s0, w0].map((o, k) => Math.ceil((Math.max(...flat.map((q) => q[k])) - o) / cell) + 3);
+      const mix = (g) => g.map((_, k) => { const c = Math.floor(k / nw), w = k % nw; if (!c || !w || c === ns - 1 || w === nw - 1) return 0; let t = 0; for (const [i, a] of [[-1, 1], [0, 2], [1, 1]]) t += a * (g[k + i * nw - 1] + 2 * g[k + i * nw] + g[k + i * nw + 1]); return t / 16; });
+      const on = new Float32Array(ns * nw); for (const [s, w] of flat) on[Math.round((s - s0) / cell) * nw + Math.round((w - w0) / cell)] = 1;
+      const near = mix(on), far = mix(mix(near)), many = rays.length > 1, dark = many ? Math.min(0.42, 1.8 * (e / sum)) : 0.82;
+      lay(Array.from({ length: ns }, (_, c) => Array.from({ length: nw }, (_, w) => { const s = s0 + c * cell, o = w0 + w * cell, f = many ? c / ns : 0, k = c * nw + w; return [s * ux - o * uz, s * uz + o * ux, dark * (1 - 0.6 * f * f) * Math.min(1, 1.5 * (near[k] + (far[k] - near[k]) * f))]; })), 0);
     }
     const two = [shoe[0], shoe.reduce((m, q) => (Math.hypot(q[0] - shoe[0][0], q[1] - shoe[0][1]) > Math.hypot(m[0] - shoe[0][0], m[1] - shoe[0][1]) ? q : m))]; // 두 발로 가른다
     const feet = two.map((c, k) => shoe.filter((q) => (Math.hypot(q[0] - c[0], q[1] - c[1]) < Math.hypot(q[0] - two[1 - k][0], q[1] - two[1 - k][1]))));
-    for (const [list, pad, dark] of [[shoe, 0.2, 0.4], ...feet.map((f) => [f, 0.09, 0.8])]) {
-      const [x0, x1, z0, z1] = [0, 1].flatMap((k) => [Math.min(...list.map((q) => q[k])), Math.max(...list.map((q) => q[k]))]);
-      lay([[0, 1], [0.6, 0.85], [0.82, 0.4], [1, 0]].map(([r, a]) => Array.from({ length: 16 }, (_, k) => [(x0 + x1) / 2 + r * ((x1 - x0) / 2 + pad) * Math.cos(k * Math.PI / 8), (z0 + z1) / 2 + r * ((z1 - z0) / 2 + pad) * Math.sin(k * Math.PI / 8), a * dark])), 1);
+    for (const list of feet) { // 신발이 닿는 자리: 신발 방향으로 누운 좁고 짙은 그늘과 그 둘레의 옅은 그늘. 두 발을 한 얼룩으로 잇지 않는다
+      const n = list.length, [mx, mz] = [0, 1].map((k) => list.reduce((t, q) => t + q[k], 0) / n), [xx, zz, xz] = list.reduce(([a, b, c], [x, z]) => [a + (x - mx) ** 2, b + (z - mz) ** 2, c + (x - mx) * (z - mz)], [0, 0, 0]), th = 0.5 * Math.atan2(2 * xz, xx - zz), [cs, sn] = [Math.cos(th), Math.sin(th)];
+      const [ra, rb] = [[cs, sn], [-sn, cs]].map(([a, b]) => Math.max(...list.map(([x, z]) => Math.abs((x - mx) * a + (z - mz) * b))));
+      for (const [pad, dark] of [[0.12, 0.2], [0.03, 0.88]]) lay([[0, 1], [0.7, 0.9], [0.86, 0.45], [1, 0]].map(([r, a]) => Array.from({ length: 16 }, (_, k) => { const u = r * (ra + pad) * Math.cos(k * Math.PI / 8), v = r * (rb + pad) * Math.sin(k * Math.PI / 8); return [mx + u * cs - v * sn, mz + u * sn + v * cs, a * dark]; })), 1);
     }
   }
   const g = new THREE.BufferGeometry();
-  for (const [key, a, w] of [['position', P, 3], ['normal', N, 3], ['color', C, 4]]) g.setAttribute(key, new THREE.Float32BufferAttribute(a, w));
+  for (const [key, a, w] of [['position', P, 3], ['normal', N, 3], ['color', C, 4], ['open', O, 4]]) g.setAttribute(key, new THREE.Float32BufferAttribute(a, w));
   g.setIndex(I);
   g.computeBoundingSphere();
   return g;

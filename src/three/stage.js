@@ -168,11 +168,11 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     toneMapped: false, transparent: true, blending: THREE.NoBlending, // 섞기는 멈춘 뒤 장을 겹칠 때만 켠다(part 가 그 장의 몫)
     uniforms: {
       tDiffuse: { value: null }, exposure: { value: 1 }, contrast: { value: 1 }, saturation: { value: 1 },
-      tint: { value: new THREE.Vector3(1, 1, 1) }, vignette: { value: 0 }, tray: { value: 0 }, grain: { value: 0 }, seed: { value: 0 }, part: { value: 1 },
+      tint: { value: new THREE.Vector3(1, 1, 1) }, vignette: { value: 0 }, tray: { value: 0 }, grain: { value: 0 }, seed: { value: 0 }, part: { value: 1 }, back: { value: new THREE.Vector2() },
       air: { value: 0 }, tDepth: { value: composer.renderTarget2.depthTexture }, lamps: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, camW: { value: camera.matrixWorld }, projInv: { value: camera.projectionMatrixInverse },
     },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform sampler2D tDiffuse; uniform float exposure, contrast, saturation, vignette, tray, grain, seed, part, air; uniform vec3 tint; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float exposure, contrast, saturation, vignette, tray, grain, seed, part, air; uniform vec2 back; uniform vec3 tint; varying vec2 vUv;
       uniform highp sampler2D tDepth; uniform vec4 lamps[8]; uniform mat4 camW, projInv;
       // 등에서 나와 공기에 흩어진 빛을 보는 줄을 따라 더한 값(점 광원의 해석해): 줄이 등 곁을 지날수록 짙고, 앞을 막는 것이 있으면 거기까지만 쌓인다 — 하늘의 빛무리와 스탠드 위의 옅은 연무가 한 식에서 나온다
       float glow() {
@@ -189,7 +189,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       }
       vec3 fit(vec3 v) { vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081; return a / b; }
       void main() {
-        vec3 c = texture2D(tDiffuse, vUv).rgb;
+        vec2 size = vec2(textureSize(tDiffuse, 0));
+        vec3 c = texture2D(tDiffuse, back == vec2(0.0) ? vUv : (floor((vUv + back) * size) + 0.5) / size).rgb; // 겹치는 장: 카메라를 옮긴 만큼 되돌린 자리의 화소 하나 — 장마다 다른 화소가 걸려, 열 장이 모이면 장면보다 촘촘한 캔버스의 해상도가 찬다
         if (air > 0.0) c += vec3(0.88, 0.94, 1.0) * air * glow();
         c *= exposure / 0.6;
         c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c;
@@ -212,7 +213,10 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   const SHOTS = low ? 1 : 10;
   // 늘 avg 에 담았다가 화면에 내고, 유리(skin)는 그때 얹는다 — 평균에는 유리가 섞이지 않는다
   let shot = 0, pic = null, skin = null, pair = null; // pic: still 이 화면 대신 담는 대상 · pair: 장면 대신 깔 그림들(자리 비교)
-  const avg = new THREE.WebGLRenderTarget(1, 1, { type: low ? THREE.UnsignedByteType : THREE.HalfFloatType, depthBuffer: false }), glass = createGlass(renderer);
+  // 움직이는 동안은 장면 크기(quick), 멈춰 겹칠 때와 비교 그림은 캔버스 크기(fine) — 둘 다 미리 있어 멈출 때 새로 만드는 것이 없다
+  const quick = new THREE.WebGLRenderTarget(1, 1, { type: low ? THREE.UnsignedByteType : THREE.HalfFloatType, depthBuffer: false }), fine = low ? quick : quick.clone(), glass = createGlass(renderer);
+  let avg = quick;
+  const fits = () => { const { width: w, height: h } = avg === fine ? canvas : composer.renderTarget1; return avg.width === w && avg.height === h; }; // 담아 둔 그림이 지금 크기의 것이다
   const blit = new FullScreenQuad(new THREE.ShaderMaterial({ ...CopyShader, uniforms: { tDiffuse: { value: avg.texture }, opacity: { value: 1 } }, toneMapped: false, blending: THREE.NoBlending })); // 섞기 종류까지 셰이더를 가른다 — lay 와 같은 갈래(불투명 아님)로 짓는다
   const paint = grade.render.bind(grade), mat = grade.material;
   // 낮 · 밤은 앞 그림을 old 에 떠 두고 0.6초에 걷는다. 유리보다 아래에서 섞어 메뉴는 늘 지금 모양만 보인다. fadeAt: 걷기 시작한 때(0 이면 다음 장부터)
@@ -234,7 +238,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   const crossfade = () => { if (!reducedMotion && shown && keep()) fadeAt = 0; };
   // 지금 화면의 그림을 old 에 뜬다. 뜰 것이 없으면 false
   function keep() {
-    if (lost || avg.width !== canvas.width || avg.height !== canvas.height) return false;
+    if (lost || !fits()) return false;
     old.setSize(avg.width, avg.height);
     renderer.setRenderTarget(old);
     blit.render(renderer);
@@ -243,7 +247,10 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     return true;
   }
   grade.render = (r, write, read) => {
-    avg.setSize((pic ?? canvas).width, (pic ?? canvas).height);
+    avg = shot ? fine : quick;
+    const { width: w, height: h } = pic ?? (avg === fine ? canvas : read);
+    avg.setSize(w, h);
+    blit.material.uniforms.tDiffuse.value = avg.texture;
     grade.uniforms.part.value = 1 / (shot || 1); // 앞 장들 위에 이만큼 얹으면 늘 지금까지의 평균이다
     if (shot > 1) mat.blending = THREE.NormalBlending;
     r.autoClear = shot < 2; // 겹칠 때만 앞의 것을 남긴다 — 지우고 시작하면 큰 그림을 도로 읽어 들이지 않는다
@@ -273,6 +280,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   // 비교 그림들을 avg 에 제자리대로 깐다. 다음 그림을 담는 데도 avg 를 쓰니 유리를 그릴 때마다 다시 깐다
   function spread() {
     const k = canvas.width / width;
+    avg = fine;
     avg.setSize(canvas.width, canvas.height);
     renderer.setRenderTarget(avg);
     renderer.setClearColor(new THREE.Color().setRGB(0.039, 0.063, 0.098)); // 아직 없는 그림의 자리(app.css 의 .half)
@@ -299,7 +307,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   }
   function glaze() {
     if (!skin || raf || veilRaf || lost || !(shown || pair)) return;
-    if (!pair && (avg.width !== canvas.width || avg.height !== canvas.height)) return wake(); // 담아 둔 그림이 없다
+    if (!pair && !fits()) return wake(); // 담아 둔 그림이 없다
     veilAt = performance.now();
     veilRaf = requestAnimationFrame(function again() {
       veilRaf = 0;
@@ -824,6 +832,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     composer.setSize(w, h);
     if (low) bloom.setSize((w * pr) / 2, (h * pr) / 2);
   }
+  // 캔버스는 화면 화소 그대로(2 까지, 6백만 화소까지), 장면은 ratio 로 그려 다듬기(grade)에서 키운다. 멈추면 옮겨 찍은 장들이 캔버스 크기의 avg 에 제자리대로 쌓여 또렷해진다 — 멈출 때 새로 만드는 것은 없다
+  const sharp = (w, h, pr) => (low ? pr : Math.max(pr, Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(6e6 / (w * h)))));
   function resize() {
     const was = height;
     width = Math.max(1, canvas.clientWidth);
@@ -832,7 +842,14 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     const pr = ratio(width, height);
     if (pr !== renderer.getPixelRatio()) renderer.setPixelRatio(pr);
     renderer.setSize(width, height, false);
+    const k = sharp(width, height, pr);
+    if (k > pr) { // renderer 의 화소 비율은 장면의 것으로 둔다 — 점(PointsMaterial)의 크기가 그 값으로 정해진다
+      canvas.width = Math.floor(width * k);
+      canvas.height = Math.floor(height * k);
+      renderer.setViewport(0, 0, canvas.width / pr, canvas.height / pr);
+    }
     fit(width, height, pr);
+    fine.setSize(canvas.width, canvas.height);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     computeFit();
@@ -968,6 +985,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     if (camera.zoom !== 1 - shift.tray / height) sizeDots(camera.zoom = 1 - shift.tray / height);
     shift.late = Math.abs(dx) + Math.abs(dy) + Math.abs(dh) > 0.1; // 아직 옮기는 중
     shift.snap = false;
+    grade.uniforms.back.value.set(0, 0);
     if (shot) nudge(width, height, renderer.getPixelRatio(), shift);
     else if (Math.abs(shift.x) + Math.abs(shift.y) > 0.25) camera.setViewOffset(width, height, -shift.x, -shift.y, width, height);
     else if (camera.view) camera.clearViewOffset();
@@ -979,6 +997,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
   function nudge(w, h, pr, { x, y }) {
     const j = (shot * 7 + 8) % SHOTS, at = (i) => ((i + 0.5) / SHOTS - 0.5) / pr; // 가운데 가까이에서 시작해 가로·세로를 고르게 한 번씩 — 다 더하면 치우침이 0
     camera.setViewOffset(w, h, at(j) - x, at((j * 3) % SHOTS) - y, w, h);
+    if (shot > 1) grade.uniforms.back.value.set(-at(j) / w, at((j * 3) % SHOTS) / h); // 첫 장은 움직일 때처럼 부드럽게 읽는다 — 화소를 집은 한 장만 보이면 거칠게 튄다
   }
   function compose(dt) {
     composer.readBuffer = composer.renderTarget2; // 켜진 패스 수가 홀수면 두 대상이 프레임마다 뒤바뀐다 — 장면은 늘 다중표본 대상에
@@ -1016,7 +1035,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     viewAgain();
     const w = el.clientWidth, h = el.clientHeight;
     if (!(await idle()) || !w || !h) return false;
-    const pr = ratio(w, h), W = Math.floor(w * pr), H = Math.floor(h * pr), out = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false }), px = new Uint8ClampedArray(W * H * 4);
+    const pr = ratio(w, h), k = sharp(w, h, pr), W = Math.floor(w * k), H = Math.floor(h * k), out = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false }), px = new Uint8ClampedArray(W * H * 4);
     const cam = camera.clone(), was = { shot, lk, lkTo, seed: grade.uniforms.seed.value, fog: scene.fog.color.clone(), fogTo: fogTo.clone(), density: scene.fog.density };
     try {
       const v = sc.view('seat', seat, w / h);
@@ -1312,7 +1331,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       quiet(() => bloom.dispose());
       quiet(() => grade.dispose());
       quiet(() => { glass.dispose(); dropPair(); });
-      quiet(() => { avg.dispose(); old.dispose(); blit.material.dispose(); blit.dispose(); });
+      quiet(() => { quick.dispose(); fine.dispose(); old.dispose(); blit.material.dispose(); blit.dispose(); });
       quiet(() => composer.dispose());
       quiet(() => renderer.dispose());
       quiet(() => renderer.forceContextLoss()); // 컨텍스트를 버려야 그래픽 메모리가 바로 풀린다(위 정리만으로는 캔버스가 쥐고 있다)

@@ -1170,7 +1170,15 @@ test('휴대폰 좌석 시야: 바로 앞 몇 줄만(구역 보기는 고른 구
 
 test('잠실 그라운드의 사람들: 좌석에 들어갈 때 한 번 받아 메시 하나로, 발이 잔디 · 흙 · 마운드에 닿는다. 못 받아도 그린다', async (t) => {
   const bin = readFileSync(new URL('../src/three/players.bin', import.meta.url)), kit = readKit(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length));
-  for (const [name, part] of Object.entries(kit)) assert.ok(part.cloth.index.count / 3 <= 2500, name);
+  for (const [name, part] of Object.entries(kit)) { // 가까이 서는 넷은 옷 주름이 모양에 있고, 난간에 기댄 사람 말고는 제 몸에 가린 탑의 빛을 꼭짓점에 담는다
+    const near = ['batter', 'deck', 'catcher', 'umpire'].includes(name), open = part.cloth.attributes.open;
+    assert.ok(part.cloth.index.count / 3 <= (near ? 7500 : name === 'pitcher' ? 4000 : 2500) && !!open === (name !== 'lean'), name);
+    if (open) {
+      // 옆 위의 탑에서 오는 빛: 트인 곳(등 · 어깨 · 모자)은 다 받고 팔 밑 · 다리 사이는 거의 못 받는다
+      const N = part.cloth.attributes.normal, v = new THREE.Vector3(), lit = Array.from({ length: open.count }, (_, k) => { v.fromBufferAttribute(N, k).setY(0.35).normalize(); return open.getW(k) + open.getX(k) * v.x + open.getY(k) * v.y + open.getZ(k) * v.z; }).sort((a, b) => a - b), at = (f) => lit[Math.floor(f * lit.length)];
+      assert.ok(at(0.75) > 0.9 && at(0.1) < 0.3, `${name} 제 그늘 ${at(0.1)} ${at(0.75)}`);
+    }
+  }
   t.mock.method(console, 'warn', () => {});
   let ok = false;
   const asked = t.mock.method(globalThis, 'fetch', async (u) => (!/players/.test(u) ? new Response(kitFile) : ok ? new Response(bin) : new Response('', { status: 404 }))), times = () => asked.mock.calls.filter((c) => /players/.test(c.arguments[0])).length;
@@ -1215,7 +1223,7 @@ test('잠실 그라운드의 사람들: 좌석에 들어갈 때 한 번 받아 �
     ray.set(new THREE.Vector3(P.getX(foot), lo + 0.5, P.getZ(foot)), new THREE.Vector3(0, -1, 0));
     const floor = ray.intersectObjects(floors, false)[0].point.y;
     assert.ok(lo - floor < 0.01 && lo - floor > -0.06, `${name} 발 ${lo.toFixed(3)} · 바닥 ${floor.toFixed(3)}`);
-    const tall = Math.max(...ys) - lo, [a, b] = { batter: [1.7, 2.1], pitcher: [1.7, 1.95], stand: [1.65, 1.85], ready: [1.55, 1.75] }[name] ?? { catcher: [0.95, 1.2] }[name] ?? [1.25, 1.5];
+    const tall = Math.max(...ys) - lo, [a, b] = { batter: [1.7, 2.15], deck: [1.75, 1.95], pitcher: [1.7, 1.95], stand: [1.65, 1.85], ready: [1.55, 1.75] }[name] ?? { catcher: [0.95, 1.2] }[name] ?? [1.25, 1.5];
     assert.ok(tall > a && tall < b, `${name} 키 ${tall}`);
   }
   // 뒤집은 사람도 겉이 바깥을 본다(면의 방향과 법선이 맞는다). 경기를 바꾸면 옷이 두 팀의 색으로 바뀐다

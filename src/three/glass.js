@@ -92,7 +92,7 @@ export function createGlass(renderer) {
     inner: [down, up], outer: glass, // 미리 지을 셰이더 — 작은 그림에 쓰는 것 · 화면에 쓰는 것
     // from 을 흐려 두고, 화면에 from(blit)과 유리를 이어서 그린다 — 화면을 나눠 그리면 그때마다 도로 읽어 들여 느리다
     draw(from, w, h, skin, blit) {
-      const { width, height } = renderer.domElement, u = glass.uniforms;
+      const pr = renderer.getPixelRatio(), width = w * pr, height = h * pr, u = glass.uniforms; // 흐림은 장면의 화소로 잰다 — 캔버스가 장면보다 촘촘해도, 멈춰서 from 이 커져도 폭이 그대로다
       let last = { texture: from, width, height };
       const step = (m, to, k, reach) => {
         to.setSize(Math.max(1, Math.round(width / k)), Math.max(1, Math.round(height / k)));
@@ -108,7 +108,7 @@ export function createGlass(renderer) {
       step(up, blur, 8, 0.5);
       u.tScene.value = from;
       u.size.value.set(w, h);
-      u.pr.value = width / w;
+      u.pr.value = renderer.domElement.width / w;
       for (const k of ['box', 'how', 'mark', 'markHow']) u[k].value = skin[k];
       renderer.setRenderTarget(null);
       blit.render(renderer);
