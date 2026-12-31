@@ -111,6 +111,13 @@ export function kitPlayers(kit, men, lights = [], ground = () => 0, club = {}) {
 }
 export const loadPlayers = (...at) => load(new URL('./players.bin', import.meta.url), (kit) => kitPlayers(kit, ...at));
 
+// 의자 하나의 자리. 스프링과 볼트가 저마다 달라 조금씩 틀어져 있다(옆으로 1.1도 · 앞뒤로 0.6도 · 기울기 0.4도까지 — 더 틀면 등받이가 팔걸이에서 떨어져 부러진 의자로 보인다) — 자로 잰 듯 같으면 한 의자를 복사한 것으로 읽힌다.
+// 좌석 번호로만 정해 먼 의자 · 가까운 의자 · 실물 모형 · 번호 딱지가 늘 같은 자세다
+const tilt = new THREE.Euler(0, 0, 0, 'YXZ');
+export const seatPose = (sb, i, m = new THREE.Matrix4()) => {
+  const r = (k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v) - 0.5; };
+  return m.makeRotationFromEuler(tilt.set(0.02 * r(1), sb[i * 4 + 3] + 0.04 * r(2), 0.014 * r(3))).setPosition(sb[i * 4], sb[i * 4 + 1], sb[i * 4 + 2]);
+};
 const at = (x, y, z, yaw) => new THREE.Matrix4().makeRotationY(yaw).setPosition(x, y, z);
 
 // 움직이지 않는 부품 한 가지를 여러 자리에. mats = { 재질 이름: 재질 }
@@ -132,6 +139,7 @@ export const CAP = { near: 160, mid: 1100 }; // 한 번에 놓는 좌석 수의 
 // 좌석 시야의 앞 의자가 고른 색 한 면으로 읽히지 않게 꼭짓점마다 굽는 그늘 aShade(밝기 배수 - 1, 좌석 셰이더가 16m 안에서만 건다): 판과 등받이가 만나는 골 · 팔걸이 밑과 옆 의자 쪽 · 등 뒤 아래가 그늘지고, 둥글게 말린 등받이 테가 빛을 받는다. 등 뒤는 그라운드의 되쏨으로 조금 뜬다(홈 뒤 자리는 앞 의자의 등만 보인다)
 export function seatShade(geo) {
   const { smoothstep: ss, lerp } = THREE.MathUtils, { position: P, normal: N } = geo.attributes;
+  if (!geo.attributes.aPan) geo.setAttribute('aPan', new THREE.Float32BufferAttribute(new Float32Array(P.count), 1)); // 접어 올린 판의 몫(가까운 의자만 — nearChairGeometry). 셰이더가 하나라 없는 모형에도 0 으로 단다
   return geo.setAttribute('aShade', new THREE.Float32BufferAttribute(Array.from({ length: P.count }, (_, k) => {
     const x = Math.abs(P.getX(k)), y = P.getY(k), nz = N.getZ(k);
     const nook = lerp(0.2, 1, ss(Math.hypot(y - 0.45, P.getZ(k) + 0.15), 0.02, 0.3)) * (1 - 0.55 * ss(x, 0.08, 0.22) * (1 - ss(y, 0.5, 0.7)));
@@ -191,7 +199,7 @@ export function kitSeats(kit, model, chairs, mats) {
     for (const i of hidden) {
       const [x, y, z, yaw] = sb.subarray(i * 4, i * 4 + 4), cs = Math.cos(yaw), sn = Math.sin(yaw), prev = first[i] ? -1 : i - 1, next = first[i + 1] ? -1 : i + 1;
       // 팔린 자리와 내가 앉은 자리는 펼친 것, 빈자리는 접힌 것
-      put(seat[level[i]][i === me || src.aSeat.getY(i) > 0.5 ? 1 : 0], at(x, y, z, yaw), i);
+      put(seat[level[i]][i === me || src.aSeat.getY(i) > 0.5 ? 1 : 0], seatPose(sb, i), i);
       // 좌석 번호가 커지는 쪽이 의자의 +X 인지(1) -X 인지(-1)
       const j = next >= 0 ? next : prev, dir = j < 0 ? 1 : Math.sign(((sb[j * 4] - x) * cs - (sb[j * 4 + 2] - z) * sn) * (j - i));
       // 옆 받침: 뒤 번호 쪽은 늘 내가, 앞 번호 쪽은 옆자리가 놓지 않을 때만

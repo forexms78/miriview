@@ -133,6 +133,7 @@ The code and the models made for this project are released under the [MIT Licens
 
 | Version | Date | Summary |
 |---|---|---|
+| v0.3.6 | 2026-12-31 | Chairs look used: faint scratches, sun-faded rims, small differences in how each one sits, and a contact shadow on the floor. The infield dirt is packed where people stand and run, and the grass varies across the field. Floodlight glare no longer washes out the night sky in the open-air parks other than Jamsil, and open seats in the section view are shaded like the chairs around them |
 | v0.3.5 | 2026-12-31 | Players, umpires and coaches wear loose uniforms with folds, shade their own bodies, and cast a separate shadow from each light tower. The dugouts and the bullpen fence at Jamsil are now deep navy with padded walls, a roof lip and seams, instead of plain gray boxes. On high-density displays the picture sharpens to every pixel once you stop moving |
 | v0.3.4 | 2026-12-31 | Night from the seats looks more like a photograph: a darker sky and skyline, softer halos around the light towers, and seats right in front of you that no longer sink into black. Chairs vary in color and wear, and the lower deck seen from upstairs is made of real chairs instead of flat tiles |
 | v0.3.3 | 2026-12-31 | Grass and infield dirt repainted after photographs of real night games, with brighter light on the field from the seats. Flying between the whole ballpark and a section no longer flips the picture upside down for a moment, and changing your mind halfway through a flight continues smoothly |
