@@ -176,21 +176,22 @@ test('같은 구역이라도 12m 넘게 옮기는 비행은 짧게 하지 않는
   stage.dispose();
 });
 
-// 시계를 손으로 돌려 비행을 장마다 잰다. 회전은 이웃한 두 장의 시선 사이 각(도/초)
+// 시계를 손으로 돌려 비행을 장마다 잰다. 회전은 이웃한 두 장의 자세 사이 각(도/초) — 시선만 재면 발밑을 보며 화면이 뒤집히는 것을 놓친다
 test('비행은 도는 만큼 시간을 들이고, 장면의 의자와 그림자가 카메라와 같이 간다', async (t) => {
-  for (const [m, id, row, seat] of [[jamsil, '110', 4, 4], [jamsil, '317', 5, 7], [gocheok, '217', 5, 7]]) {
-    const { stage } = open(), cam = stage.camera, dir = () => cam.getWorldDirection(new THREE.Vector3()), P = { sectionId: id, row, seat };
+  for (const [m, id, row, seat] of [[jamsil, '110', 4, 4], [jamsil, '313', 5, 7], [jamsil, '317', 5, 7], [gocheok, '217', 5, 7]]) {
+    const { stage } = open(), cam = stage.camera, dir = () => cam.quaternion.clone(), P = { sectionId: id, row, seat };
     await stage.setVenue(m, { signage: { title: 'LG 트윈스 vs 두산 베어스' } });
     let now = performance.now(), next = null, told = 0;
     const clock = t.mock.method(performance, 'now', () => now), raf = t.mock.method(globalThis, 'requestAnimationFrame', (f) => { next = f; return 1; });
-    const pump = () => { now += 1000 / 60; const f = next; next = null; f?.(now); };
+    // 1000/60 으로 걸으면 2초 비행이 꼭 120장이라, 더하는 오차로 120장과 121장이 갈린다
+    const pump = () => { now += 16.7; const f = next; next = null; f?.(now); };
     stage.setShown(false); stage.setShown(true); // 걸려 있던 진짜 프레임을 걷고 손으로 돌리는 순환으로 바꾼다
     stage.on('modechange', (e) => { told += e.settled; });
     const chairs = [], lamps = [];
     stage.scene.traverse((o) => { if (/^seat_/.test(o.name)) chairs.push(o); if (o.isSpotLight && o.userData.p) lamps.push(o); });
     const placed = () => chairs.map((o) => [o.count, o.instanceMatrix.array[12]]).join();
     const fly = (mode, p, during) => {
-      const t0 = now, out = { top: 0, swap: [], path: [] };
+      const t0 = now, out = { top: 0, swap: [], path: [], off: 0 };
       told = 0;
       stage.setMode(mode, p);
       for (let was = dir(), at = placed(), n = 0; !stage.state.settled; n++) {
@@ -200,6 +201,9 @@ test('비행은 도는 만큼 시간을 들이고, 장면의 의자와 그림자
         out.top = Math.max(out.top, was.angleTo(dir()) * 60 * 180 / Math.PI);
         if (placed() !== at) out.swap.push(now - t0);
         out.path.push(cam.position.clone());
+        cam.updateMatrixWorld();
+        const c = new THREE.Vector3(...m.sectionById[id].center).project(cam);
+        if (Math.abs(c.x) > 1 || Math.abs(c.y) > 1 || c.z > 1) out.off++;
         was = dir(); at = placed();
       }
       assert.equal(told, 1, '도착 알림은 한 번');
@@ -211,13 +215,34 @@ test('비행은 도는 만큼 시간을 들이고, 장면의 의자와 그림자
     const ok = (o, name, [lo, hi], top) => assert.ok(o.ms >= lo && o.ms <= hi && o.top < top, `${id} ${name}: ${o.ms.toFixed(0)}ms · 초당 ${o.top.toFixed(0)}도`);
     const swapped = (o, name) => { assert.ok(o.swap.length === 1 && o.swap[0] > 0.3 * o.ms && o.swap[0] < 0.5 * o.ms, `${id} ${name}: 의자가 바뀐 때 ${o.swap} / ${o.ms}`); assert.equal(o.shade, 1, `${id} ${name}: 내릴 때 그림자가 덜 걸렸다`); };
     fly('overview');
-    ok(fly('section', { sectionId: id }), '전체→구역', [1200, 1400], 600);
-    let o = fly('seat', P); ok(o, '구역→좌석', [1800, 2200], 180); swapped(o, '구역→좌석');
+    let o = fly('section', { sectionId: id }); ok(o, '전체→구역', [1200, 1400], 450); assert.equal(o.off, 0, `${id} 들어가는 동안 누른 구역이 화면을 벗어난다`);
+    o = fly('overview'); ok(o, '구역→전체', [1200, 1400], 450); assert.equal(o.off, 0, `${id} 나오는 동안 구역이 화면을 벗어난다`);
+    // 도는 도중에 끊겨도(들어가다 0.75초 · 나오다 0.5초) 그 기울기에서 이어지고, 이어 가는 동안 한 장에 7도 넘게 돌지 않고, 내리면 똑바로 선다
+    for (const [from, mid, cut] of [['overview', 'section', 45], ['section', 'overview', 30]]) for (const [mode, p] of [['overview'], ['section', { sectionId: id }], ['seat', P]]) {
+      fly(from, from === 'section' ? { sectionId: id } : undefined);
+      stage.setMode(mid, mid === 'section' ? { sectionId: id } : undefined);
+      for (let i = 0; i < cut; i++) pump();
+      let was = dir(), first = null, top = 0;
+      stage.setMode(mode, p);
+      while (!stage.state.settled) { pump(); const v = was.angleTo(dir()) * 180 / Math.PI; first ??= v; top = Math.max(top, v); was = dir(); }
+      const name = `${id} ${mid} 로 가다 ${mode} 로 이을 때`;
+      assert.ok(first < 1.15 && top < 7, `${name}: 첫 장 ${first.toFixed(1)}도 · 한 장 최대 ${top.toFixed(1)}도`);
+      assert.ok(Math.abs(new THREE.Vector3(1, 0, 0).applyQuaternion(dir()).y) < 1e-6, `${name}: 내린 화면이 기울었다`);
+    }
+    // 좌석을 오가던 비행끼리 끊으면 가는 내내 똑바로 서 있다
+    for (const [from, p, mid, q, mode, r] of [['seat', P, 'overview', , 'seat', P], ['section', { sectionId: id }, 'seat', P, 'overview']]) {
+      fly(from, p); stage.setMode(mid, q);
+      for (let i = 0; i < 70; i++) pump();
+      stage.setMode(mode, r);
+      while (!stage.state.settled) { pump(); assert.ok(Math.abs(new THREE.Vector3(1, 0, 0).applyQuaternion(dir()).y) < 1e-6, `${id} ${mid} 로 가다 ${mode} 로 이을 때 화면이 기운다`); }
+    }
+    fly('section', { sectionId: id });
+    o = fly('seat', P); ok(o, '구역→좌석', [1800, 2200], 180); swapped(o, '구역→좌석');
     ok(fly('seat', { ...P, seat: seat + 1 }), '옆 좌석', [800, 950], 180);
     o = fly('section', { sectionId: id }); ok(o, '좌석→구역', [1300, 1600], 240); swapped(o, '좌석→구역');
     fly('seat', P);
-    ok(fly('overview'), '좌석→전체', [1300, 1600], 450);
-    o = fly('seat', P); ok(o, '전체→좌석', [1800, 2200], 330);
+    ok(fly('overview'), '좌석→전체', [1300, 1600], 520);
+    o = fly('seat', P); ok(o, '전체→좌석', [1800, 2200], 400);
     // 거의 다 온 때(1.5초)에 '원위치'를 눌러도 가던 길 그대로 내린다
     fly('overview');
     const pressed = fly('seat', P, () => stage.resetLook());

@@ -128,18 +128,39 @@ ${what === 'sweep' ? `  // 잠실의 크림색 벽: 1.8 x 2.4m 거푸집 줄눈�
   });
 }
 
-// 그라운드(map_fragment 글 끝에 붙인다): 넓은 얼룩. 흰 선은 건드리지 않는다
-export const GROUND = `
-if (uSurf > 0.0) {
-  vec3 ga = texture2D(tMacro, vMowW.xz / 37.0).rgb - 0.5, gb = texture2D(tMacro, vMowW.xz / 11.3 + 0.37).rgb - 0.5;
-  float gd = smoothstep(1.05, 1.35, diffuseColor.r / max(diffuseColor.g, 0.001));
-  diffuseColor.rgb *= mix(1.0, 1.0 + mix(0.30, 0.34, gd) * ga.r + mix(0.22, 0.10, gd) * gb.g, min(uSurf, 0.5) * (1.0 - isLine)); // 좌석 시야에서도 구역 보기만큼만 — 다 걸면 줄무늬보다 얼룩이 먼저 보인다
-  // 구역 보기(uFocus)에서만: 코앞의 워닝트랙은 갈퀴로 고른 결과 굵은 알갱이, 발자국에 눌린 얼룩이 보인다. 좌석 시야와 드나드는 비행에는 걸지 않는다
-  float gk = uFocus * min(1.0, 2.0 * uSurf) * (1.0 - isLine) * gd;
-  if (gk > 0.0) {
-    float rake = texture2D(tMacro, vec2(dot(vMowW.xz, vec2(0.92, 0.39)) / 0.8, dot(vMowW.xz, vec2(-0.39, 0.92)) / 9.0)).g - 0.5, grain = texture2D(tMacro, vMowW.xz / 1.1).b - 0.5, foot = smoothstep(0.58, 0.74, texture2D(tMacro, vMowW.xz / 3.7 + 0.21).r);
-    diffuseColor.rgb *= 1.0 + gk * (0.55 * rake + 0.6 * grain - 0.22 * foot);
-  }
+// 그라운드의 잔디와 흙(밤 · 낮이 함께 쓴다). 색 지도(ballpark-paint)는 잔디색에 흙색을 섞어 그린 그림이라, 제곱근 공간에서 둘을 섞은 몫 bare(0 잔디 · 1 흙)와 밝기 tone 을 되읽는다.
+// 가까이 보는 보기에서는 풀 다발 크기의 결 tuft(7 · 19cm, 서로 다른 각도)로 섞인 자리를 갈라 누런 풀과 흙가루가 다발로 보이게 하고, 넓은 얼룩(ga 41m · gb 14m)은 아주 옅게만 얹는다.
+// pos = 바닥 자리(vec2), uTurf 1 = 인조 잔디(닳지도 바래지도 않고 가장자리가 또렷하다)
+export const SOIL_VARS = `uniform float uTurf, uPaint;
+float mowStripe(float v) { float w = fwidth(v) * 1.5, s = max(w, 0.02), f = abs(fract(v) - 0.5); return (smoothstep(0.25 - s, 0.25 + s, f) - 0.5) * (1.0 - smoothstep(0.2, 0.5, w)); }`;
+export const soil = (surf, pos) => `
+vec3 g0 = max(diffuseColor.rgb, vec3(0.0)), ga = vec3(0.0), gb = ga;
+vec2 gq = sqrt(g0.rg);
+float rg = g0.r / max(g0.g, 1e-4), surfK = 0.0, tuft = 0.0, isLine = smoothstep(0.12, 0.5, g0.b), bare = clamp((0.496 * gq.r - 0.055 * gq.g) / max(0.182 * gq.g + 0.348 * gq.r, 1e-4), 0.0, 1.0), rosy = smoothstep(0.7, 0.95, (gq.r - 0.055) / max(0.496 - gq.g, 0.02));
+bare = mix(bare, step(g0.g, g0.r), smoothstep(0.1, 0.13, g0.b)); float sg = gq.g / (0.496 - 0.348 * bare), tone = clamp(mix(sg * sg, gq.r / (0.055 + 0.182 * bare), bare), 0.6, 1.6); // 흰 선이 섞인 화소는 섞인 몫으로 읽으면 흙이 된다 — 초록이 붉은 쪽보다 크면 잔디 위의 선이다
+${surf ? `if (uSurf > 0.0) {
+  vec2 gp = ${pos};
+  surfK = min(1.0, 2.0 * uSurf);
+  ga = texture2D(tMacro, gp / 41.0).rgb - 0.5; gb = texture2D(tMacro, mat2(0.81, 0.59, -0.59, 0.81) * gp / 13.7 + 0.37).rgb - 0.5; tuft = surfK * (texture2D(uGrain, mat2(0.38, -0.92, 0.92, 0.38) * gp / 9.0).r + texture2D(uGrain, mat2(0.87, 0.5, -0.5, 0.87) * gp / 24.0).r - 1.38); // -0.6 ~ 0.6, 비행하는 동안 서서히 드러난다
+}
+` : ''}float cover = bare + tuft * 1.2 * bare * (1.0 - bare), isGrass = 1.0 - smoothstep(0.12, 0.85, cover);
+// 잠실의 붉은 우레탄 길(uPaint 1): 흙보다 r/g 가 훨씬 크다. 잔디와 섞인 가장자리는 파울 쪽에서만 가린다(외야의 모래 띠도 섞이면 같은 비율을 지난다)
+float red = uPaint * max(smoothstep(4.0, 6.0, rg), rosy * smoothstep(0.5, 1.5, (abs((${pos}).x) + (${pos}).y) * 0.7071) * max(1.0 - smoothstep(1.0, 1.5, rg), smoothstep(4.3, 5.3, g0.r / max(g0.b, 1e-4))));
+isLine *= 1.0 - surfK * 0.6 * smoothstep(0.1, 0.5, tuft + gb.r); // 밟혀 흐려진 흰 선
+float straw = (1.0 - uTurf) * isGrass * clamp((1.0 - rosy) * smoothstep(0.02, 0.3, bare * (1.0 + 4.0 * tuft)) + surfK * (0.12 * gb.r + 0.12 * ga.g + 0.25 * tuft + 0.08), 0.0, 1.0); // 누렇게 뜬 몫. rosy = 흙이 아니라 붉은 길이 섞인 가장자리
+`;
+// 색을 정한 뒤에 곱하는 결: 잔디는 풀 다발이 또렷하고 넓은 얼룩은 옅게, 흙은 물기와 잔 알갱이로
+export const BLOTCH = `
+if (surfK > 0.0) {
+  diffuseColor.rgb *= 1.0 + surfK * (1.0 - isLine) * mix(0.2 * ga.r + 0.14 * gb.g + 0.35 * tuft, 0.1 * ga.r + 0.06 * gb.r + 0.5 * tuft, isGrass);
+}
+`;
+// 구역 보기(uFocus)에서만: 코앞의 워닝트랙은 갈퀴로 고른 결과 굵은 알갱이, 발자국에 눌린 얼룩이 보인다. 좌석 시야와 드나드는 비행에는 걸지 않는다
+export const RAKE = `
+float gk = uFocus * surfK * (1.0 - isLine) * (1.0 - isGrass);
+if (gk > 0.0) {
+  float rake = texture2D(tMacro, vec2(dot(vMowW.xz, vec2(0.92, 0.39)) / 0.8, dot(vMowW.xz, vec2(-0.39, 0.92)) / 9.0)).g - 0.5, grain = texture2D(tMacro, vMowW.xz / 1.1).b - 0.5, foot = smoothstep(0.58, 0.74, texture2D(tMacro, vMowW.xz / 3.7 + 0.21).r);
+  diffuseColor.rgb *= 1.0 + gk * (0.55 * rake + 0.6 * grain - 0.22 * foot);
 }
 `;
 

@@ -3,7 +3,7 @@
 // 밝기의 눈금: 해를 마주 본 흰 면이 1. 하늘 · 안개 · 유리의 반사도 같은 눈금이다
 import * as THREE from 'three';
 import { canvas2d, random, texture } from './util.js';
-import { wearConc, wearSeat } from './surface.js';
+import { wearConc, wearSeat, SOIL_VARS, soil, BLOTCH } from './surface.js';
 
 const D2R = Math.PI / 180, { smoothstep, clamp } = THREE.MathUtils;
 // 구장 자리 [북위, 동경, 홈에서 가운데 담장을 보는 방위(북에서 시계 방향)] — OpenStreetMap(© OpenStreetMap contributors, ODbL)의 내야 · 그라운드 윤곽의 대칭축. 오차 2도 안팎
@@ -223,24 +223,19 @@ diffuseColor.rgb = mix(${v3(WOOD)}, mix(vec3(0.115, 0.15, 0.035), vec3(0.036, 0.
   // ---- 그라운드: 밤과 같은 색 지도를 볕 아래의 잔디 · 흙으로 옮긴다 ----
   function field(m) {
     return sunlit(standard({ map: m.map, alphaTest: 0.5, roughness: 1 }), 'field', (sh) => {
-      Object.assign(sh.uniforms, { uGrain: { value: dayU.grain }, uGrainRep: { value: dayU.side / 2.4 }, uRed: { value: +(model.id === 'jamsil') } }, surfU && { uSurf: surfU.uSurf, tMacro: surfU.tMacro });
+      Object.assign(sh.uniforms, { uGrain: { value: dayU.grain }, uGrainRep: { value: dayU.side / 2.4 }, uPaint: { value: +(model.id === 'jamsil') }, uTurf: { value: +(model.data.field.turf === 'artificial') } }, surfU && { uSurf: surfU.uSurf, tMacro: surfU.tMacro });
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-uniform sampler2D uGrain; uniform float uGrainRep, uRed;${surfU ? '\nuniform sampler2D tMacro; uniform float uSurf;' : ''}
-float mowStripe(float v) { float w = fwidth(v) * 1.5, f = abs(fract(v) - 0.5); return (smoothstep(0.25 - w, 0.25 + w, f) - 0.5) * (1.0 - smoothstep(0.2, 0.5, w)); }`)
+uniform sampler2D uGrain; uniform float uGrainRep;${surfU ? '\nuniform sampler2D tMacro; uniform float uSurf;' : ''}
+${SOIL_VARS}`)
         .replace('#include <map_fragment>', `#include <map_fragment>
-vec3 g0 = max(diffuseColor.rgb, vec3(0.0));
-float rg = g0.r / max(g0.g, 1e-4), isGrass = smoothstep(0.2, 0.8, g0.g / max(g0.g + 4.4 * g0.r, 1e-4)), isLine = smoothstep(0.12, 0.5, g0.b);
-vec3 earth = mix(vec3(0.205, 0.108, 0.071), vec3(0.177, 0.083, 0.06), uRed * max(smoothstep(4.0, 6.0, rg), 1.0 - smoothstep(1.0, 1.5, rg)));
-float tone = clamp(mix(sqrt(g0.r / 0.056), g0.g / 0.246, isGrass) / mix(1.0, 0.65, 4.0 * isGrass * (1.0 - isGrass)), 0.6, 1.6), patchy = soft(vDayP.xz / 9.0) * 0.6 + soft(vDayP.xz / 2.7 + 9.0) * 0.4 - 0.5;
-vec3 grass = mix(vec3(0.039, 0.073, 0.021), vec3(0.058, 0.086, 0.029), clamp(0.35 + 0.9 * patchy, 0.0, 1.0)); // 고르지 않은 봄 잔디: 짙은 데와 누렇게 뜬 데
-diffuseColor.rgb = mix(mix(earth * (1.0 + 0.22 * patchy), grass, isGrass) * tone, g0 * 0.85, isLine);
-vec2 mw = vMapUv * uGrainRep * 2.4, toCam = normalize(cameraPosition.xz - vDayP.xz);
+${soil(surfU, 'vDayP.xz')}
+vec3 earth = mix(vec3(0.205, 0.108, 0.071), vec3(0.177, 0.083, 0.06), red);
+float patchy = soft(vDayP.xz / 9.0) * 0.6 + soft(vDayP.xz / 2.7 + 9.0) * 0.4 - 0.5;
+vec3 grass = mix(mix(vec3(0.039, 0.073, 0.021), vec3(0.058, 0.086, 0.029), clamp(0.35 + 0.9 * patchy, 0.0, 1.0)), vec3(0.12, 0.108, 0.045), 0.6 * straw); // 고르지 않은 봄 잔디: 짙은 데와 누렇게 뜬 데
+diffuseColor.rgb = mix(mix(earth * (1.0 + 0.12 * patchy), grass, isGrass) * tone, g0.bbb * 0.85, isLine);
+vec2 mw = vMapUv * uGrainRep * 2.4 + 0.2 * tuft, toCam = normalize(cameraPosition.xz - vDayP.xz);
 float s1 = clamp(dot(toCam, vec2(0.7071, 0.7071)) * 2.0, -1.0, 1.0), s2 = clamp(dot(toCam, vec2(-0.7071, 0.7071)) * 2.0, -1.0, 1.0);
-diffuseColor.rgb *= (1.0 + 0.5 * (texture2D(uGrain, vMapUv * uGrainRep).r - 0.69)) * (1.0 + 0.2 * isGrass * (0.35 * s1 * mowStripe((mw.x + mw.y) / 7.64) + s2 * mowStripe((mw.x - mw.y) / 15.27)));${surfU ? `
-if (uSurf > 0.0) {
-  vec3 ga = texture2D(tMacro, vDayP.xz / 37.0).rgb - 0.5, gb = texture2D(tMacro, vDayP.xz / 11.3 + 0.37).rgb - 0.5;
-  diffuseColor.rgb *= 1.0 + 0.5 * min(1.0, 2.0 * uSurf) * (1.0 - isLine) * (0.3 * ga.r + 0.2 * gb.g);
-}` : ''}`);
+diffuseColor.rgb *= (1.0 + 0.5 * (texture2D(uGrain, vMapUv * uGrainRep).r - 0.69)) * (1.0 + 0.2 * isGrass * (0.35 * s1 * mowStripe((mw.x + mw.y) / 7.64) + s2 * mowStripe((mw.x - mw.y) / 15.27)));${surfU ? BLOTCH : ''}`);
     }, 0);
   }
 

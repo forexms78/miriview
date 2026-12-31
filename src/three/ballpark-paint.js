@@ -43,7 +43,8 @@ export function drawGround(model, size) {
   const foul = (draw) => { for (const k of [-1, 1]) { ctx.save(); ctx.transform(k * Math.SQRT1_2, -Math.SQRT1_2, k * Math.SQRT1_2, Math.SQRT1_2, 0, 0); draw(); ctx.restore(); } }; // 3루 · 1루 쪽에 한 번씩: x = 파울선을 따라 홈에서, y = 파울선 바깥으로
 
   // 초록(인조 잔디는 조금 더 푸르다), 탁한 붉은 갈색 흙, 또렷한 흰 선 — 조명이 밝기를 만든다
-  const GRASS = field.turf === 'artificial' ? '#0a885c' : '#0a8856', DIRT = '#43291f', TRACK = '#38241b', LINE = '#f3f6f1';
+  // 셰이더(surface.js 의 soil)가 이 초록과 흙색을 섞은 몫을 되읽어 잔디와 흙을 가른다 — 두 색을 바꾸면 그 식의 수도 바꾼다. 붉은 길(RED)과 모래 띠는 흙보다 붉거나 밝은 쪽이다
+  const turf = field.turf === 'artificial', GRASS = turf ? '#0a885c' : '#0a8856', DIRT = '#43291f', TRACK = '#38241b', LINE = '#f3f6f1';
   // 잠실: 파울 지역 관중석 앞은 붉은 우레탄 길, 외야 담장 밑은 폭 2m 의 옅은 모래 띠, 홈 뒤는 잔디 그대로(Commons 야간 경기 사진 셋). 길은 폴 밑 담장 모서리에서 더그아웃 앞까지다
   const jamsil = model.id === 'jamsil', span = (c, a, b) => { ctx.beginPath(); if (!a) ctx.lineTo(oo.x[0], oo.z[0]); c.t.forEach((t, i) => { if (t >= a && t <= b) ctx.lineTo(c.x[i], c.z[i]); }); if (a) ctx.lineTo(oo.x.at(-1), oo.z.at(-1)); ctx.stroke(); };
 
@@ -110,34 +111,58 @@ export function drawGround(model, size) {
     ctx.stroke();
   }
 
-  // 흙의 결: 원 안을 깔고 0.3~1.6m 얼룩(밝고 어두운)과 잔 알갱이를 얹는다. 밟힌 자국은 wear 가 뒤에 덮는다
-  const rd = random(31);
+  // 흙의 결: 고르게 간 흙 위에 물이 덜 마른 넓은 자리와 잔 알갱이만 옅게 얹는다. 밟힌 자국은 wear 가 뒤에 덮는다
+  const rd = random(31), fleck = random(32); // fleck: 흙의 잔 얼룩만
   const [gc, gx] = canvas2d(64, 64), gimg = gx.createImageData(64, 64);
-  for (let i = 0; i < gimg.data.length; i += 4) { gimg.data[i] = gimg.data[i + 1] = gimg.data[i + 2] = rd() * 255; gimg.data[i + 3] = 110; }
+  for (let i = 0; i < gimg.data.length; i += 4) { gimg.data[i] = gimg.data[i + 1] = gimg.data[i + 2] = rd() * 255; gimg.data[i + 3] = 80; }
   gx.putImageData(gimg, 0, 0);
   const grit = ctx.createPattern(gc, 'repeat');
   grit.setTransform(new DOMMatrix().scale(0.12)); // 알갱이 한 칸 12cm
+  // 가운데가 진하고 가장자리로 풀리는 얼룩. 천 개쯤 찍으니 색마다 한 번 그려 둔 그림을 눌러 찍는다(찍을 때마다 그러데이션을 만들면 첫 화면이 늦는다)
+  const dabs = {};
+  const spot = (x, z, rx, rz, rgb, a, rot = 0) => {
+    if (!dabs[rgb]) {
+      const [c, q] = canvas2d(64, 64), gr = q.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, `rgb(${rgb})`);
+      gr.addColorStop(0.35, `rgba(${rgb},0.8)`);
+      gr.addColorStop(1, `rgba(${rgb},0)`);
+      q.fillStyle = gr;
+      q.fillRect(0, 0, 64, 64);
+      dabs[rgb] = c;
+    }
+    ctx.save();
+    ctx.translate(x, z);
+    ctx.rotate(rot);
+    ctx.globalAlpha = a;
+    ctx.drawImage(dabs[rgb], -rx, -rz, 2 * rx, 2 * rz);
+    ctx.restore();
+  };
+  const SOIL = '67,41,31', soft = turf ? 0.12 : 0.45; // soft: 흙가루가 잔디 위로 엷게 번진 폭(m) — 인조 잔디는 칼로 잘라 깐 가장자리에 흙만 조금 튄다
+  // 곧은 가장자리에 번진 흙가루: 넓고 엷은 띠를 겹쳐 바깥으로 갈수록 옅어진다
+  const dust = (...pts) => {
+    ctx.strokeStyle = `rgba(${SOIL},0.16)`;
+    for (const w of [2, 1.4, 0.8, 0.4]) { ctx.lineWidth = w * soft; ctx.beginPath(); for (const p of pts) ctx.lineTo(...p); ctx.stroke(); }
+  };
   const dirt = (x, z, r) => {
-    // 둘레: 흙이 잔디로 0.35m 에 걸쳐 풀린다(칼로 자른 원판이 아니라 흙이 잔디 뿌리 사이로 번진 가장자리)
-    const edge = ctx.createRadialGradient(x, z, Math.max(0, r - 0.1), x, z, r + 0.35);
-    edge.addColorStop(0, 'rgba(67,41,31,0.75)');
-    edge.addColorStop(1, 'rgba(67,41,31,0)');
+    const edge = ctx.createRadialGradient(x, z, r - 0.1, x, z, r + soft);
+    edge.addColorStop(0, DIRT);
+    edge.addColorStop(0.35, `rgba(${SOIL},0.4)`);
+    edge.addColorStop(1, `rgba(${SOIL},0)`);
     ctx.fillStyle = edge;
     ctx.beginPath();
-    ctx.arc(x, z, r + 0.35, 0, Math.PI * 2);
+    ctx.arc(x, z, r + soft, 0, Math.PI * 2);
     ctx.fill();
     ctx.save();
     ctx.beginPath();
-    ctx.arc(x, z, r, 0, Math.PI * 2);
+    ctx.arc(x, z, r - 0.1, 0, Math.PI * 2);
     ctx.clip();
-    ctx.fillStyle = DIRT;
-    ctx.fillRect(x - r, z - r, 2 * r, 2 * r);
-    for (let i = Math.round(r * r * 1.6); i > 0; i--) {
-      const a = rd() * Math.PI * 2, d = r * Math.sqrt(rd()), e = 0.3 + rd() * 1.3;
-      ctx.fillStyle = rd() < 0.5 ? `rgba(150,104,72,${0.05 + rd() * 0.07})` : `rgba(10,5,3,${0.08 + rd() * 0.12})`;
-      ctx.beginPath();
-      ctx.ellipse(x + Math.cos(a) * d, z + Math.sin(a) * d, e, e * (0.5 + rd() * 0.5), rd() * 3.14, 0, Math.PI * 2);
-      ctx.fill();
+    for (let i = Math.round(r * r * 0.12); i > 0; i--) { // 물 뿌린 자리(진하다)와 먼저 마른 자리
+      const a = rd() * Math.PI * 2, d = r * Math.sqrt(rd()), e = 1.2 + rd() * 3.2, wet = rd() < 0.55;
+      spot(x + Math.cos(a) * d, z + Math.sin(a) * d, e, e * (0.4 + rd() * 0.5), wet ? '20,11,8' : '112,78,58', (wet ? 0.12 : 0.1) + rd() * 0.1, rd() * 3.14);
+    }
+    for (let i = Math.round(r * r * 0.8); i > 0; i--) { // 잔 얼룩(0.3~1.6m): 멀어서 알갱이가 뭉개지는 흙도 한 장으로 칠한 것처럼 보이지 않게
+      const a = fleck() * Math.PI * 2, d = r * Math.sqrt(fleck()), e = 0.3 + fleck() * 1.3, dry = fleck() < 0.5;
+      spot(x + Math.cos(a) * d, z + Math.sin(a) * d, e, e * (0.5 + fleck() * 0.5), dry ? '112,78,58' : '20,11,8', (dry ? 0.1 : 0.14) + fleck() * 0.12, fleck() * 3.14);
     }
     ctx.fillStyle = grit;
     ctx.globalCompositeOperation = 'overlay';
@@ -146,21 +171,14 @@ export function drawGround(model, size) {
     ctx.restore();
   };
   // 밟힌 자국: 마르고 다져져 둘레 흙보다 15~20% 밝고 덜 붉은 흙(가운데가 진하고 가장자리로 풀린다). 크기는 받은 값의 1.5배
-  const wear = (x, z, rx, rz, a, rot = 0) => {
-    rx *= 1.5;
-    rz *= 1.5;
-    ctx.save();
-    ctx.translate(x, z);
-    ctx.rotate(rot);
-    ctx.scale(1, rz / rx);
-    const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
-    const b = Math.min(0.75, a * 1.4); // 둘레 흙보다 30% 남짓 밝게, 경계는 넓게 흐린다
-    gr.addColorStop(0, `rgba(122,96,78,${b})`);
-    gr.addColorStop(0.35, `rgba(122,96,78,${b * 0.8})`);
-    gr.addColorStop(1, 'rgba(122,96,78,0)');
-    ctx.fillStyle = gr;
-    ctx.fillRect(-rx, -rx, 2 * rx, 2 * rx);
-    ctx.restore();
+  const wear = (x, z, rx, rz, a, rot = 0) => spot(x, z, rx * 1.5, rz * 1.5, '104,72,54', Math.min(0.75, a * 1.1), rot);
+  // 발자국: 어두운 자국과 밀려 올라온 밝은 흙이 짝으로
+  const steps = (x, z, r, n) => {
+    for (let i = 0; i < n; i++) {
+      const a = rd() * Math.PI * 2, d = r * Math.sqrt(rd()), t = rd() * 3.14, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+      spot(px, pz, 0.24, 0.13, '12,6,4', 0.3 + 0.2 * rd(), t);
+      spot(px + 0.14, pz + 0.05, 0.18, 0.1, '140,104,80', 0.25, t);
+    }
   };
 
   // 워닝 트랙·관중석 앞 흙 띠에도 같은 알갱이
@@ -191,7 +209,7 @@ export function drawGround(model, size) {
   // 갈퀴질 결: 마운드를 도는 가는 고랑(밝고 어두운 줄이 번갈아)
   ctx.lineWidth = 0.22;
   for (let r = 3.2, k = 0; r < 29; r += 0.45, k++) {
-    ctx.strokeStyle = k % 2 ? 'rgba(255,214,170,0.04)' : 'rgba(0,0,0,0.07)';
+    ctx.strokeStyle = k % 2 ? 'rgba(255,214,170,0.03)' : 'rgba(0,0,0,0.05)';
     ctx.beginPath();
     ctx.arc(0, -18.44, r, 0, Math.PI * 2);
     ctx.stroke();
@@ -205,6 +223,8 @@ export function drawGround(model, size) {
   ctx.clip();
   mow();
   ctx.restore();
+  dust([0, c + hd], [hd, c], [0, c - hd], [-hd, c], [0, c + hd]);
+  dust(dir(-47.5, 48), [0, 3], dir(47.5, 48)); // 파울 쪽 흙 끝
   // 홈~1·3루 주로(원보다 먼저 — 원의 결이 주로 끝을 덮는다)
   ctx.strokeStyle = DIRT;
   ctx.lineWidth = 1.2;
@@ -213,16 +233,8 @@ export function drawGround(model, size) {
   ctx.stroke();
   dirt(0, 0, 3.96); // 홈 둘레
   dirt(0, -18.44, 2.74); // 마운드(높이는 장면이 따로 올린다)
-  // 마운드: 다져 올린 흙이라 내야 흙보다 조금 밝고, 가장자리에 마운드보다 30% 밝은 마른 흙 고리(폭 0.4m) — 멀리서 마운드 윤곽이 읽힌다
-  ctx.fillStyle = 'rgba(140,104,80,0.14)';
-  ctx.beginPath();
-  ctx.arc(0, -18.44, 2.74, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(160,122,94,0.45)';
-  ctx.lineWidth = 0.4;
-  ctx.beginPath();
-  ctx.arc(0, -18.44, 2.55, 0, Math.PI * 2);
-  ctx.stroke();
+  // 마운드: 다져 올린 흙이라 내야 흙보다 조금 밝다
+  spot(0, -18.44, 3.4, 3.4, '140,104,80', 0.22);
   for (const deg of [45, -45]) dirt(...dir(deg, 27.432), 2.2);
   // 밟힌 자국: 타석 둘(타자 발자리), 포수석, 마운드 투수판 앞 디딤발 자리와 뒤, 베이스 둘레(주자·수비가 밟는 쪽)
   for (const sx of [-1, 1]) wear(sx * 0.85, -0.1, 0.75, 1.1, 0.4);
@@ -231,6 +243,17 @@ export function drawGround(model, size) {
   wear(0, -18.44 - 0.6, 0.8, 0.45, 0.25);
   for (const p of [dir(45, 27.432), [0, -38.795], dir(-45, 27.432)]) wear(p[0], p[1], 1.5, 1.5, 0.28);
   for (const deg of [45, -45]) wear(...dir(deg, 24), 0.5, 2.2, 0.18, deg * D2R); // 1·3루 앞 주로
+  for (const [x, z, r, n] of [[0, 0.6, 2.4, 46], [0, -17.2, 1.5, 26], [...dir(45, 27.4), 2, 26], [0, -38.8, 2.2, 26], [...dir(-45, 27.4), 2, 26], ...[-38, -19, 19, 38].map((d) => [...dir(d, d % 2 ? 42 : 33), 2.6, 22])]) steps(x, z, r, n);
+  for (const [x, z] of [[-0.75, -0.3], [-0.8, 0.45], [0.75, -0.3], [0.8, 0.45], [0, -17.05], [0.1, -18.25]]) spot(x, z, 0.42, 0.3, '14,8,5', 0.42); // 타자 뒷발 · 디딤발이 판 구덩이
+
+  // 닳아서 누렇게 뜬 잔디(천연만): 파울선 옆과 흙에 닿는 가장자리에만 작게. 색 지도에는 흙을 옅게 섞어 두고, 풀 다발 크기로 갈라지는 것은 셰이더가 한다
+  if (!turf) {
+    const worn = (x, z, rx, rz, a) => { for (let i = 0; i < 5; i++) spot(x + (rd() - 0.5) * 2 * rx, z + (rd() - 0.5) * 2 * rz, rx * (0.4 + 0.5 * rd()), rz * (0.4 + 0.5 * rd()), SOIL, a * (0.5 + 0.5 * rd())); };
+    foul(() => {
+      for (let a = 7; a < 90; a += 5) worn(a + 3 * rd(), a < 34 ? 2.4 + 0.4 * rd() : 0.5 * rd(), 1.2, 0.35, 0.2 + 0.25 * rd());
+      worn(29, 5, 1.2, 0.5, 0.35); // 코치 자리
+    });
+  }
 
   // 잠실 불펜: 울타리와 앞벽 사이가 모두 흙(벽 밖은 그라운드 윤곽이 자른다), 투수판 둘레는 다져 올린 밝은 흙
   if (jamsil) foul(() => {

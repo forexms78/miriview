@@ -114,6 +114,7 @@ const YAW_MAX = 110 * D2R;
 const PITCH = [-35 * D2R, 25 * D2R];
 const MODES = ['preview', 'overview', 'section', 'seat'];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const around = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a)); // 방위 a 에서 b 까지 짧은 쪽으로
 
 export function createStage(canvas, { quality = 'high', reducedMotion = false } = {}) {
   const low = quality === 'low';
@@ -575,10 +576,17 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     return f[i] * (1 - s) + f[(i + 1) % FITS] * s;
   }
 
-  function applyPose(p) {
+  // north: 화면 위쪽이 가리킬 방위. 55도보다 가파르게 내려다볼 때 그대로 따르고(지도의 위쪽), 30도보다 얕으면 따르지 않는다 — 지평선이 기울어 보이면 안 된다. 없으면 똑바로 선 화면이다
+  function applyPose(p, north) {
     camera.position.copy(p.pos);
     curTarget.copy(p.target);
+    if (north != null) {
+      const d = p.target.clone().sub(p.pos), at = Math.atan2(d.x, d.z), flat = Math.hypot(d.x, d.z);
+      const up = at + around(at, north) * THREE.MathUtils.smoothstep(Math.atan2(-d.y, flat), 30 * D2R, 55 * D2R);
+      camera.up.set(-d.y * Math.sin(up), flat, -d.y * Math.cos(up));
+    }
     camera.lookAt(curTarget);
+    camera.up.set(0, 1, 0);
     if (camera.fov !== p.fov) camera.fov = p.fov;
   }
 
@@ -617,7 +625,7 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
     clearPointerHover();
     hoverAt ??= lastAt; // 포인터는 그대로여도 밑에 놓인 것이 바뀐다 — 카메라가 멈춘 프레임에 그 자리를 다시 집는다
     refreshHighlight();
-    const from = { pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov }, to = restPose(), dist = from.pos.distanceTo(to.pos);
+    const from = { pos: camera.position.clone(), target: curTarget.clone(), fov: camera.fov, quat: camera.quaternion.clone() }, to = restPose(), dist = from.pos.distanceTo(to.pos);
     // 걸리는 시간은 먼 만큼(150m 에서 다 찬다), 도는 만큼(90° 에서 다 찬다) 길다: 옆자리 0.9초 · 좌석으로 2초 · 좌석에서 나올 때 1.5초 · 나머지 1.3초.
     // 구역 보기와 좌석 시야는 서로 마주 봐서 거리는 30m 라도 170° 를 돈다 — 거리로만 정하면 눈앞이 1초에 두 바퀴 가까운 빠르기로 돈다
     const far = clamp(Math.max(dist / 150, from.target.clone().sub(from.pos).angleTo(to.target.clone().sub(to.pos)) / (Math.PI / 2)), 0, 1);
@@ -631,7 +639,8 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
       return;
     }
     // 구역·좌석 사이는 서로 보이는 자리라 곧게 간다(솟아올랐다 내려오면 지붕을 뚫고 지나가 한 프레임이 하얗게 튄다)
-    anim = { from, t0: performance.now(), dur, flat: wasNear && !!view, hook: wasLook !== !!look && !(wasNear && !!view) && Math.min(sc.hook ?? 90, dist) }; // 나가다 바로 되돌아오는 짧은 비행은 돌아 나가는 것도 그만큼만
+    const turn = wasNear !== !!view && wasLook === !!look; // 전체 보기 ↔ 구역
+    anim = { from, t0: performance.now(), dur, flat: wasNear && !!view, hook: wasLook !== !!look && !(wasNear && !!view) && Math.min(sc.hook ?? 90, dist), turn, cut: anim && !anim.quiet && (turn || anim.turn || anim.cut) }; // 나가다 바로 되돌아오는 짧은 비행은 돌아 나가는 것도 그만큼만
     emit('modechange', { mode, settled: false });
   }
 
@@ -907,19 +916,29 @@ export function createStage(canvas, { quality = 'high', reducedMotion = false } 
           const seat = look ? to : f, via = seat.pos.clone().addScaledVector(seat.target.clone().sub(seat.pos).setY(0).normalize(), anim.hook);
           pos = f.pos.clone().multiplyScalar((1 - s) ** 2).addScaledVector(via, 2 * (1 - s) * s).addScaledVector(to.pos, s * s);
         }
-        let target = f.target.clone().lerp(to.target, s);
+        let target = f.target.clone().lerp(to.target, s), north;
         if (anim.flat || anim.hook) {
           // 보는 방향을 각도로 돌린다 — 목표점을 곧게 이으면 스탠드를 보던 눈이 그라운드 쪽으로 두 프레임 만에 뒤집혀 화면 밝기가 계단처럼 튄다.
           // 갈고리 비행도 같다: 그라운드 안쪽으로 나간 카메라가 전체 보기의 목표점(구장 가운데 바닥) 바로 위를 지나며 잔디를 수직으로 내려다본다
           const a = f.target.clone().sub(f.pos), b = to.target.clone().sub(to.pos);
-          const ya = Math.atan2(a.x, a.z), yb = Math.atan2(b.x, b.z), yaw = ya + Math.atan2(Math.sin(yb - ya), Math.cos(yb - ya)) * s;
+          const ya = Math.atan2(a.x, a.z), yb = Math.atan2(b.x, b.z), yaw = ya + around(ya, yb) * s;
           const pa = Math.atan2(a.y, Math.hypot(a.x, a.z)), pitch = pa + (Math.atan2(b.y, Math.hypot(b.x, b.z)) - pa) * s;
           const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
           // 갈고리 비행의 전체 보기 쪽 절반은 그 목표점(구장 가운데)을 바라보는 쪽으로 넘긴다 — 각도로만 돌리면 높이 오른 카메라가 구장을 화면 밖에 두고 그 너머 도시를 본다
           if (anim.hook) dir.lerp((look ? f : to).target.clone().sub(pos).normalize(), THREE.MathUtils.smoothstep(look ? 1 - s : s, ...(sc.hookTurn ?? (camera.aspect < 1 ? [0.25, 0.55] : [0.35, 0.75])))).normalize();
           target = dir.multiplyScalar(a.length() + (b.length() - a.length()) * s).add(pos);
+        } else if (anim.turn && !anim.cut) {
+          // 전체 보기 ↔ 구역: 홈 뒤쪽 구역은 카메라가 보는 점 바로 위를 지난다. 똑바로 세워 두면 발밑을 보는 순간 화면이 한두 장에 뒤집히니, 화면 위쪽의 방위를 따로 천천히 돌린다(구장을 내려다본 채 지도가 돈다).
+          // 구역 쪽 끝에서는 눈을 드는 속도가 몰린다 — 구역을 보는 방향으로 조금(45%) 먼저 넘긴다. 양 끝에서는 두 방향이 같아 저절로 이어진다
+          const a = f.target.clone().sub(f.pos), b = to.target.clone().sub(to.pos), ya = Math.atan2(a.x, a.z), near = view ? e : 1 - e;
+          const w = THREE.MathUtils.smoothstep(near, 0.2, 0.85), dir = target.clone().sub(pos), len = dir.length();
+          north = ya + around(ya, Math.atan2(b.x, b.z)) * (view ? w : 1 - w);
+          target = dir.divideScalar(len).lerp((view ? b : a).normalize(), 0.45 * THREE.MathUtils.smoothstep(near, 0.5, 0.95)).setLength(len).add(pos);
         }
-        applyPose({ pos, target, fov: f.fov + (to.fov - f.fov) * s });
+        if (anim.cut) applyPose(to);
+        const end = camera.quaternion.clone();
+        applyPose({ pos, target, fov: f.fov + (to.fov - f.fov) * s }, north);
+        if (anim.cut) camera.quaternion.slerpQuaternions(f.quat, end, s); // 전체 보기 ↔ 구역의 비행을 끊거나 그 비행으로 끊으면 그때의 자세에서 도착 자세까지 곧장 돌린다 — 기운 채 끊겨도, 보는 점 바로 위를 지나도 튀지 않는다. 좌석을 오가던 비행끼리는 여기로 오지 않는다(곧장 돌리면 가는 도중에 화면이 20도쯤 기운다)
         if (e >= 1) {
           if (!anim.quiet) emit('modechange', { mode, settled: true });
           anim = null;

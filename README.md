@@ -133,6 +133,7 @@ The code and the models made for this project are released under the [MIT Licens
 
 | Version | Date | Summary |
 |---|---|---|
+| v0.3.3 | 2026-12-31 | Grass and infield dirt repainted after photographs of real night games, with brighter light on the field from the seats. Flying between the whole ballpark and a section no longer flips the picture upside down for a moment, and changing your mind halfway through a flight continues smoothly |
 | v0.3.2 | 2026-12-30 | The camera takes its time: flying from a section into a seat now lasts two seconds instead of 0.8, because the view swings almost all the way around on the way in. The peak turning speed is about a quarter of what it was, and the light, chairs and shadows keep pace with the camera |
 | v0.3.1 | 2026-12-29 | The menus are now glass drawn by the 3D stage itself, and one panel splits in two when you compare seats. The stage lights reflect on the wet ground at S2O and on the river at Jarasum, stage trusses look like bare metal, switching between day and night is a true cross-fade, and the packed 3D models download at about a third of their size |
 | v0.3.0 | 2026-12-28 | A new interface built with React and Astryx components, two seats compared side by side, and a day and night switch: afternoon games now open in daylight |

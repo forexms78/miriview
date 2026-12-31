@@ -19,7 +19,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAP, MID, loadKit, loadPlayers, kitPlayers, lineup, kitSeats, seatShade, kitRails, vomitoryRow, railCuts, kitTowers, kitSoffit, kitFront, kitNet, kitBullpen, kitDugout, railFits, towerY, ROOF, LEG_X, LEG_TOP } from './kit.js';
-import { surfaces, wearSeat, wearConc, GROUND, plateGeometry, plateVert } from './surface.js';
+import { surfaces, wearSeat, wearConc, SOIL_VARS, soil, BLOTCH, RAKE, plateGeometry, plateVert } from './surface.js';
 import { carPark, grove, jamsilAround, jamsilBeyond, jamsilBlocks, jamsilOpen, jamsilRoad } from './jamsil-around.js';
 import { townAround, townPlan } from './town-around.js';
 import { canvas2d, texture, glowTexture, glowPoints, random, disposeTree, ease } from './util.js';
@@ -725,12 +725,12 @@ const SEAT_VERT = `
 const LOOKS = {
   overview: { exposure: 1.6, bloom: [0.85, 0.7, 1.2], fog: ['#1c232e', 0.0006], contrast: 1.06, saturation: 0.92, tint: [1, 1, 1], vignette: 0.3, grain: 0.012, ao: [1, 3] },
   section: { exposure: 2.5, bloom: [0.5, 0.7, 1.3], fog: ['#3d4654', 0.002], contrast: 1.08, saturation: 0.7, tint: [1, 1, 1], vignette: 0.45, grain: 0.012, ao: [1, 1.2] },
-  seat: { exposure: 1.75, bloom: [0.6, 0.55, 1.3], fog: ['#1f2835', 0.003], contrast: 1.08, saturation: 0.92, tint: [1, 1, 1], vignette: 0.28, grain: 0.012, air: 0.35, ao: [1, 1.8] },
+  seat: { exposure: 2, bloom: [0.6, 0.55, 1.3], fog: ['#1f2835', 0.003], contrast: 1.1, saturation: 0.92, tint: [1, 1, 1], vignette: 0.28, grain: 0.012, air: 0.35, ao: [1, 1.8] },
 };
 // 경기장의 색(선형 반사율 · 빛 색) — 실제 야간 경기 사진에 맞췄다. 세 보기가 같은 값을 쓴다
 // grass · dirt: 그라운드 · conc: 콘크리트 색조 · lamp: 탑 빛 · air · bank: 하늘 바탕과 지평선 연무 · haze: 탑 둘레 빛무리 · hemi: 위 · 아래에서 오는 둘레 빛
 const REAL = {
-  grass: [0.063, 0.116, 0.022], dirt: [0.29, 0.14, 0.046], conc: [0.33, 0.323, 0.305], lamp: [1, 0.96, 0.88],
+  grass: [0.063, 0.116, 0.022], straw: [0.128, 0.127, 0.02], dirt: [0.29, 0.14, 0.046], conc: [0.33, 0.323, 0.305], lamp: [1, 0.96, 0.88],
   air: [0.0254, 0.0352, 0.0534], bank: [0.0928, 0.1208, 0.1628], haze: [0.42, 0.45, 0.5], hemi: [[0.3, 0.33, 0.38], [0.2, 0.22, 0.1]],
 };
 // 모드마다 조명탑 세기 배수(노출에 해당하는 전체 값 — 탑은 어느 보기에서도 꺼지지 않는다. 구역 보기는 고른 구역이 그라운드보다 밝게 읽히도록 낮춘다)와 하늘 밝기
@@ -1152,8 +1152,9 @@ float underEave(vec3 w, float D, float eye, vec4 e) {
       sh.uniforms.tBowl = { value: bowlTex };
       sh.uniforms.uShadeOn = shadeOn;
       sh.uniforms.uPaint = { value: +jamsil };
+      sh.uniforms.uTurf = { value: +(model.data.field.turf === 'artificial') };
       if (surf) Object.assign(sh.uniforms, surf.u, { uFocus: U.uFocus });
-      sh.uniforms.uDirt = { value: model.data.lights.at ? 0.7 : 1 }; // 탑을 실제 자리에 둔 구장은 내야가 외야만큼 밝다 — 어두운 내야에 맞춰 둔 흙 색을 낮춘다(사진의 흙 ÷ 잔디 1.1)
+      sh.uniforms.uDirt = { value: model.data.lights.at ? 0.7 : g.dome ? 0.85 : 1 }; // 돔은 천장 등이 고르게 비춰 흙이 하얗게 뜬다. 탑을 실제 자리에 둔 구장은 내야가 외야만큼 밝다 — 어두운 내야에 맞춰 둔 흙 색을 낮춘다(사진의 흙 ÷ 잔디 1.1)
       // 깎은 결(5.4m 줄무늬 두 방향): 색 지도에는 3~5% 만 들어 있고, 낮게 보는 좌석 시야와 구역 보기에서만 uMow 로 8~10% 까지 올린다(uMow 0.2 = 밝은 줄과 어두운 줄의 차 — 겹친 두 방향 가운데 굵은 쪽 기준. 멀어 줄이 화소보다 가늘어지면 사라진다)
       // 결의 밝고 어둠은 보는 방향을 따른다: 잔디가 눕는 쪽(깎은 방향)에서 보면 밝고 마주 보면 어둡다 — 줄마다 깎은 방향이 반대라 같은 줄이 보는 쪽에 따라 뒤바뀐다.
       // 홈 뒤에서 볼 때 부호가 +1 이 되게 방향을 골랐다(전의 무늬 그대로). 결 방향과 직각으로 보면 그 결은 사라지고 다른 결이 남는다
@@ -1162,18 +1163,19 @@ float underEave(vec3 w, float D, float eye, vec4 e) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vMowW;
 uniform sampler2D uGrain, uShade, tBowl;
-uniform float uGrainRep, uMow, uLawn, uBowl, uPaint, uDirt, uAll;
+uniform float uGrainRep, uMow, uLawn, uBowl, uDirt, uAll;
 uniform vec2 uShadeOn;${surf ? '\nuniform sampler2D tMacro;\nuniform float uSurf, uFocus;' : ''}
-float mowStripe(float v) { float w = fwidth(v) * 1.5, f = abs(fract(v) - 0.5); return (smoothstep(0.25 - w, 0.25 + w, f) - 0.5) * (1.0 - smoothstep(0.2, 0.5, w)); }`)
-        // 잔디 · 흙 색: 색 지도는 예전 남색 빛에 맞춰 그린 짙은 색이라, 지도의 결(밝기 차)만 남기고 색을 옮긴다. 흙은 붉은 몫, 잔디는 초록 몫으로 가르고 흰 선은 번지지 않게 누른다.
-        // uPaint 1(잠실): 흙보다 r/g 가 훨씬 큰 자리는 붉은 우레탄 길이고, 1 안팎은 그 길이 잔디와 섞인 가장자리다(0.625 는 뒤에 곱하는 밝기의 위 끝 1.6 을 되돌리는 값)
+${SOIL_VARS}`)
+        // 잔디 · 흙 색: 색 지도에서는 섞인 몫과 밝기만 읽고(soil) 색은 여기서 옮긴다. 흰 선은 번지지 않게 누른다.
+        // 붉은 우레탄 길의 0.625 는 뒤에 곱하는 밝기의 위 끝 1.6 을 되돌리는 값
         .replace('#include <map_fragment>', `#include <map_fragment>
-vec3 g0 = max(diffuseColor.rgb, vec3(0.0));
-float rg = g0.r / max(g0.g, 1e-4), isGrass = smoothstep(0.2, 0.8, g0.g / max(g0.g + 4.4 * g0.r, 1e-4)), isLine = smoothstep(0.12, 0.5, g0.b);
-diffuseColor.rgb = mix(mix(mix(${glsl3(REAL.dirt)} * uDirt, ${glsl3(TRACK_SEAT)} * 0.625, uPaint * max(smoothstep(4.0, 6.0, rg), 1.0 - smoothstep(1.0, 1.5, rg))), ${glsl3(REAL.grass)}, isGrass) * clamp(mix(sqrt(g0.r / 0.056), g0.g / 0.246, isGrass) / mix(1.0, 0.65, 4.0 * isGrass * (1.0 - isGrass)), 0.6, 1.6), g0 * 0.45, isLine);
-vec2 mw = vMapUv * uGrainRep * 2.4, toCam = normalize(cameraPosition.xz - vMowW.xz);
+${soil(surf, 'vMowW.xz')}
+vec3 lawn = ${glsl3(REAL.grass)} * mix(vec3(1.0), mix(vec3(1.28, 1.04, 0.55), vec3(1.02, 1.0, 0.6), uTurf), uAll);
+lawn = mix(lawn, ${glsl3(REAL.straw)}, straw * mix(0.35, 0.6, uAll));
+diffuseColor.rgb = mix(mix(mix(${glsl3(REAL.dirt)} * mix(vec3(1.0), vec3(1.1, 1.09, 0.65), uAll) * uDirt, ${glsl3(TRACK_SEAT)} * 0.625, red), lawn, isGrass) * tone, g0.bbb * 0.45, isLine);
+vec2 mw = vMapUv * uGrainRep * 2.4 + 0.2 * tuft, toCam = normalize(cameraPosition.xz - vMowW.xz);
 float s1 = clamp(dot(toCam, vec2(0.7071, 0.7071)) * 2.0, -1.0, 1.0), s2 = clamp(dot(toCam, vec2(-0.7071, 0.7071)) * 2.0, -1.0, 1.0);
-diffuseColor.rgb *= mix(vec3(1.0), vec3(1.15, 1.0, 0.5), uAll * isGrass * (1.0 - isLine)) * uLawn * (1.0 + mix(0.32, 0.7, uAll) * (texture2D(uGrain, vMapUv * uGrainRep).r - 0.69)) * (1.0 + uMow * isGrass * (mix(1.0, 0.3, uAll) * s1 * mowStripe((mw.x + mw.y) / 7.64) + mix(0.7, 1.0, uAll) * s2 * mowStripe((mw.x - mw.y) / 15.27)));${surf ? GROUND : ''}`)
+diffuseColor.rgb *= uLawn * (1.0 + mix(0.32, 0.7, uAll) * (texture2D(uGrain, vMapUv * uGrainRep).r - 0.69)) * (1.0 + uMow * isGrass * (mix(1.0, 0.3, uAll) * s1 * mowStripe((mw.x + mw.y) / 7.64) + mix(0.7, 1.0, uAll) * s2 * mowStripe((mw.x - mw.y) / 15.27)));${surf ? BLOTCH + RAKE : ''}`)
         // 가까이 보는 동안 첫째 등의 지도는 내 자리 둘레만 담는다 — 그 밖의 잔디는 지붕에 가려도 빛을 다 받아, 홈 뒤에 지도의 끝이 칼 같은 선으로 선다. 그라운드는 그 등의 그림자를 받지 않는다.
         // 둘째 등도 지붕 위 탑이면 뺀다: 지붕 앞 끝이 그라운드를 곧게 가르는데(316 · 409), 그림자가 없는 나머지 지붕 위 탑은 이미 가림 없이 비춘다 — 실제 등판은 21m 폭이라 그 선이 12~15m 로 풀린다. 벽 밑 그늘은 uShade 가 맡는다
         .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('receiveShadow ) ? getShadow( spotShadowMap', 'receiveShadow && uShadeOn[ i ] > 0.5 ) ? getShadow( spotShadowMap'))
@@ -1213,9 +1215,13 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(1.15, 1.0, 0.5), uAll * isGrass * (1.0 -
     C.box(0, 0.27, -18.44, 0.305, 0.025, 0.076, 0, chalk);
     for (const [x, z, k] of penAt(PEN.rubber)) C.box(x, 0.27, z, 0.305, 0.025, 0.076, Math.atan2(-1, k), chalk);
     for (const [x, z, k] of penAt(PEN.plate)) C.box(x, 0.01, z, 0.215, 0.01, 0.215, Math.atan2(-1, k), chalk);
-    const line = (x0, z0, x1, z1, w = 0.076) => {
-      const l = Math.hypot(x1 - x0, z1 - z0), ox = ((z1 - z0) / l) * w * 0.5, oz = (-(x1 - x0) / l) * w * 0.5;
-      C.flat([x0 - ox, Y, z0 - oz], [x1 - ox, Y, z1 - oz], [x1 + ox, Y, z1 + oz], [x0 + ox, Y, z0 + oz], up, chalk);
+    // 밟혀 군데군데 끊기고 폭이 고르지 않은 분필 선: 20cm 토막마다 폭을 흔들고 몇은 비운다
+    const chalkRnd = random(17), line = (x0, z0, x1, z1) => {
+      const l = Math.hypot(x1 - x0, z1 - z0), n = Math.round(l / 0.2), ux = (x1 - x0) / l, uz = (z1 - z0) / l, half = Array.from({ length: n + 1 }, () => 0.022 + 0.03 * chalkRnd());
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * l, b = ((i + 1) / n) * l, p = half[i], q = half[i + 1];
+        if (chalkRnd() > 0.1) C.flat([x0 + ux * a - uz * p, Y, z0 + uz * a + ux * p], [x0 + ux * b - uz * q, Y, z0 + uz * b + ux * q], [x0 + ux * b + uz * q, Y, z0 + uz * b - ux * q], [x0 + ux * a + uz * p, Y, z0 + uz * a - ux * p], up, chalk);
+      }
     };
     const box = (x, z, w, d) => { line(x, z, x + w, z); line(x + w, z, x + w, z + d); line(x + w, z + d, x, z + d); line(x, z + d, x, z); };
     for (const sx of [-1, 1]) box(sx * 0.15 + (sx < 0 ? -1.22 : 0), -0.9, 1.22, 1.83); // 타석(그라운드 그림과 같은 자리)
@@ -3548,7 +3554,7 @@ if (vThick < 2.0) {
       skyFog.set((LOOKS[mode] ?? LOOKS.overview).fog[0]);
       return handle.tone(mode);
     },
-    tone: (mode) => (dayOn ? dayKit.look(mode) : LOOKS[mode] ?? LOOKS.overview), // 지금 낮 · 밤에서 그 모드의 톤(보기는 바꾸지 않는다)
+    tone: (mode) => (dayOn ? dayKit.look(mode) : g.dome && mode === 'seat' ? { ...LOOKS.seat, exposure: 1.75, contrast: 1.08 } : LOOKS[mode] ?? LOOKS.overview), // 지금 낮 · 밤에서 그 모드의 톤(보기는 바꾸지 않는다). 돔은 천장 등이 고르게 비춰 이미 밝다 — 노출을 올리지 않는다
 
     // 구도는 구장마다 저절로: 가로 화면은 경기장 + 광장 둘레가, 세로 화면은 경기장 건물이 화면 폭에 들게(좌석 면은 fill 로 묶지 않는다)
     overview: (aspect) => (aspect < 1 ? { elevation: 70 * D2R, fill: 0.99, xfill: 0.98, azimuth: 0, frame: hull } : { elevation: 48 * D2R, fill: 0.99, xfill: 0.8, lift: 0.05, frame: ring(PLAZA + (g.dome ? 14 : 0)) }), // 돔은 남은 지붕 꼭대기까지 화면에 들게 조금 더 물러난다
@@ -3651,7 +3657,7 @@ if (vThick < 2.0) {
       if (roofRet) roofRet.value = 1 - THREE.MathUtils.smoothstep(domeK.value, 0.05, 0.6); // 고유 지붕: 전체 보기에서 걷고 구역·좌석 보기에서 덮는다
       domeBounce.value = cur.dim; // 돔 천장 막이 받는 그라운드 되쏨 = 천장 등(탑 스포트) 세기
       domeOpen.value += ((mode === 'overview' || mode === 'preview' ? 1 : 0) - domeOpen.value) * k;
-      mow.value += ((mode === 'seat' ? 0.4 : mode === 'section' ? 0.2 : 0) - mow.value) * k;
+      mow.value += ((mode === 'seat' ? 0.5 : mode === 'section' ? 0.2 : 0) - mow.value) * k;
       board.face.color.setScalar(1.5 - (0.8 - 0.4 * cur.wide) * cur.focus); // 구역 보기에서 전광판이 고른 구역보다 밝지 않게(지붕 없는 스탠드에서는 덜 줄인다 — 바로 옆에 서 있어 검게 죽는다)
       // 구역 보기에서는 스탠드 너머 도시가 좌석보다 튀지 않게 가라앉힌다. low 는 불빛을 가려 줄 건물 상자가 없어 좌석 시야의 지평선이 불빛 띠가 되므로 더 낮춘다
       city.gain.value += ((mode === 'section' ? 0.3 : mode === 'seat' ? (low ? 0.3 : 0.6) : jamsil ? 1 : 0.5) - city.gain.value) * k;
